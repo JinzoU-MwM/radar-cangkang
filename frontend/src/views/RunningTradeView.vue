@@ -8,7 +8,8 @@ import { api } from '../api.js'
 import RtOrderbook from '../components/RtOrderbook.vue'
 import RtTradeFlow from '../components/RtTradeFlow.vue'
 import RtArus from '../components/RtArus.vue'
-import { jedaSegar, kelasArus, kelasPeristiwa, ketPeristiwa, labelSkor, lot, porsiHaka, rp } from '../lib/runningTrade.js'
+import RtSinyal from '../components/RtSinyal.vue'
+import { jedaSegar, kelasArus, kelasPeristiwa, kelasSinyal, ketPeristiwa, labelSkor, lot, porsiHaka, ringkasSinyal, rp } from '../lib/runningTrade.js'
 
 const route = useRoute(), router = useRouter()
 const kode = ref(String(route.query.t || '').toUpperCase())
@@ -64,7 +65,8 @@ async function ambilScreen(segar = false) {
 }
 onMounted(async () => {
   ambilPantau()
-  timerPantau = setInterval(ambilPantau, 60_000)
+  // Daftar pantau dan hasil screening dimuat ulang tiap menit (screening server berjalan tiap 15 menit).
+  timerPantau = setInterval(() => { ambilPantau(); if (document.visibilityState === 'visible') ambilScreen() }, 60_000)
   await ambilScreen()
   if (!kode.value && scr.value?.rows?.length) pilih(scr.value.rows[0].t)
   else ambil()
@@ -126,6 +128,7 @@ const porsi = computed(() => porsiHaka(a.value))
 
       <div class="tiga">
         <div class="kol">
+          <RtSinyal :sinyal="d.sinyal" />
           <p class="lbl">Analisa pola</p>
           <p class="skor"><span class="tag" :class="skor.kelas">{{ skor.teks }}</span>
             <b v-if="a.skor != null && a.cukup">{{ a.skor }}<small>/100</small></b></p>
@@ -192,12 +195,12 @@ const porsi = computed(() => porsiHaka(a.value))
     <section v-if="tab === 'screening'" class="screen" aria-labelledby="scrJudul">
       <div class="sh">
         <h2 id="scrJudul">Screening algo</h2>
-        <span class="small muted">{{ scr?.updated ? 'diperbarui ' + scr.updated : 'belum ada hasil' }} · {{ scr?.dinilai || 0 }} saham dari top gainer, rekomendasi, dan radar, tiap 10 menit saat jam bursa</span>
+        <span class="small muted">{{ scr?.updated ? 'diperbarui ' + scr.updated : 'belum ada hasil' }} · {{ scr?.dinilai || 0 }} saham dari top gainer, rekomendasi, dan radar · pukul 08.00 lalu tiap 15 menit 09.00–15.45<template v-if="scr?.berikut">, berikutnya {{ scr.berikut }}</template>; halaman memuat hasil baru otomatis</span>
         <button v-if="!d?.publik" type="button" class="btn" :disabled="scrMuat" @click="ambilScreen(true)">{{ scrMuat ? 'Memindai…' : 'Pindai sekarang' }}</button>
       </div>
       <div v-if="scr?.rows?.length" class="tabel">
         <table class="ledger">
-          <thead><tr><th>Saham</th><th class="n">Harga</th><th>Skor algo</th><th class="n">HAKA</th><th class="n">Lot terbanyak</th><th class="n">HAKA dihajar</th><th class="n">Rekaman</th><th>Arus dana</th><th>Tanda dan tembok</th></tr></thead>
+          <thead><tr><th>Saham</th><th class="n">Harga</th><th>Skor algo</th><th class="n">HAKA</th><th class="n">Lot terbanyak</th><th class="n">HAKA dihajar</th><th class="n">Rekaman</th><th>Arus dana</th><th>Sinyal</th><th>Tanda dan tembok</th></tr></thead>
           <tbody>
             <tr v-for="r in scr.rows" :key="r.t" class="klik" @click="pilih(r.t, 'analisa')">
               <td><b class="ticker">{{ r.t }}</b><span class="small muted nm">{{ r.nama }}</span></td>
@@ -208,6 +211,7 @@ const porsi = computed(() => porsiHaka(a.value))
               <td class="n">{{ r.pctDihajar != null ? r.pctDihajar + '%' : '–' }}</td>
               <td class="n small">{{ r.rekam ? `${r.rekam.offerSetelahHaka} / ${r.rekam.ditarik}` : '–' }}</td>
               <td><span v-if="r.arus?.label" class="tag" :class="kelasArus(r.arus.label)">{{ r.arus.label }}</span></td>
+              <td class="small"><span v-if="r.sinyal?.aksi" class="tag" :class="kelasSinyal(r.sinyal.aksi)">{{ r.sinyal.aksi }}</span> {{ ringkasSinyal(r.sinyal) }}</td>
               <td class="small">{{ r.tanda?.[0] || '' }}<template v-if="r.tembokOffer"> Tembok offer {{ lot(r.tembokOffer.lot) }} lot di {{ rp(r.tembokOffer.harga) }}.</template></td>
             </tr>
           </tbody>
@@ -219,19 +223,20 @@ const porsi = computed(() => porsiHaka(a.value))
     <section v-if="tab === 'potensi'" class="screen" aria-labelledby="potJudul">
       <div class="sh">
         <h2 id="potJudul">Potensi lanjut naik besok</h2>
-        <span class="small muted">{{ scr?.updated ? 'dihitung ' + scr.updated : 'belum ada hasil' }} · dari {{ scr?.dinilai || 0 }} saham: top gainer hari ini (Stockbit), rekomendasi, dan radar</span>
+        <span class="small muted">{{ scr?.updated ? 'dihitung ' + scr.updated : 'belum ada hasil' }} · dari {{ scr?.dinilai || 0 }} saham: top gainer hari ini (Stockbit), rekomendasi, dan radar · tiap 15 menit<template v-if="scr?.berikut">, berikutnya {{ scr.berikut }}</template></span>
       </div>
       <p class="small ket2">Kekuatan penutupan hari ini sebagai indikasi peluang lanjut naik atau ARA besok: harga di ARA atau dekat tertinggi, kenaikan hari ini, delta seharian (HAKA vs HAKI), big money, antrean bid vs offer, dan tembok offer. Skor dikurangi bila ada tembok offer dekat, arus distribusi, atau HAKA yang sering langsung dihajar. Paling bermakna dilihat menjelang dan setelah penutupan.</p>
       <p v-if="potensiRows.length && !adaKuat" class="small lemah">Belum ada saham dengan potensi Sedang (skor 40+) atau Tinggi (60+) pada screening terakhir. Yang tampil di bawah adalah tanda-tanda awal yang masih lemah.</p>
       <div v-if="potensiRows.length" class="tabel">
         <table class="ledger">
-          <thead><tr><th>Saham</th><th class="n">Harga</th><th class="n">Hari ini</th><th>Potensi</th><th>Alasan</th><th>Yang melemahkan</th></tr></thead>
+          <thead><tr><th>Saham</th><th class="n">Harga</th><th class="n">Hari ini</th><th>Potensi</th><th>Sinyal</th><th>Alasan</th><th>Yang melemahkan</th></tr></thead>
           <tbody>
             <tr v-for="r in potensiRows" :key="r.t" class="klik" @click="pilih(r.t, 'analisa')">
               <td><b class="ticker">{{ r.t }}</b><span v-if="r.topGainer != null" class="tag t-good tg">Top gainer</span><span class="small muted nm">{{ r.nama }}</span></td>
               <td class="n">{{ rp(r.harga) }}</td>
               <td class="n" :class="(r.potensi.naikPct || 0) >= 0 ? 'up' : 'dn'">{{ (r.potensi.naikPct || 0) >= 0 ? '+' : '' }}{{ (r.potensi.naikPct || 0).toLocaleString('id-ID', { maximumFractionDigits: 2 }) }}%<span v-if="r.potensi.diAra" class="tag t-good ara">ARA</span></td>
               <td><span class="tag" :class="kelasPotensi(r.potensi.label)">{{ r.potensi.label }}</span> <b>{{ r.potensi.skor }}</b></td>
+              <td class="small"><span v-if="r.sinyal?.aksi" class="tag" :class="kelasSinyal(r.sinyal.aksi)">{{ r.sinyal.aksi }}</span><span class="baris">{{ ringkasSinyal(r.sinyal) }}</span></td>
               <td class="small"><span v-for="(x, i) in r.potensi.alasan" :key="i" class="baris">{{ x }}</span></td>
               <td class="small dn"><span v-for="(x, i) in r.potensi.minus" :key="i" class="baris">{{ x }}</span></td>
             </tr>
@@ -300,7 +305,7 @@ const porsi = computed(() => porsiHaka(a.value))
 .sh h2{margin:0;font-size:18px}
 .sh .btn{margin-left:auto}
 .tabel{overflow-x:auto}
-.tabel table{min-width:960px;font-size:13px}
+.tabel table{min-width:1100px;font-size:13px}
 .tabel .n{text-align:right;font-family:var(--f-data);white-space:nowrap}
 .tabel th.n{text-align:right}
 .klik{cursor:pointer}

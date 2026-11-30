@@ -5762,8 +5762,11 @@ TB_ALAMAT = "/order-trade/trade-book?symbol={t}&group_by=GROUP_BY_PRICE"
 _rt_pakai: dict = {"i": None}
 ALGO_PATH = ROOT / ".algo-screen.json"
 ALGO_MAKS = 60          # saham per putaran screening (top gainer + rekomendasi + radar)
-ALGO_JEDA = 10 * 60     # detik antar putaran saat jam bursa
+ALGO_JEDA = 15 * 60     # screening tiap 15 menit, tepat di menit kelipatan 15
+# Jadwal: pembaruan rutin 08.00 (sebelum pasar), lalu tiap 15 menit 09.00-15.45 Senin-Jumat.
+ALGO_PAGI, ALGO_MULAI, ALGO_SELESAI = (8, 0), (9, 0), (15, 45)
 _algo_lock = threading.Lock()
+_algo_info: dict = {"berikut": None}
 
 
 def rt_orderbook(t: str, fresh: bool) -> dict:
@@ -5981,6 +5984,7 @@ def rt_api(t: str, coba: bool = False, lengkap: bool = True, grafik: bool = True
         gabung = out["rekam"]["peristiwa"] + [{**e, "waktu": _jam(e["detik"])} for e in ar["penyerapan"]]
         out["rekam"]["peristiwa"] = sorted(gabung, key=lambda e: -e["detik"])[:40]
     out["potensi"] = AT.potensi(out.get("orderbook"), ar, a)
+    out["sinyal"] = AT.sinyal(out.get("orderbook"), ar, a, out["potensi"])
     out["dipantau"] = t in rt_pantau_aktif()
     out["pantauTim"] = t in rt_pantau_manual()
     out.update({"sumber": sumber, "transaksi": sorted(tr, key=lambda x: -(x["detik"] or 0))[:150], "analisa": a, "dikumpulkan": len(tr),
@@ -6091,6 +6095,7 @@ def algo_screen_build() -> dict:
                      "porsiLotDominan": a.get("porsiLotDominan"), "pctDihajar": a.get("pctDihajar"), "tanda": a.get("tanda") or [],
                      "pctHakaTb": tb.get("pctHaka"),
                      "potensi": x.get("potensi"),
+                     "sinyal": x.get("sinyal"),
                      "arus": {"label": (x.get("arus") or {}).get("label"), "poin": (x.get("arus") or {}).get("poin"),
                               "bigNet": (((x.get("arus") or {}).get("bigMoney") or {}).get("big") or {}).get("net"),
                               "dasar": ((x.get("arus") or {}).get("bigMoney") or {}).get("dasar")} if x.get("arus") else None,
@@ -6120,24 +6125,39 @@ def algo_screen_api(segar: bool = False) -> dict:
         finally:
             _algo_lock.release()
     try:
-        return json.loads(ALGO_PATH.read_text(encoding="utf-8"))
+        out = json.loads(ALGO_PATH.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return {"updated": None, "rows": [], "dinilai": 0, "maks": ALGO_MAKS}
+        out = {"updated": None, "rows": [], "dinilai": 0, "maks": ALGO_MAKS}
+    out["berikut"] = _algo_info.get("berikut") or algo_berikut(datetime.now(WIB)).strftime("%H:%M")
+    return out
+
+
+def algo_berikut(now: datetime) -> datetime:
+    """Jadwal screening berikutnya (WIB): 08.00, lalu menit kelipatan 15 dari 09.00 sampai 15.45, Senin-Jumat."""
+    t = now.replace(second=0, microsecond=0) + timedelta(minutes=15 - now.minute % 15)
+    for _ in range(7 * 24 * 4):
+        jm = (t.hour, t.minute)
+        if t.weekday() < 5 and (jm == ALGO_PAGI or ALGO_MULAI <= jm <= ALGO_SELESAI):
+            return t
+        t += timedelta(minutes=15)
+    return t
 
 
 def algo_loop() -> None:
-    """Screening algo tiap ALGO_JEDA selama jam bursa (data running trade hanya ada saat bursa buka)."""
-    time.sleep(90)
+    """Screening algo pukul 08.00 lalu tiap 15 menit 09.00-15.45 (algo_berikut)."""
+    time.sleep(30)
     while True:
+        berikut = algo_berikut(datetime.now(WIB))
+        _algo_info["berikut"] = berikut.strftime("%H:%M")
+        time.sleep(max(1.0, (berikut - datetime.now(WIB)).total_seconds()))
         try:
-            if get_token() and ihsg_jam_bursa() and _algo_lock.acquire(blocking=False):
+            if get_token() and _algo_lock.acquire(blocking=False):
                 try:
                     algo_screen_build()
                 finally:
                     _algo_lock.release()
         except Exception as e:
             print(f"[algo] gagal: {e}", file=sys.stderr)
-        time.sleep(ALGO_JEDA if ihsg_jam_bursa() else 600)
 
 
 AUDIT_PATH = ROOT / ".audit-monitor.json"

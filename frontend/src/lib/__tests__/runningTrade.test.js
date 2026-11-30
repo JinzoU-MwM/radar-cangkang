@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dataChart, barisArus, kelasArus, alurPerMenit, bacaOrderbook, bacaTradebook, barisOrderbook, bukuOrder, infoQuote, jamMenit, jedaSegar, kelasPeristiwa, ketPeristiwa, labelSkor, porsiHaka, posisiAkum, warnaHarga } from '../runningTrade.js'
+import { kelasSinyal, ringkasSinyal, dataChart, barisArus, kelasArus, alurPerMenit, bacaOrderbook, bacaTradebook, barisOrderbook, bukuOrder, infoQuote, jamMenit, jedaSegar, kelasPeristiwa, ketPeristiwa, labelSkor, porsiHaka, posisiAkum, warnaHarga } from '../runningTrade.js'
 
 describe('running trade', () => {
   it('label skor algo', () => {
@@ -92,5 +92,13 @@ describe('running trade', () => {
     expect(dataChart([], [], [])).toBeNull()
     const d = dataChart([], [], [{ detik: 54000, harga: 76, lot: 5, aksi: 'haka' }])
     expect([d.sumberHarga, d.sumberBatang, d.batang[0].net]).toEqual(['terkumpul', 'terkumpul', 38000])
+  })
+  it('sinyal', () => {
+    expect(kelasSinyal('BELI')).toBe('t-good')
+    expect(kelasSinyal('JUAL')).toBe('t-strong')
+    expect(kelasSinyal('TUNGGU')).toBe('t-calm')
+    expect(ringkasSinyal({ aksi: 'BELI', tahap: [{ harga: 350 }, { harga: 346 }, { harga: 330 }], stop: 326 })).toBe('Antre 350 / 346 / 330 · stop Rp326')
+    expect(ringkasSinyal({ aksi: 'JUAL', tahap: [{ harga: 2030 }, { harga: 2010 }] })).toBe('Jual 2.030 / 2.010')
+    expect(ringkasSinyal({ aksi: 'TUNGGU', tahap: [] })).toBe('')
   })
 })
