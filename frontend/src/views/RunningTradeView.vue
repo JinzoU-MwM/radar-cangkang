@@ -72,8 +72,10 @@ onMounted(async () => {
 onUnmounted(() => { clearTimeout(timer); clearInterval(timerPantau) })
 
 const a = computed(() => d.value?.analisa || {})
-const potensiRows = computed(() => (scr.value?.rows || []).filter(r => (r.potensi?.skor || 0) >= 20)
-  .sort((x, y) => y.potensi.skor - x.potensi.skor))
+// Semua saham bertanda (skor > 0), urut dari tertinggi, paling banyak 20; label menunjukkan kuat-lemahnya.
+const potensiRows = computed(() => (scr.value?.rows || []).filter(r => (r.potensi?.skor || 0) > 0)
+  .sort((x, y) => y.potensi.skor - x.potensi.skor).slice(0, 20))
+const adaKuat = computed(() => potensiRows.value.some(r => r.potensi.skor >= 40))
 const kelasPotensi = l => l === 'Tinggi' ? 't-good' : l === 'Sedang' ? 't-warn' : 't-calm'
 const skor = computed(() => labelSkor(a.value.skor, a.value.cukup))
 const porsi = computed(() => porsiHaka(a.value))
@@ -85,17 +87,17 @@ const porsi = computed(() => porsiHaka(a.value))
     <header class="kepala">
       <h1>Running Trade</h1>
       <p class="small muted ket">Transaksi berjalan satu saham, order book, dan tanda transaksi algoritma: lot yang sama berulang, jeda teratur, dan HAKA yang langsung disusul HAKI. Hanya tanda dari data transaksi, bukan bukti siapa pelakunya. Cara masuk di saham seperti ini ada di Rekomendasi › Wawasan › "Cara masuk saham yang digerakkan algo".</p>
-      <form class="cari" @submit.prevent="pilih(masukan, 'analisa')">
-        <input v-model="masukan" maxlength="4" placeholder="Kode saham" aria-label="Kode saham" autocapitalize="characters" />
-        <button type="submit" class="btn main">Tampilkan</button>
-      </form>
     </header>
     <nav class="tabs" role="tablist" aria-label="Bagian Running Trade">
       <button v-for="x in TAB" :key="x.k" type="button" role="tab" :aria-selected="String(tab === x.k)" :class="{ on: tab === x.k }" @click="gantiTab(x.k)">
-        {{ x.nama }}<b v-if="x.k === 'potensi' && potensiRows.length">{{ potensiRows.length }}</b></button>
+        {{ x.nama }}<b v-if="x.k === 'potensi' && adaKuat">{{ potensiRows.filter(r => r.potensi.skor >= 40).length }}</b></button>
     </nav>
 
     <template v-if="tab === 'analisa'">
+    <form class="cari" @submit.prevent="pilih(masukan, 'analisa')">
+      <input v-model="masukan" maxlength="4" placeholder="Kode saham" aria-label="Kode saham" autocapitalize="characters" />
+      <button type="submit" class="btn main">Tampilkan</button>
+    </form>
     <section v-if="pantau" class="pantau" aria-label="Daftar pantau">
       <span class="lbl">Daftar pantau perekam</span>
       <button v-for="t in pantau.aktif" :key="t" type="button" class="chip" :class="{ on: t === kode, tim: pantau.manual.includes(t) }" :title="pantau.manual.includes(t) ? 'pilihan tim' : 'dari screening'" @click="pilih(t)">
@@ -206,7 +208,7 @@ const porsi = computed(() => porsiHaka(a.value))
               <td class="n">{{ r.pctDihajar != null ? r.pctDihajar + '%' : '–' }}</td>
               <td class="n small">{{ r.rekam ? `${r.rekam.offerSetelahHaka} / ${r.rekam.ditarik}` : '–' }}</td>
               <td><span v-if="r.arus?.label" class="tag" :class="kelasArus(r.arus.label)">{{ r.arus.label }}</span></td>
-              <td class="small">{{ r.tanda[0] || '' }}<template v-if="r.tembokOffer"> Tembok offer {{ lot(r.tembokOffer.lot) }} lot di {{ rp(r.tembokOffer.harga) }}.</template></td>
+              <td class="small">{{ r.tanda?.[0] || '' }}<template v-if="r.tembokOffer"> Tembok offer {{ lot(r.tembokOffer.lot) }} lot di {{ rp(r.tembokOffer.harga) }}.</template></td>
             </tr>
           </tbody>
         </table>
@@ -220,6 +222,7 @@ const porsi = computed(() => porsiHaka(a.value))
         <span class="small muted">{{ scr?.updated ? 'dihitung ' + scr.updated : 'belum ada hasil' }} · dari {{ scr?.dinilai || 0 }} saham hasil screening</span>
       </div>
       <p class="small ket2">Kekuatan penutupan hari ini sebagai indikasi peluang lanjut naik atau ARA besok: harga di ARA atau dekat tertinggi, kenaikan hari ini, delta seharian (HAKA vs HAKI), big money, antrean bid vs offer, dan tembok offer. Skor dikurangi bila ada tembok offer dekat, arus distribusi, atau HAKA yang sering langsung dihajar. Paling bermakna dilihat menjelang dan setelah penutupan.</p>
+      <p v-if="potensiRows.length && !adaKuat" class="small lemah">Belum ada saham dengan potensi Sedang (skor 40+) atau Tinggi (60+) pada screening terakhir. Yang tampil di bawah adalah tanda-tanda awal yang masih lemah.</p>
       <div v-if="potensiRows.length" class="tabel">
         <table class="ledger">
           <thead><tr><th>Saham</th><th class="n">Harga</th><th class="n">Hari ini</th><th>Potensi</th><th>Alasan</th><th>Yang melemahkan</th></tr></thead>
@@ -235,7 +238,7 @@ const porsi = computed(() => porsiHaka(a.value))
           </tbody>
         </table>
       </div>
-      <p v-else class="small muted">Belum ada saham dengan tanda potensi pada screening terakhir.</p>
+      <p v-else class="small muted">Belum ada saham dengan tanda potensi sama sekali pada screening terakhir.</p>
       <p class="small muted">Indikasi dari data hari ini, bukan kepastian. Saham yang ARA hari ini bisa dibuka turun besok; selalu siapkan rencana keluar.</p>
     </section>
 
@@ -308,6 +311,7 @@ const porsi = computed(() => porsiHaka(a.value))
 .ket2{margin:0 0 8px;max-width:900px;line-height:1.5}
 .baris{display:block}
 .ara{margin-left:6px;font-size:10.5px}
+.lemah{margin:0 0 8px;padding:6px 10px;border-left:3px solid var(--warn);background:var(--warn-bg)}
 .pantau{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .pantau .lbl{margin:0 4px 0 0}
 .chip{border:1px solid var(--rule);background:var(--sheet);color:var(--ink-2);border-radius:14px;padding:3px 10px;cursor:pointer;font:600 12px var(--f-data)}
