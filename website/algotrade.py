@@ -682,3 +682,102 @@ def movers(j) -> list[dict]:
                 jalan(w, dalam + 1)
     jalan(j)
     return terbaik
+
+
+# ---- Sinyal Beli / Jual / Tunggu dengan harga bertahap ---------------------------------------------------------------
+PORSI_BELI = (30, 30, 40)   # antre bertahap di tiga harga (Wawasan: cara masuk saham yang digerakkan algo)
+
+
+def _turun(h: float, n: int) -> float:
+    """Harga n fraksi di bawah h (fraksi mengikuti harga yang dilewati)."""
+    for _ in range(n):
+        h -= fraksi(h - 1)
+    return h
+
+
+def _naik(h: float, n: int) -> float:
+    for _ in range(n):
+        h += fraksi(h)
+    return h
+
+
+def _bulat(h: float) -> float:
+    """Bulatkan ke bawah ke kelipatan fraksi harga BEI."""
+    f = fraksi(h)
+    return float(int(h // f) * f)
+
+
+def sinyal(ob: dict | None, ar: dict | None, an: dict | None, pot: dict | None) -> dict:
+    """Sinyal berbasis aturan dari data hari ini, bukan saran investasi personal:
+    - BELI bila arus dana akumulasi/cenderung akumulasi dan potensi >= 40, atau arus akumulasi dengan delta positif;
+    - JUAL bila arus distribusi/cenderung distribusi (termasuk saham ARA yang delta seharian negatif);
+    - selain itu TUNGGU.
+    Harga: beli selalu bertahap di tiga harga antrean bid (30/30/40%), tidak pernah sekaligus; stop di bawah harga
+    terendah hari ini atau tahap terakhir; target dari tertinggi hari ini atau tembok offer. Jual bertahap 50/50."""
+    ob, ar, an, pot = ob or {}, ar or {}, an or {}, pot or {}
+    h = ob.get("harga")
+    if not h:
+        return {"aksi": None}
+    info = ob.get("info") or {}
+    low, high = _angka(info.get("low")), _angka(info.get("high"))
+    bid, off = ob.get("bid") or [], ob.get("offer") or []
+    label = str(ar.get("label") or "")
+    cv = ar.get("cvd") or {}
+    delta = (cv.get("akhir") or 0) / cv["total"] if cv.get("sumber") == "seharian" and cv.get("total") else 0
+    skor = pot.get("skor") or 0
+    akum, dist = "kumulasi" in label, "istribusi" in label
+    alasan, catatan = [], []
+    if dist:
+        aksi = "JUAL"
+        alasan.append(f"Arus dana {label.lower()}" + (f", delta seharian {_koma(delta * 100)}% dari volume" if delta else "") + ".")
+        if pot.get("diAra"):
+            alasan.append("Ditutup ARA tetapi HAKI lebih banyak sepanjang hari: kenaikan dipakai untuk membagi barang.")
+    elif akum and (skor >= 40 or delta >= AMBANG_DELTA):
+        aksi = "BELI"
+        alasan.append(f"Arus dana {label.lower()}" + (f", delta seharian +{_koma(delta * 100)}% dari volume" if delta > 0 else "") + ".")
+        if skor >= 40:
+            alasan.append(f"Potensi lanjut naik {pot.get('label', '').lower()} (skor {skor}).")
+    else:
+        aksi = "TUNGGU"
+        alasan.append("Arus dana dan potensi belum searah; tunggu konfirmasi." if not akum else "Arus dana mendukung tetapi kekuatan penutupan belum cukup.")
+    algo = (an.get("pctDihajar") or 0) >= 40 or (an.get("skor") or 0) >= 35
+    if algo:
+        catatan.append("Ada tanda algo: jangan HAKA, pakai antrean di bid.")
+    out = {"aksi": aksi, "alasan": alasan, "catatan": catatan, "tahap": [], "stop": None, "target": []}
+    if aksi == "BELI":
+        b0 = bid[0]["harga"] if bid else h
+        if pot.get("diAra"):
+            # Antre di ARA jarang kebagian; rencana untuk besok dari harga penutupan ke bawah.
+            catatan.append("Ditutup ARA: antre di harga ARA jarang kebagian. Rencana di bawah untuk pembukaan besok; batalkan bila dibuka jauh di atas.")
+            b0 = h
+        tb = (ob.get("tembokBid") or {}).get("harga")
+        h1 = b0
+        h2 = tb if tb and _turun(b0, 5) <= tb < b0 else _turun(b0, 2)
+        # Tahap 3 di harga terendah hari ini hanya bila dalam 5% dari tahap 1 (data asli TFCO 30 Nov: terendah Rp1.070
+        # saat penutupan ARA Rp1.360 terlalu jauh); selain itu 3 fraksi di bawah tahap 2.
+        h3 = low if low and h1 * 0.95 <= low < h2 else _turun(h2, 3)
+        out["tahap"] = [{"porsi": p_, "harga": x} for p_, x in zip(PORSI_BELI, (h1, h2, h3))]
+        rata = sum(p_ * x for p_, x in zip(PORSI_BELI, (h1, h2, h3))) / 100
+        out["stop"] = _turun(h3, 2)
+        # Target dari besar risiko: 1,5x dan 3x jarak rata-rata ke stop; target 1 turun ke tembok offer bila lebih dekat.
+        risiko = rata - out["stop"]
+        t1, t2 = _naik(_bulat(rata + 1.5 * risiko), 1), _naik(_bulat(rata + 3 * risiko), 1)
+        tbo = (ob.get("tembokOffer") or {}).get("harga")
+        if tbo and rata < tbo < t1:
+            t1 = tbo
+            catatan.append(f"Ada tembok offer di Rp{_ribu(tbo)}: target 1 disamakan dengan tembok itu.")
+        out["target"] = [t1, max(t2, _naik(t1, 2))]
+        out["rataRata"] = round(rata, 1)
+        out["risikoPct"] = round((1 - out["stop"] / rata) * 100, 1)
+        out["naikPct"] = round((t1 / rata - 1) * 100, 1)
+    elif aksi == "JUAL":
+        o0 = off[0]["harga"] if off else h
+        h1 = o0 if off else h
+        h2 = _naik(h1, 2)
+        out["tahap"] = [{"porsi": 50, "harga": h1}, {"porsi": 50, "harga": h2}]
+        out["stop"] = _turun(low, 1) if low and h * 0.95 <= low < h else _turun(h, 3)
+        catatan.append(f"Bagi yang memegang: kurangi bertahap di offer; sisa dijual bila harga ditutup di bawah Rp{_ribu(out['stop'])}.")
+        if pot.get("diAra") and not off:
+            out["tahap"] = [{"porsi": 50, "harga": h}, {"porsi": 50, "harga": _turun(h, 2)}]
+            catatan.append("Offer kosong karena ARA; jual saat antrean ARA mulai menipis atau di pembukaan besok.")
+    return out

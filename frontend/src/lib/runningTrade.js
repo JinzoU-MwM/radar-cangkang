@@ -189,3 +189,11 @@ export function dataChart(intraday, tfMenit, trades) {
   return { harga, batang, m0: Math.min(...semua), m1: Math.max(...semua), sumberHarga: intraday?.length ? 'stockbit' : 'terkumpul',
     sumberBatang: stockbit ? 'stockbit' : 'terkumpul' }
 }
+
+// Sinyal Beli / Jual / Tunggu (website/algotrade.py sinyal): kelas warna dan ringkasan harga bertahap.
+export const kelasSinyal = a => a === 'BELI' ? 't-good' : a === 'JUAL' ? 't-strong' : 't-calm'
+export function ringkasSinyal(s) {
+  if (!s?.aksi || !s.tahap?.length) return ''
+  const h = s.tahap.map(t => Number(t.harga).toLocaleString('id-ID')).join(' / ')
+  return s.aksi === 'BELI' ? `Antre ${h} · stop ${rp(s.stop)}` : `Jual ${h}`
+}

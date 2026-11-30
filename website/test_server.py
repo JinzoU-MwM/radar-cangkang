@@ -2587,6 +2587,39 @@ class AlgoTradeTest(unittest.TestCase):
                 self.assertEqual(server.algo_daftar()[:3], ["KRAS", "KONI", "BIKE"])
         server._mover_pakai["i"] = None
 
+    def test_sinyal(self):
+        import algotrade as AT
+        ob = {"harga": 352, "prev": 310, "info": {"low": "330", "high": "352"}, "bid": [{"harga": 350, "lot": 900}], "offer": [{"harga": 352, "lot": 300}],
+              "tembokOffer": None, "tembokBid": None}
+        ar = {"label": "Cenderung akumulasi", "cvd": {"sumber": "seharian", "akhir": 6600, "total": 10000}}
+        s_ = AT.sinyal(ob, ar, {"pctDihajar": 0}, {"skor": 50, "label": "Sedang"})
+        self.assertEqual(s_["aksi"], "BELI")
+        self.assertEqual([t["porsi"] for t in s_["tahap"]], [30, 30, 40])        # selalu bertahap
+        # Terendah Rp330 lebih dari 5% di bawah tahap 1, jadi tahap 3 = 3 fraksi di bawah tahap 2.
+        self.assertEqual([t["harga"] for t in s_["tahap"]], [350, 346, 340])
+        self.assertEqual(s_["stop"], 336)
+        dekat = AT.sinyal({**ob, "info": {"low": "334", "high": "352"}}, ar, {}, {"skor": 50, "label": "Sedang"})
+        self.assertEqual(dekat["tahap"][2]["harga"], 334)                        # terendah dalam 5%: dipakai
+        self.assertGreater(s_["target"][0], 350)
+        # ARA tetapi distribusi (pola KONI 30 Nov): JUAL bertahap.
+        koni = {"harga": 2030, "prev": 1625, "info": {"low": "1700", "high": "2030"}, "bid": [{"harga": 2030, "lot": 1427}], "offer": []}
+        j = AT.sinyal(koni, {"label": "Distribusi", "cvd": {"sumber": "seharian", "akhir": -2060, "total": 10000}}, {}, {"skor": 10, "diAra": True})
+        self.assertEqual((j["aksi"], [t["porsi"] for t in j["tahap"]]), ("JUAL", [50, 50]))
+        self.assertIn("kenaikan dipakai untuk membagi barang", j["alasan"][1])
+        self.assertEqual(AT.sinyal(ob, {"label": "Netral"}, {}, {"skor": 10})["aksi"], "TUNGGU")
+        self.assertIsNone(AT.sinyal({}, {}, {}, {})["aksi"])
+        self.assertEqual((AT._turun(202, 2), AT._naik(198, 2)), (199, 200))        # fraksi berganti di Rp200
+
+    def test_jadwal_screening(self):
+        W = server.WIB
+        b = lambda *a: server.algo_berikut(datetime(*a, tzinfo=W)).strftime("%a %H:%M")
+        self.assertEqual(b(2026, 11, 30, 6, 0), "Mon 08:00")       # pembaruan rutin pagi
+        self.assertEqual(b(2026, 11, 30, 8, 0, 5), "Mon 09:00")    # setelah 08.00 lanjut 09.00
+        self.assertEqual(b(2026, 11, 30, 9, 15, 5), "Mon 09:30")
+        self.assertEqual(b(2026, 11, 30, 15, 31), "Mon 15:45")     # putaran terakhir
+        self.assertEqual(b(2026, 11, 30, 15, 45), "Tue 08:00")     # setelah 15.45: besok pagi
+        self.assertEqual(b(2026, 12, 4, 16, 20), "Mon 08:00")      # Jumat sore -> Senin
+
     def test_tradebook(self):
         import algotrade as AT
         j = {"data": {"book": [{"price": "", "buy": {"lot": "-"}, "sell": {"lot": "-"}},
