@@ -5917,7 +5917,7 @@ def _jam(d: int | None) -> str:
     return f"{d // 3600:02d}:{d // 60 % 60:02d}:{d % 60:02d}" if d is not None else ""
 
 
-def rt_api(t: str, coba: bool = False, lengkap: bool = True) -> dict:
+def rt_api(t: str, coba: bool = False, lengkap: bool = True, grafik: bool = True) -> dict:
     """Running trade + order book + analisa algo satu saham. Pengunjung publik hanya mendapat salinan cache."""
     pub = is_public_request()
     fresh = not pub
@@ -5947,8 +5947,8 @@ def rt_api(t: str, coba: bool = False, lengkap: bool = True) -> dict:
     # kumulatif; uji 30 Nov 15.39: trade book GROUP_BY_TIME tidak berisi lot beli/jual per waktu).
     # Screening tidak memerlukannya (lengkap=False) supaya hemat panggilan.
     if lengkap:
-        for kunci, jalur, fn in (("intraday", f"/charts/{t}/daily?timeframe=today", AT.intraday),
-                                 ("tfMenit", f"/order-trade/trade-book/chart?symbol={t}&time_interval=1m", AT.tradeflow_menit)):
+        for kunci, jalur, fn in ((("intraday", f"/charts/{t}/daily?timeframe=today", AT.intraday),) if grafik else ()) + (
+                ("tfMenit", f"/order-trade/trade-book/chart?symbol={t}&time_interval=1m", AT.tradeflow_menit),):
             try:
                 out[kunci] = fn(sb_fetch(jalur, fresh))
             except PublicNoCache:
@@ -5980,6 +5980,7 @@ def rt_api(t: str, coba: bool = False, lengkap: bool = True) -> dict:
     if out.get("rekam") and ar["penyerapan"]:
         gabung = out["rekam"]["peristiwa"] + [{**e, "waktu": _jam(e["detik"])} for e in ar["penyerapan"]]
         out["rekam"]["peristiwa"] = sorted(gabung, key=lambda e: -e["detik"])[:40]
+    out["potensi"] = AT.potensi(out.get("orderbook"), ar, a)
     out["dipantau"] = t in rt_pantau_aktif()
     out["pantauTim"] = t in rt_pantau_manual()
     out.update({"sumber": sumber, "transaksi": sorted(tr, key=lambda x: -(x["detik"] or 0))[:150], "analisa": a, "dikumpulkan": len(tr),
@@ -6021,7 +6022,7 @@ def algo_screen_build() -> dict:
     rows = []
     for t in algo_daftar():
         try:
-            x = rt_api(t, lengkap=False)
+            x = rt_api(t, lengkap=True, grafik=False)   # trade flow seharian untuk delta dan potensi
         except Exception as e:
             print(f"[algo] {t} dilewati: {e}", file=sys.stderr)
             continue
@@ -6034,6 +6035,7 @@ def algo_screen_build() -> dict:
                      "cukup": a.get("cukup"), "n": a.get("n"), "pctHaka": a.get("pctHaka"), "lotDominan": a.get("lotDominan"),
                      "porsiLotDominan": a.get("porsiLotDominan"), "pctDihajar": a.get("pctDihajar"), "tanda": a.get("tanda") or [],
                      "pctHakaTb": tb.get("pctHaka"),
+                     "potensi": x.get("potensi"),
                      "arus": {"label": (x.get("arus") or {}).get("label"), "poin": (x.get("arus") or {}).get("poin"),
                               "bigNet": (((x.get("arus") or {}).get("bigMoney") or {}).get("big") or {}).get("net"),
                               "dasar": ((x.get("arus") or {}).get("bigMoney") or {}).get("dasar")} if x.get("arus") else None,

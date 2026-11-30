@@ -12,6 +12,10 @@ import { jedaSegar, kelasArus, kelasPeristiwa, ketPeristiwa, labelSkor, lot, por
 
 const route = useRoute(), router = useRouter()
 const kode = ref(String(route.query.t || '').toUpperCase())
+// Tiga tab: analisa satu saham, screening algo, dan potensi lanjut naik besok (?tab=).
+const TAB = [{ k: 'analisa', nama: 'Analisa saham' }, { k: 'screening', nama: 'Screening algo' }, { k: 'potensi', nama: 'Potensi' }]
+const tab = ref(TAB.some(x => x.k === route.query.tab) ? route.query.tab : 'analisa')
+function gantiTab(k) { tab.value = k; router.replace({ query: { ...route.query, tab: k } }) }
 const masukan = ref(kode.value)
 const d = ref(null), err = ref(''), muat = ref(false)
 const scr = ref(null), scrMuat = ref(false)
@@ -45,11 +49,12 @@ function jadwal() {
   const j = jedaSegar(d.value)
   if (j) timer = setTimeout(() => { if (document.visibilityState === 'visible') ambil(); else jadwal() }, j)
 }
-function pilih(t) {
+function pilih(t, keTab) {
   const k = String(t || '').trim().toUpperCase()
   if (!/^[A-Z]{4}$/.test(k)) { err.value = 'Kode saham harus 4 huruf.'; return }
   masukan.value = k
-  router.replace({ query: { ...route.query, t: k } })
+  if (keTab) tab.value = keTab
+  router.replace({ query: { ...route.query, t: k, tab: tab.value } })
 }
 watch(() => route.query.t, v => { kode.value = String(v || '').toUpperCase(); d.value = null; ambil() })
 
@@ -67,6 +72,9 @@ onMounted(async () => {
 onUnmounted(() => { clearTimeout(timer); clearInterval(timerPantau) })
 
 const a = computed(() => d.value?.analisa || {})
+const potensiRows = computed(() => (scr.value?.rows || []).filter(r => (r.potensi?.skor || 0) >= 20)
+  .sort((x, y) => y.potensi.skor - x.potensi.skor))
+const kelasPotensi = l => l === 'Tinggi' ? 't-good' : l === 'Sedang' ? 't-warn' : 't-calm'
 const skor = computed(() => labelSkor(a.value.skor, a.value.cukup))
 const porsi = computed(() => porsiHaka(a.value))
 
@@ -77,12 +85,17 @@ const porsi = computed(() => porsiHaka(a.value))
     <header class="kepala">
       <h1>Running Trade</h1>
       <p class="small muted ket">Transaksi berjalan satu saham, order book, dan tanda transaksi algoritma: lot yang sama berulang, jeda teratur, dan HAKA yang langsung disusul HAKI. Hanya tanda dari data transaksi, bukan bukti siapa pelakunya. Cara masuk di saham seperti ini ada di Rekomendasi › Wawasan › "Cara masuk saham yang digerakkan algo".</p>
-      <form class="cari" @submit.prevent="pilih(masukan)">
+      <form class="cari" @submit.prevent="pilih(masukan, 'analisa')">
         <input v-model="masukan" maxlength="4" placeholder="Kode saham" aria-label="Kode saham" autocapitalize="characters" />
         <button type="submit" class="btn main">Tampilkan</button>
       </form>
     </header>
+    <nav class="tabs" role="tablist" aria-label="Bagian Running Trade">
+      <button v-for="x in TAB" :key="x.k" type="button" role="tab" :aria-selected="String(tab === x.k)" :class="{ on: tab === x.k }" @click="gantiTab(x.k)">
+        {{ x.nama }}<b v-if="x.k === 'potensi' && potensiRows.length">{{ potensiRows.length }}</b></button>
+    </nav>
 
+    <template v-if="tab === 'analisa'">
     <section v-if="pantau" class="pantau" aria-label="Daftar pantau">
       <span class="lbl">Daftar pantau perekam</span>
       <button v-for="t in pantau.aktif" :key="t" type="button" class="chip" :class="{ on: t === kode, tim: pantau.manual.includes(t) }" :title="pantau.manual.includes(t) ? 'pilihan tim' : 'dari screening'" @click="pilih(t)">
@@ -93,7 +106,7 @@ const porsi = computed(() => porsiHaka(a.value))
 
     <p v-if="err" class="err" role="alert">{{ err }}</p>
     <p v-else-if="!d && kode" class="small muted">Mengambil running trade {{ kode }}…</p>
-    <p v-else-if="!kode" class="small muted">Masukkan kode saham, atau pilih dari hasil screening di bawah.</p>
+    <p v-else-if="!kode" class="small muted">Masukkan kode saham, atau pilih dari tab Screening algo dan Potensi.</p>
 
     <section v-if="d" class="panel">
       <div class="judul">
@@ -172,8 +185,9 @@ const porsi = computed(() => porsiHaka(a.value))
         <p v-else class="small muted">Pola "HAKA lalu tembok offer muncul lalu HAKI" dan tembok yang ditarik hanya terlihat dari order book yang direkam berkala. Tambahkan saham ini ke daftar pantau{{ d.publik ? ' (dari jaringan pribadi)' : '' }}.</p>
       </div>
     </section>
+    </template>
 
-    <section class="screen" aria-labelledby="scrJudul">
+    <section v-if="tab === 'screening'" class="screen" aria-labelledby="scrJudul">
       <div class="sh">
         <h2 id="scrJudul">Screening algo</h2>
         <span class="small muted">{{ scr?.updated ? 'diperbarui ' + scr.updated : 'belum ada hasil' }} · {{ scr?.dinilai || 0 }} saham dari rekomendasi dan radar, tiap 10 menit saat jam bursa</span>
@@ -183,7 +197,7 @@ const porsi = computed(() => porsiHaka(a.value))
         <table class="ledger">
           <thead><tr><th>Saham</th><th class="n">Harga</th><th>Skor algo</th><th class="n">HAKA</th><th class="n">Lot terbanyak</th><th class="n">HAKA dihajar</th><th class="n">Rekaman</th><th>Arus dana</th><th>Tanda dan tembok</th></tr></thead>
           <tbody>
-            <tr v-for="r in scr.rows" :key="r.t" class="klik" @click="pilih(r.t)">
+            <tr v-for="r in scr.rows" :key="r.t" class="klik" @click="pilih(r.t, 'analisa')">
               <td><b class="ticker">{{ r.t }}</b><span class="small muted nm">{{ r.nama }}</span></td>
               <td class="n">{{ rp(r.harga) }}</td>
               <td><span class="tag" :class="labelSkor(r.skor, r.cukup).kelas">{{ labelSkor(r.skor, r.cukup).teks }}</span> <b v-if="r.cukup && r.skor != null">{{ r.skor }}</b></td>
@@ -200,6 +214,31 @@ const porsi = computed(() => porsiHaka(a.value))
       <p v-if="scr?.rows?.length" class="small muted">Rekaman = tembok offer setelah HAKA / tembok ditarik, hanya untuk saham di daftar pantau.</p>
       <p v-else class="small muted">Screening berjalan otomatis saat jam bursa. Hasil pertama muncul setelah putaran pertama selesai.</p>
     </section>
+    <section v-if="tab === 'potensi'" class="screen" aria-labelledby="potJudul">
+      <div class="sh">
+        <h2 id="potJudul">Potensi lanjut naik besok</h2>
+        <span class="small muted">{{ scr?.updated ? 'dihitung ' + scr.updated : 'belum ada hasil' }} · dari {{ scr?.dinilai || 0 }} saham hasil screening</span>
+      </div>
+      <p class="small ket2">Kekuatan penutupan hari ini sebagai indikasi peluang lanjut naik atau ARA besok: harga di ARA atau dekat tertinggi, kenaikan hari ini, delta seharian (HAKA vs HAKI), big money, antrean bid vs offer, dan tembok offer. Skor dikurangi bila ada tembok offer dekat, arus distribusi, atau HAKA yang sering langsung dihajar. Paling bermakna dilihat menjelang dan setelah penutupan.</p>
+      <div v-if="potensiRows.length" class="tabel">
+        <table class="ledger">
+          <thead><tr><th>Saham</th><th class="n">Harga</th><th class="n">Hari ini</th><th>Potensi</th><th>Alasan</th><th>Yang melemahkan</th></tr></thead>
+          <tbody>
+            <tr v-for="r in potensiRows" :key="r.t" class="klik" @click="pilih(r.t, 'analisa')">
+              <td><b class="ticker">{{ r.t }}</b><span class="small muted nm">{{ r.nama }}</span></td>
+              <td class="n">{{ rp(r.harga) }}</td>
+              <td class="n" :class="(r.potensi.naikPct || 0) >= 0 ? 'up' : 'dn'">{{ (r.potensi.naikPct || 0) >= 0 ? '+' : '' }}{{ (r.potensi.naikPct || 0).toLocaleString('id-ID', { maximumFractionDigits: 2 }) }}%<span v-if="r.potensi.diAra" class="tag t-good ara">ARA</span></td>
+              <td><span class="tag" :class="kelasPotensi(r.potensi.label)">{{ r.potensi.label }}</span> <b>{{ r.potensi.skor }}</b></td>
+              <td class="small"><span v-for="(x, i) in r.potensi.alasan" :key="i" class="baris">{{ x }}</span></td>
+              <td class="small dn"><span v-for="(x, i) in r.potensi.minus" :key="i" class="baris">{{ x }}</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p v-else class="small muted">Belum ada saham dengan tanda potensi pada screening terakhir.</p>
+      <p class="small muted">Indikasi dari data hari ini, bukan kepastian. Saham yang ARA hari ini bisa dibuka turun besok; selalu siapkan rencana keluar.</p>
+    </section>
+
     <p class="small muted">Bahan belajar, bukan saran beli atau jual. Antrean bisa ditarik kapan saja; yang lebih bisa dipercaya adalah transaksi yang benar-benar terjadi.</p>
   </div>
 </template>
@@ -262,6 +301,13 @@ const porsi = computed(() => porsiHaka(a.value))
 .tabel .n{text-align:right;font-family:var(--f-data);white-space:nowrap}
 .tabel th.n{text-align:right}
 .klik{cursor:pointer}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--rule)}
+.tabs button{border:0;background:none;padding:6px 14px;cursor:pointer;font:700 14px var(--f-body);color:var(--ink-2);border-bottom:3px solid transparent;margin-bottom:-1px}
+.tabs button.on{color:var(--ink);border-bottom-color:var(--accent)}
+.tabs b{font-family:var(--f-data);margin-left:6px;font-size:12px;color:var(--accent)}
+.ket2{margin:0 0 8px;max-width:900px;line-height:1.5}
+.baris{display:block}
+.ara{margin-left:6px;font-size:10.5px}
 .pantau{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .pantau .lbl{margin:0 4px 0 0}
 .chip{border:1px solid var(--rule);background:var(--sheet);color:var(--ink-2);border-radius:14px;padding:3px 10px;cursor:pointer;font:600 12px var(--f-data)}
