@@ -5752,14 +5752,10 @@ def rt_kumpul(t: str, baru: list[dict]) -> list[dict]:
         return list(b["tr"].values())
 
 
-# Diagnosa (coba=1, jaringan pribadi): data HAKA/HAKI seharian per waktu. Uji 30 Nov 15.36: GROUP_BY_TIME tanpa
-# parameter lain memberi potongan waktu tanpa lot beli/jual.
+# Diagnosa (coba=1, jaringan pribadi): grafik trade flow Stockbit. Uji 30 Nov 15.39: time_interval=1m berhasil;
+# TIME_INTERVAL_1_MINUTE ditolak, tanpa time_interval wajib diisi, dan GROUP_BY_TIME tanpa lot beli/jual per waktu.
 TF_COBA = [
-    "/order-trade/trade-book?symbol={t}&group_by=GROUP_BY_TIME",
-    "/order-trade/trade-book?symbol={t}&group_by=GROUP_BY_TIME&time_interval=TIME_INTERVAL_1_MINUTE",
     "/order-trade/trade-book/chart?symbol={t}&time_interval=1m",
-    "/order-trade/trade-book/chart?symbol={t}&time_interval=TIME_INTERVAL_1_MINUTE",
-    "/order-trade/trade-book/chart?symbol={t}",
 ]
 # Trade book per harga: lot yang dibeli dengan HAKA (buy) dan dijual dengan HAKI (sell) di setiap harga hari ini.
 TB_ALAMAT = "/order-trade/trade-book?symbol={t}&group_by=GROUP_BY_PRICE"
@@ -5947,11 +5943,12 @@ def rt_api(t: str, coba: bool = False, lengkap: bool = True) -> dict:
     except Exception as e:
         out["tradebook"] = None
         out["galatTradebook"] = str(e)[:160]
-    # Grafik trade flow seharian: harga per menit (grafik intraday) dan HAKA/HAKI per 30 menit (trade book per waktu).
+    # Grafik trade flow seharian: harga per menit (grafik intraday) dan HAKA/HAKI per menit (grafik trade flow Stockbit,
+    # kumulatif; uji 30 Nov 15.39: trade book GROUP_BY_TIME tidak berisi lot beli/jual per waktu).
     # Screening tidak memerlukannya (lengkap=False) supaya hemat panggilan.
     if lengkap:
         for kunci, jalur, fn in (("intraday", f"/charts/{t}/daily?timeframe=today", AT.intraday),
-                                 ("tbWaktu", f"/order-trade/trade-book?symbol={t}&group_by=GROUP_BY_TIME", AT.tradebook_waktu)):
+                                 ("tfMenit", f"/order-trade/trade-book/chart?symbol={t}&time_interval=1m", AT.tradeflow_menit)):
             try:
                 out[kunci] = fn(sb_fetch(jalur, fresh))
             except PublicNoCache:
@@ -5978,7 +5975,7 @@ def rt_api(t: str, coba: bool = False, lengkap: bool = True) -> dict:
         out["rekam"] = {**sr, "potret": len(pt), "mulai": _jam(pt[0]["detik"]), "terakhir": _jam(pt[-1]["detik"]),
                         "peristiwa": [{**e, "waktu": _jam(e["detik"])} for e in sorted(ev, key=lambda e: -e["detik"])[:40]]}
     # Arus dana: big money vs ritel, delta kumulatif, dan penyerapan (penyerapan butuh potret order book).
-    ar = AT.arus(tr, pt, AT.cvd_seharian(out.get("tbWaktu") or [], out.get("intraday") or []))
+    ar = AT.arus(tr, pt, AT.cvd_menit(out.get("tfMenit") or [], out.get("intraday") or []))
     out["arus"] = ar
     if out.get("rekam") and ar["penyerapan"]:
         gabung = out["rekam"]["peristiwa"] + [{**e, "waktu": _jam(e["detik"])} for e in ar["penyerapan"]]

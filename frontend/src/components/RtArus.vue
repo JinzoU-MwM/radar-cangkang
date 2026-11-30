@@ -49,7 +49,7 @@ const g = computed(() => {
         <text :x="P" :y="H + 11" class="ax kiri">{{ g.mulai }}</text><text :x="W - P" :y="H + 11" class="ax">{{ g.akhir }}</text>
       </svg>
       <p class="ket"><span class="dot harga"></span>Harga <span class="dot cvd"></span>Delta kumulatif (HAKA − HAKI, lot): {{ g.akhirCvd >= 0 ? '+' : '' }}{{ Math.round(g.akhirCvd).toLocaleString('id-ID') }}
-        · {{ arus.cvd.sumber === 'seharian' ? 'seharian, per 30 menit (trade book Stockbit)' : 'dari transaksi yang terkumpul' }}</p>
+        · {{ arus.cvd.sumber === 'seharian' ? 'seharian per menit (trade flow Stockbit)' : 'dari transaksi yang terkumpul' }}</p>
     </template>
 
     <p class="small">Penyerapan:

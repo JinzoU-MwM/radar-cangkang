@@ -2522,6 +2522,17 @@ class AlgoTradeTest(unittest.TestCase):
         self.assertEqual((c["akhir"], c["divergensi"], c["seri"][0]["menit"], c["seri"][-1]["menit"]), (-1000, "naik_tanpa_pembeli", 570, 689))
         self.assertIsNone(AT.cvd_seharian(tbw[:1], hg))
         self.assertEqual(AT.arus([], None, c)["cvd"]["sumber"], "seharian")
+        # Trade flow Stockbit per menit (kumulatif), format jawaban asli BUMI 30 Nov 2026.
+        L = lambda t, lot, val: {"time": t, "lot": {"raw": str(lot)}, "value": {"raw": str(val)}, "frequency": {"raw": "1"}}
+        j = {"data": {"buy": [L("09:00", 639580, 9018604900), L("09:01", 1477169, 20924628800), L("09:02", 1500000, 21000000000)],
+                      "sell": [L("09:00", 500000, 7000000000), L("09:02", 2000000, 28000000000)]}}
+        tf = AT.tradeflow_menit(j)
+        self.assertEqual([o["menit"] for o in tf], [540, 541, 542])
+        self.assertEqual((tf[0]["netLot"], tf[1]["netLot"], tf[1]["cvdLot"]), (139580, 837589, 977169))
+        self.assertEqual(tf[2]["cvdLot"], -500000)        # menit 09:01 tanpa data jual: kumulatif jual tetap 500.000
+        cm = AT.cvd_menit(tf, [{"menit": 540, "harga": 141}, {"menit": 542, "harga": 143}])
+        self.assertEqual((cm["sumber"], cm["akhir"], [o["harga"] for o in cm["seri"]]), ("seharian", -500000, [141, 141, 143]))
+        self.assertIsNone(AT.cvd_menit(tf[:1], []))
 
     def test_tradebook(self):
         import algotrade as AT
