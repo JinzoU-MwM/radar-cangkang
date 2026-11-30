@@ -31,19 +31,11 @@ describe('running trade', () => {
   it('bacaan order book dan trade book', () => {
     const ob = { bid: [{ harga: 67, lot: 13378 }, { harga: 66, lot: 283982 }], offer: [{ harga: 68, lot: 173694 }, { harga: 69, lot: 202713 }],
       tembokOffer: null, tembokBid: { harga: 66, lot: 283982 } }
-    const o = bacaOrderbook(ob)
-    expect(o[0]).toContain('Bid terbaik Rp67 (13.378 lot) dan offer terbaik Rp68 (173.694 lot)')
-    expect(o[1]).toContain('bid 297.360 lot (44%)')
-    expect(o[2]).toContain('Tembok bid 283.982 lot di Rp66')
+    expect(bacaOrderbook(ob)).toEqual(['Bid Rp67 · offer Rp68', 'Antrean bid 44% vs offer 56%: seimbang', 'Tembok bid 283.982 lot di Rp66 (bisa ditarik)'])
     expect(bacaOrderbook(null)).toEqual([])
     const tb = { pctHaka: 43, harga: [{ harga: 70, lotHaka: 1470666, lotHaki: 792008 }, { harga: 69, lotHaka: 1392834, lotHaki: 2119769 },
       { harga: 68, lotHaka: 57528, lotHaki: 1243027 }] }
-    const t = bacaTradebook(tb)
-    expect(t[0]).toContain('43% lot terjadi lewat HAKA')
-    expect(t[0]).toContain('relatif seimbang')
-    expect(t[1]).toContain('Transaksi terbanyak di Rp69')
-    expect(t[1]).toContain('penjual lebih banyak menghajar bid')
-    expect(t[2]).toContain('Rentang transaksi Rp68–Rp70')
+    expect(bacaTradebook(tb)).toEqual(['HAKA 43% vs HAKI 57%: seimbang', 'Teramai di Rp69: HAKI lebih besar, penjual menekan'])
     expect(bacaTradebook({ harga: [] })).toEqual([])
   })
 })
