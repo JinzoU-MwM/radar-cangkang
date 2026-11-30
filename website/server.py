@@ -5713,12 +5713,16 @@ def rekomendasi_api() -> dict:
 # ---- Running trade dan screening algo ----------------------------------------------------------------------------
 # Alamat running trade Stockbit belum terdokumentasi; beberapa kemungkinan dicoba berurutan dan yang berhasil diingat.
 # /api/running-trade?ticker=X&coba=1 (jaringan pribadi) menampilkan potongan jawaban mentah tiap alamat untuk diagnosa.
+# Hasil uji 30 Nov 2026: "symbols[]=" tanpa kode-URL dan /running-trade/{t} ditolak (400/404); varian di bawah dicoba.
 RT_ALAMAT = [
-    "/order-trade/running-trade?sort=DESC&limit=100&order_by=RUNNING_TRADE_ORDER_BY_TIME&symbols[]={t}",
-    "/order-trade/running-trade?symbols[]={t}&limit=100",
-    "/order-trade/running-trade/{t}?limit=100",
-    "/order-trade/trade-book?symbol={t}&group_by=GROUP_BY_TIME",
+    "/order-trade/running-trade?sort=DESC&limit=100&order_by=RUNNING_TRADE_ORDER_BY_TIME&symbols%5B%5D={t}",
+    "/order-trade/running-trade?sort=DESC&limit=100&order_by=RUNNING_TRADE_ORDER_BY_TIME&action_type=RUNNING_TRADE_ACTION_TYPE_ALL&symbols%5B%5D={t}",
+    "/order-trade/running-trade?sort=DESC&limit=100&order_by=RUNNING_TRADE_ORDER_BY_TIME&symbols={t}",
+    "/order-trade/running-trade?symbol={t}&limit=100",
+    "/order-trade/running-trade?limit=100&sort=DESC&order_by=RUNNING_TRADE_ORDER_BY_TIME&action_type=RUNNING_TRADE_ACTION_TYPE_ALL&minimum_lot=1&symbols%5B%5D={t}",
 ]
+# Trade book per harga: lot yang dibeli dengan HAKA (buy) dan dijual dengan HAKI (sell) di setiap harga hari ini.
+TB_ALAMAT = "/order-trade/trade-book?symbol={t}&group_by=GROUP_BY_PRICE"
 _rt_pakai: dict = {"i": None}
 ALGO_PATH = ROOT / ".algo-screen.json"
 ALGO_MAKS = 40          # saham per putaran screening
@@ -5751,7 +5755,13 @@ def rt_ambil(t: str, fresh: bool, coba: bool = False) -> tuple[list[dict], str |
         except PublicNoCache:
             raise
         except Exception as e:
-            mentah[jalur] = f"galat: {e}"[:200]
+            isi = ""
+            if isinstance(e, urllib.error.HTTPError):
+                try:
+                    isi = " " + e.read().decode("utf-8", "replace")[:300]
+                except Exception:
+                    pass
+            mentah[jalur] = f"galat: {e}{isi}"[:400]
             continue
         mentah[jalur] = json.dumps(j, ensure_ascii=False)[:1500] if coba else "ok"
         tr = [x for x in AT.cari_daftar(j) if not x["kode"] or x["kode"] == t]
@@ -5782,6 +5792,13 @@ def rt_api(t: str, coba: bool = False) -> dict:
     except PublicNoCache as e:
         tr, sumber, mentah = [], None, {}
         out["galat"] = str(e) or "Running trade belum tersedia di versi publik."
+    try:
+        out["tradebook"] = AT.tradebook(sb_fetch(TB_ALAMAT.format(t=t), fresh))
+    except PublicNoCache:
+        out["tradebook"] = None
+    except Exception as e:
+        out["tradebook"] = None
+        out["galatTradebook"] = str(e)[:160]
     ob = out.get("orderbook") or {}
     b0 = (ob.get("bid") or [{}])[0].get("harga")
     o0 = (ob.get("offer") or [{}])[0].get("harga")
@@ -5790,7 +5807,7 @@ def rt_api(t: str, coba: bool = False) -> dict:
     out.update({"sumber": sumber, "transaksi": sorted(tr, key=lambda x: -(x["detik"] or 0))[:150], "analisa": a,
                 "kesimpulan": AT.kesimpulan(a, ob.get("tembokOffer"), ob.get("tembokBid"))})
     if not tr and not out.get("galat"):
-        out["galat"] = "Running trade belum bisa diambil dari Stockbit." + (" Di luar jam bursa data bisa kosong." if not out["jamBursa"] else "")
+        out["galat"] = "Running trade belum bisa diambil dari Stockbit; HAKA dan HAKI per harga tetap terlihat di trade book." + (" Di luar jam bursa data bisa kosong." if not out["jamBursa"] else "")
     if coba:
         out["mentah"] = mentah
     return out
@@ -5818,12 +5835,14 @@ def algo_screen_build() -> dict:
             print(f"[algo] {t} dilewati: {e}", file=sys.stderr)
             continue
         a = x.get("analisa") or {}
-        if not a.get("n"):
+        tb = x.get("tradebook") or {}
+        if not a.get("n") and not tb.get("harga"):
             continue
         ob = x.get("orderbook") or {}
         rows.append({"t": t, "nama": x.get("nama"), "harga": ob.get("harga"), "ubahPct": ob.get("ubahPct"), "skor": a.get("skor"),
                      "cukup": a.get("cukup"), "n": a.get("n"), "pctHaka": a.get("pctHaka"), "lotDominan": a.get("lotDominan"),
                      "porsiLotDominan": a.get("porsiLotDominan"), "pctDihajar": a.get("pctDihajar"), "tanda": a.get("tanda") or [],
+                     "pctHakaTb": tb.get("pctHaka"),
                      "tembokOffer": ob.get("tembokOffer"), "tembokBid": ob.get("tembokBid"), "kesimpulan": x.get("kesimpulan")})
         time.sleep(0.3)
     rows.sort(key=lambda r: (-(r["skor"] or -1), r["t"]))
