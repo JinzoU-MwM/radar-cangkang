@@ -51,6 +51,7 @@ KOLOM = {
     "pembeli": ("buyer", "buyer_code", "broker_buyer", "buyer_broker", "bcode", "buy_broker"),
     "penjual": ("seller", "seller_code", "broker_seller", "seller_broker", "scode", "sell_broker"),
     "kode": ("code", "symbol", "stock", "stock_code", "ticker"),
+    "id": ("trade_number", "trade_no", "tradenumber", "trade_id"),
 }
 
 
@@ -82,7 +83,7 @@ def normal(x: dict) -> dict | None:
     w = _ambil(x, KOLOM["waktu"])
     return {"waktu": str(w or ""), "detik": _detik(w), "harga": h, "lot": lot, "aksi": _aksi(_ambil(x, KOLOM["aksi"])),
             "pembeli": str(_ambil(x, KOLOM["pembeli"]) or ""), "penjual": str(_ambil(x, KOLOM["penjual"]) or ""),
-            "kode": str(_ambil(x, KOLOM["kode"]) or "").upper()}
+            "kode": str(_ambil(x, KOLOM["kode"]) or "").upper(), "id": str(_ambil(x, KOLOM["id"]) or "")}
 
 
 def cari_daftar(j) -> list[dict]:
@@ -135,16 +136,17 @@ def analisa(trades: list[dict]) -> dict:
            "skor": None, "tanda": [], "cukup": n >= MIN_TRANSAKSI}
     if not n:
         return out
-    hitung = Counter(t["lot"] for t in ts)
+    # Lot 1 adalah kebiasaan ritel biasa, jadi lot dominan (tanda algo) dicari dari lot 2 ke atas.
+    hitung = Counter(t["lot"] for t in ts if t["lot"] >= 2) or Counter(t["lot"] for t in ts)
     lot_dom, n_dom = hitung.most_common(1)[0]
     porsi = n_dom / n
     run = best = 1
     for a, b in zip(ts, ts[1:]):
-        run = run + 1 if a["lot"] == b["lot"] else 1
+        run = run + 1 if a["lot"] == b["lot"] and a["lot"] >= 2 else 1
         best = max(best, run)
     dom = [t["detik"] for t in ts if t["lot"] == lot_dom and t["detik"] is not None]
     jeda = [b - a for a, b in zip(dom, dom[1:]) if b >= a]
-    cv = statistics.pstdev(jeda) / statistics.mean(jeda) if len(jeda) >= 5 and statistics.mean(jeda) > 0 else None
+    cv = statistics.pstdev(jeda) / statistics.mean(jeda) if len(jeda) >= 6 and statistics.mean(jeda) > 0 else None
     # HAKA yang disusul HAKI sampai harga turun >= 2 fraksi dalam JENDELA_DIHAJAR detik.
     n_haka, dihajar = 0, 0
     for i, t in enumerate(ts):
@@ -165,7 +167,7 @@ def analisa(trades: list[dict]) -> dict:
     if not out["cukup"]:
         return out
     skor, tanda = 0.0, []
-    if porsi >= 0.2 and lot_dom <= 50:
+    if porsi >= 0.2 and 2 <= lot_dom <= 50:
         skor += 30 * min(1, porsi / 0.5)
         tanda.append(f"Lot {lot_dom:g} muncul di {round(porsi * 100)}% transaksi ({n_dom} dari {n}).")
     if best >= 5:
