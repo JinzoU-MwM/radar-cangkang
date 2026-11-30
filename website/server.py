@@ -6926,7 +6926,7 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "RadarCangkang/2.0"
 
     # ---- helpers
-    def reply(self, body: bytes, status: int = 200, ctype: str = "application/json; charset=utf-8") -> None:
+    def reply(self, body: bytes, status: int = 200, ctype: str = "application/json; charset=utf-8", cache: str = "no-cache") -> None:
         # Cloudflare mengganti 502 dari origin dengan halaman error-nya sendiri; untuk pengunjung
         # publik, kegagalan data (biasanya: belum ada di cache) dikirim sebagai 503 agar pesannya sampai.
         if status == 502 and is_public_request():
@@ -6947,7 +6947,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header("Content-Length", str(len(body)))
             if etag:
                 self.send_header("ETag", etag)
-            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Cache-Control", cache)
             self.end_headers()
             if body:
                 self.wfile.write(body)
@@ -7118,8 +7118,12 @@ class Handler(BaseHTTPRequestHandler):
                  ".json": "application/json", ".ico": "image/x-icon",
                  ".woff2": "font/woff2", ".map": "application/json",
                  ".webmanifest": "application/manifest+json"}
+        # Berkas hasil build di dist/assets/ bernama dengan hash isinya (index-CaUpLI7V.js): isi tidak pernah berubah
+        # untuk nama yang sama, jadi boleh disimpan permanen di browser. Berkas lain tetap dicek ulang (no-cache + ETag).
+        abadi = f.is_relative_to(DIST / "assets")
         try:
-            self.reply(f.read_bytes(), 200, types.get(ext, "application/octet-stream"))
+            self.reply(f.read_bytes(), 200, types.get(ext, "application/octet-stream"),
+                       cache="public, max-age=31536000, immutable" if abadi else "no-cache")
         except OSError:
             self.reply(b"", 404)
 
