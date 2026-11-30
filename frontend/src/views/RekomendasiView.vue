@@ -2,6 +2,7 @@
 // Rekomendasi harian: 5 saham Non HSC dan 5 saham HSC terbaik dengan harga di bawah Rp2.000, gabungan semua screening Radar (Harmonic,
 // Recovery, Seasonality, Pola Broker, laporan keuangan, Saham 50, KakdrWay) dan sinyal backdoor. Dihitung server sekali
 // sehari (/api/rekomendasi, website/rekomendasi.py); halaman ini hanya menampilkan peringkat, alasan, risiko, dan rencana.
+// Analisa mendalam per saham (kondisi pasar, katalis berita, prospek bisnis, target fundamental) dari website/rekodalam.py.
 import { computed, onMounted, ref } from 'vue'
 import { api } from '../api.js'
 import WawasanPanel from '../components/WawasanPanel.vue'
@@ -21,6 +22,9 @@ const pantau = computed(() => (data.value?.pantauan || []).filter(r => !!r.hsc =
 const maks = computed(() => Math.max(1, ...rows.value.map(r => r.skor)))
 const rp = v => v == null ? '–' : 'Rp' + Number(v).toLocaleString('id-ID', { maximumFractionDigits: v < 200 ? 1 : 0 })
 const n1 = v => Number(v).toLocaleString('id-ID', { maximumFractionDigits: 1 })
+const ARAH = { 1: 'pos', '-1': 'neg', 0: 'net' }
+const PROSPEK = { positif: 't-good', negatif: 't-strong', campuran: 't-warn' }
+const tgl = s => s ? new Date(s + 'T00:00:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'short' }) : ''
 const pct = (a, b) => a && b ? `${a >= b ? '+' : ''}${n1((a / b - 1) * 100)}%` : ''
 </script>
 
@@ -42,6 +46,16 @@ const pct = (a, b) => a && b ? `${a >= b ? '+' : ''}${n1((a / b - 1) * 100)}%` :
     <p v-if="data" class="small muted kelket">{{ kel === 'hsc'
       ? 'Saham HSC: konsentrasi kepemilikan tinggi dan dikeluarkan dari perhitungan IHSG. Biasanya lebih tidak likuid dan mudah digerakkan, jadi pakai posisi lebih kecil.'
       : 'Saham Non HSC: masih masuk perhitungan IHSG, kepemilikan publik lebih tersebar.' }}</p>
+    <section v-if="data?.pasar" class="pasar" :class="'f-' + data.pasar.fase" aria-label="Kondisi pasar">
+      <p class="fase"><span class="lbl">Kondisi pasar</span> <b>{{ data.pasar.label }}</b></p>
+      <div class="pasar-isi">
+        <ul class="small"><li v-for="(x, i) in data.pasar.fakta" :key="i">{{ x }}</li></ul>
+        <div>
+          <p class="lbl">Sikap untuk semua rekomendasi di bawah</p>
+          <ul class="small"><li v-for="(x, i) in data.pasar.saran" :key="i">{{ x }}</li></ul>
+        </div>
+      </div>
+    </section>
     <p v-if="err" class="err" role="alert">{{ err }}</p>
     <p v-else-if="!data" class="small muted">Menghitung rekomendasi…</p>
     <p v-else-if="!rows.length" class="small muted">Belum ada saham {{ kel === 'hsc' ? 'HSC' : 'Non HSC' }} yang memenuhi syarat hari ini.</p>
@@ -86,6 +100,33 @@ const pct = (a, b) => a && b ? `${a >= b ? '+' : ''}${n1((a / b - 1) * 100)}%` :
               <p class="small muted">Entry dan stop dari {{ r.plan.sumber }}.</p>
             </template>
             <p v-else class="small muted">Belum ada rencana entry yang memenuhi syarat. Pantau dulu di halaman emiten.</p>
+          </div>
+        </div>
+        <div v-if="r.dalam" class="dalam">
+          <div>
+            <p class="lbl">Katalis 60 hari terakhir
+              <span v-if="r.dalam.katalis.length" class="muted"> · {{ r.dalam.ringkas.positif }} positif, {{ r.dalam.ringkas.risiko }} risiko</span></p>
+            <ul v-if="r.dalam.katalis.length" class="kat">
+              <li v-for="(k, i) in r.dalam.katalis" :key="i" :class="ARAH[k.arah]">
+                <span class="jenis">{{ k.label }}</span>
+                <a v-if="k.url" :href="k.url" target="_blank" rel="noopener">{{ k.judul }}</a><span v-else>{{ k.judul }}</span>
+                <span class="small muted"> · {{ tgl(k.tanggal) }}, {{ k.sumber }}</span>
+              </li>
+            </ul>
+            <p v-else class="small muted">Belum ada berita atau keterbukaan yang memuat katalis.</p>
+          </div>
+          <div>
+            <p class="lbl">Prospek bisnis <span v-if="r.dalam.prospek" class="tag" :class="PROSPEK[r.dalam.prospek.arah]">{{ r.dalam.prospek.arah }}</span></p>
+            <ul v-if="r.dalam.prospek" class="pros"><li v-for="(x, i) in r.dalam.prospek.poin" :key="i">{{ x }}</li></ul>
+            <p v-else class="small muted">Belum ada laporan keuangan terbaru atau pandangan analis Radar.</p>
+          </div>
+          <div>
+            <p class="lbl">Target dan kondisi pasar</p>
+            <ul class="pros">
+              <li v-for="(x, i) in r.dalam.target" :key="i" :title="x.metode || ''">{{ x.teks }}</li>
+              <li v-if="!r.dalam.target.length" class="muted">Belum ada nilai wajar analis atau harga tender offer; patokan memakai target chart di Rencana.</li>
+              <li v-if="r.dalam.pasar">{{ r.dalam.pasar }}</li>
+            </ul>
           </div>
         </div>
       </li>
@@ -174,6 +215,22 @@ header h1{margin:0}
 .plan p{margin:6px 0 0}
 .plan tr.ketT td{font:11px var(--f-body);color:var(--ink-2);text-align:left;padding-top:0;border-bottom:1px solid var(--rule-2)}
 .up{color:var(--good)}.dn{color:var(--strong)}
+.pasar{background:var(--sheet);border:1px solid var(--rule);border-left:4px solid var(--accent);border-radius:8px;padding:10px 14px}
+.pasar.f-turun{border-left-color:var(--strong)}
+.pasar.f-pulih,.pasar.f-datar{border-left-color:var(--warn)}
+.pasar p{margin:0}
+.fase{display:flex;gap:8px;align-items:baseline}.fase b{font-size:17px}
+.pasar-isi{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:4px 24px;margin-top:4px}
+.pasar ul{margin:2px 0 0;padding-left:18px;line-height:1.5}
+.dalam{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px 22px;border-top:1px dashed var(--rule);padding-top:10px}
+.kat,.pros{margin:0;padding:0;list-style:none;display:grid;gap:5px;font-size:13px;line-height:1.45}
+.pros{padding-left:16px;list-style:disc}
+.kat li{border-left:3px solid var(--rule);padding-left:8px}
+.kat li.pos{border-left-color:var(--good)}.kat li.neg{border-left-color:var(--strong)}.kat li.net{border-left-color:var(--warn)}
+.kat a{color:inherit}
+.jenis{display:block;font-size:11px;font-weight:700;color:var(--ink-2)}
+.kat li.pos .jenis{color:var(--good)}.kat li.neg .jenis{color:var(--strong)}
+.lbl .tag{margin-left:6px;text-transform:capitalize}
 .pantau{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:12px 16px}
 .pantau h2{margin:0 0 4px;font-size:17px}
 .pantau h2 b{font-family:var(--f-data);color:var(--ink-2);margin-left:4px}

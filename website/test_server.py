@@ -2184,6 +2184,118 @@ class RekomendasiTest(unittest.TestCase):
             self.assertEqual(r1["sumber"], {"harga": 5})
 
 
+class RekoDalamTest(unittest.TestCase):
+    """Analisa mendalam rekomendasi (rekodalam.py): fase IHSG, katalis berita, prospek, target fundamental."""
+
+    def test_fase_dan_kondisi(self):
+        import rekodalam as RD
+        tek = {"harga": 5390.36, "tanggal": "2026-11-30", "ema50": 5499.3, "ema200": 6422.8, "tinggi52": 9174.47}
+        self.assertEqual(RD.fase_pasar(tek), "turun")
+        self.assertEqual(RD.fase_pasar({**tek, "harga": 5600}), "pulih")
+        self.assertEqual(RD.fase_pasar({"harga": 7200, "ema50": 7000, "ema200": 6800}), "naik")
+        self.assertEqual(RD.fase_pasar({"harga": 6900, "ema50": 6700, "ema200": 6800}), "datar")
+        self.assertIsNone(RD.fase_pasar({}))
+        k = RD.kondisi_pasar(tek, {"asing": -932270623800, "bulanNama": "November"})
+        self.assertEqual(k["label"], "Tren turun")
+        self.assertIn("41% di bawah puncak 52 minggu", k["fakta"][1])
+        self.assertEqual(k["fakta"][2], "Asing net jual Rp932,3 M di bulan November.")
+        self.assertIn("ukuran posisi lebih kecil", k["saran"][0])
+
+    def test_jenis_katalis_judul_asli(self):
+        import rekodalam as RD
+        j = lambda x: RD.jenis_katalis(x)[::2] if RD.jenis_katalis(x) else None
+        self.assertEqual(j("Harimas Tunggal Perkasa Borong 128.500 Saham IMPC, Kini Kuasai 36,06%"), ("insider", 1))
+        self.assertEqual(j("Ada yang Jual Saham LUCY di Harga Rp259-268"), ("insider", -1))
+        self.assertEqual(j("Daftar 25 Pihak Didenda OJK Rp 2,14 T di Kasus 'Main Saham' DSSA, IMPC dan FILM"), ("risiko", -1))
+        self.assertEqual(j("BEI Suspensi Saham AKKU, BAJA, FIRE, KING, dan KPIG"), ("risiko", -1))
+        self.assertEqual(j("GMFI Rampungkan Modernisasi Pesawat Hercules, Kontrak dengan TNI AU"), ("proyek", 1))
+        self.assertEqual(j("IMPC Raup Laba Rp640 Miliar, Naik 37%"), ("kinerja", 1))
+        self.assertEqual(j("Laba bersih turun 7,12%"), ("kinerja", -1))
+        self.assertEqual(j("Rugi bersih berkurang 31,52%"), ("kinerja", 1))
+        self.assertEqual(j("Laba bersih Rp 1,16 triliun, berbalik dari rugi Rp 775 miliar"), ("kinerja", 1))
+        self.assertEqual(j("Rugi bersih Rp 885 miliar, berbalik dari laba Rp 2,91 triliun"), ("kinerja", -1))
+        self.assertEqual(j("Laba bersih naik 37,46% karena beban bunga turun 33%"), ("kinerja", 1))
+        self.assertEqual(j("Laba bersih turun 0,86% meski pendapatan naik 34,61%"), ("kinerja", -1))
+        self.assertEqual(j("OJK Upayakan Ganti Rugi Dana Investor DSSA"), ("risiko", -1))
+        self.assertEqual(j("IMPC Tebar Dividen Interim Rp273,43 Miliar"), ("dividen", 1))
+        self.assertEqual(j("GMFI siapkan rights issue jumbo"), ("aksi", 0))
+        self.assertEqual(j("Unilever Indonesia (UNVR) Lepas Bisnis Foods Rp 20,5 Triliun"), ("aksi", 0))
+        self.assertEqual(j("IHSG Diproyeksi Lanjutkan Pemulihan, Analis Jagokan Saham UNVR"), ("analis", 1))
+        self.assertIsNone(j("Pengumuman Dematerialisasi"))
+
+    def test_katalis_batas_dan_urutan(self):
+        import rekodalam as RD
+        from datetime import date
+        b = [{"date": "2026-11-23", "title": "TUNGGAL JAYA TAMBAH KEPEMILIKAN SAHAM IMPC", "source": "StockbitNews"},
+             {"date": "2026-11-23", "title": "Tunggal Jaya tambah kepemilikan saham IMPC", "source": "StockbitNews"},
+             {"date": "2026-11-20", "title": "Harimas Borong Saham IMPC", "source": "StockbitNews"},
+             {"date": "2026-11-19", "title": "Pengendali IMPC menambah porsi", "source": "StockbitNews"},
+             {"date": "2026-10-27", "title": "Penyampaian Laporan Keuangan Interim", "source": "Stockbit Reports"},
+             {"date": "2026-08-01", "title": "IMPC Tebar Dividen", "source": "StockbitNews"}]
+        k = RD.katalis(b, date(2026, 11, 30))
+        self.assertEqual([x["judul"] for x in k], ["TUNGGAL JAYA TAMBAH KEPEMILIKAN SAHAM IMPC", "Harimas Borong Saham IMPC"])
+
+    def test_prospek_target_perkaya(self):
+        import rekodalam as RD
+        from datetime import date
+        lk = {"t": "AAAA", "periode": "9M26", "tgl": "2026-10-27", "ringkas": "Laba bersih naik 37%.", "pendorong": "Pendapatan naik",
+              "kategori": "bagus", "pendapatan": {"pct": 23.1}}
+        self.assertEqual(RD.prospek(lk, None)["arah"], "positif")
+        self.assertEqual(RD.prospek({**lk, "kategori": "rugi", "pendapatan": {"pct": -9}}, None)["arah"], "negatif")
+        self.assertEqual(RD.prospek(lk, {"sikap": "Hindari", "ringkas": "Mahal. Kedua."})["arah"], "campuran")
+        self.assertIsNone(RD.prospek(None, None))
+        tg = RD.target_fundamental(189, {"nilaiWajar": {"bawah": 70, "atas": 136, "metode": "BVPS"}}, {"tender": {"price": 210, "start": "2026-12-01", "end": "2026-12-30"}})
+        self.assertIn("39% di atas batas atas", tg[0]["teks"])
+        self.assertIn("Harga tender offer Rp210", tg[1]["teks"])
+        res = {"rows": [{"t": "AAAA", "harga": 500, "plan": {"sumber": "Recovery", "tp1": 560, "tp2": 700}}], "hsc": []}
+        RD.perkaya(res, {"harga": 5390, "ema50": 5499, "ema200": 6422}, None, {"AAAA": [{"date": "2026-11-20", "title": "AAAA borong saham"}]},
+                   {"AAAA": lk}, {}, {}, date(2026, 11, 30))
+        d = res["rows"][0]["dalam"]
+        self.assertEqual(res["pasar"]["fase"], "turun")
+        self.assertIn("melawan tren IHSG", d["pasar"])
+        self.assertEqual(d["ringkas"], {"positif": 1, "risiko": 0})
+
+    def test_publik_hanya_cache_lalu_dihitung_ulang(self):
+        """Status publik diteruskan ke thread berita; hasil publik dihitung ulang saat diminta dari jaringan pribadi."""
+        dilihat = []
+
+        def berita(t):
+            dilihat.append(getattr(server._req, "public", False))
+            return []
+        res = {"rows": [{"t": "AAAA", "harga": 500, "plan": None}], "hsc": []}
+        with unittest.mock.patch.object(server, "rekomendasi_berita", side_effect=berita), \
+                unittest.mock.patch.object(server, "IH_load", return_value={}), \
+                unittest.mock.patch.object(server, "broker_data", return_value=None):
+            server._req.public = True
+            try:
+                server.rekomendasi_dalam(res, {})
+            finally:
+                server._req.public = False
+        self.assertEqual(dilihat, [True])
+        self.assertTrue(res["dalamPublik"])
+        hari = "2026-11-30"
+        with unittest.mock.patch.object(server, "harmonik_load", return_value={"updated": "u"}):
+            d = {"tanggal": hari, "versi": server.RK.VERSI, "harmonikUpdated": "u", "dalamPublik": True}
+            self.assertFalse(server.rekomendasi_segar(d, hari))      # pribadi: hitung ulang dengan berita lengkap
+            server._req.public = True
+            try:
+                self.assertTrue(server.rekomendasi_segar(d, hari))   # publik: tetap pakai simpanan
+            finally:
+                server._req.public = False
+            self.assertTrue(server.rekomendasi_segar({**d, "dalamPublik": False}, hari))
+
+    def test_berita_server_saring_kode(self):
+        """Berita media yang tidak menyebut emiten dibuang; keterbukaan Stockbit Reports selalu dipakai."""
+        b = {"items": [{"date": "2026-11-23", "title": "TUNGGAL JAYA TAMBAH KEPEMILIKAN SAHAM IMPC", "source": "StockbitNews"},
+                       {"date": "2026-10-24", "title": "Pemerintah Singapura jual lagi saham MTEL", "source": "StockbitNews"},
+                       {"date": "2026-10-27", "title": "Penyampaian Laporan Keuangan Interim", "source": "Stockbit Reports"}]}
+        with unittest.mock.patch.object(server, "data_rows", return_value=[]), \
+                unittest.mock.patch.object(server, "berita_saham_cache", return_value=b), \
+                unittest.mock.patch.object(server, "nama_semua", return_value={"IMPC": "Impack Pratama Industri Tbk."}):
+            judul = [u["title"] for u in server.rekomendasi_berita("IMPC")]
+        self.assertEqual(judul, ["TUNGGAL JAYA TAMBAH KEPEMILIKAN SAHAM IMPC", "Penyampaian Laporan Keuangan Interim"])
+
+
 class KodeBeritaTest(unittest.TestCase):
     """Kasus 27 Nov 2026: berita IQPlus "PACK TUNDA RUPSLB, JADWALKAN KEMBALI PADA 8 DESEMBER 2026" tampil sebagai PADA
     karena Stockbit menandai kata "PADA" di judul kapital sebagai kode saham."""
