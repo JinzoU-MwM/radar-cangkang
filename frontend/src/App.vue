@@ -133,6 +133,7 @@ onBeforeUnmount(() => { clearInterval(timer); removeEventListener('keydown', onK
       <RouterLink class="nav" to="/seasonality" active-class="on">IHSG <span class="cnt"></span></RouterLink>
       <RouterLink class="nav" to="/harmonic" active-class="on">Harmonic Pattern <span class="cnt"></span></RouterLink>
       <RouterLink class="nav" to="/rekomendasi" active-class="on">Rekomendasi <span class="cnt"></span></RouterLink>
+      <RouterLink class="nav" to="/running-trade" active-class="on">Running Trade <span class="cnt"></span></RouterLink>
       <div class="foot">
         <ChangelogPanel />
         <TokenPanel v-if="store.status && !store.status.readOnly" />

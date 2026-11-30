@@ -2296,6 +2296,112 @@ class RekoDalamTest(unittest.TestCase):
         self.assertEqual(judul, ["TUNGGAL JAYA TAMBAH KEPEMILIKAN SAHAM IMPC", "Penyampaian Laporan Keuangan Interim"])
 
 
+class AlgoTradeTest(unittest.TestCase):
+    """Running trade dan deteksi pola algo (algotrade.py) serta endpoint /api/running-trade dan screening."""
+
+    def algo(self):
+        """Pola algo buatan: lot 3 berulang tiap 4 detik, setiap HAKA disusul HAKI dua fraksi di bawahnya."""
+        tr, t0 = [], 9 * 3600 + 30 * 60
+        for i in range(30):
+            d = t0 + i * 4
+            tr.append({"time": f"{d // 3600:02d}:{d // 60 % 60:02d}:{d % 60:02d}", "price": 105 if i % 2 == 0 else 103,
+                       "lot": 3, "action": "buy" if i % 2 == 0 else "sell"})
+        return tr
+
+    def test_normal_berbagai_format(self):
+        import algotrade as AT
+        a = AT.normal({"time": "09:30:01", "price": "1,050", "lot": "12", "action": "BUY", "buyer": "YP", "seller": "PD", "code": "bbyb"})
+        self.assertEqual((a["detik"], a["harga"], a["lot"], a["aksi"], a["pembeli"], a["kode"]), (34201, 1050.0, 12.0, "haka", "YP", "BBYB"))
+        b = AT.normal({"trade_time": "2026-11-30 14:02:03", "trade_price": {"raw": 171}, "volume": 5, "side": "s"})
+        self.assertEqual((b["detik"], b["harga"], b["aksi"]), (14 * 3600 + 123, 171.0, "haki"))
+        self.assertIsNone(AT.normal({"time": "09:00:00", "price": 0, "lot": 3}))
+        j = {"data": {"meta": {}, "running_trade": [{"time": "09:00:0%d" % i, "price": 100, "lot": 1} for i in range(5)]}}
+        self.assertEqual(len(AT.cari_daftar(j)), 5)
+
+    def test_skor_algo_tinggi_dan_acak_rendah(self):
+        import algotrade as AT
+        a = AT.analisa([AT.normal(x) for x in self.algo()])
+        self.assertTrue(a["cukup"])
+        self.assertGreaterEqual(a["skor"], 60)
+        self.assertEqual(a["lotDominan"], 3)
+        self.assertEqual(a["pctDihajar"], 100)
+        self.assertEqual(len(a["tanda"]), 4)
+        self.assertIn("Jangan HAKA", AT.kesimpulan(a))
+        import random
+        rnd = random.Random(7)
+        acak = [{"time": f"10:{i // 60:02d}:{i % 60:02d}", "price": 100 + rnd.choice([0, 1]), "lot": rnd.randint(1, 400),
+                 "action": rnd.choice(["buy", "sell"])} for i in range(0, 600, 13)]
+        b = AT.analisa([AT.normal(x) for x in acak])
+        self.assertLess(b["skor"], 35)
+        self.assertIn("lemah", AT.kesimpulan(b))
+        self.assertFalse(AT.analisa([AT.normal(x) for x in self.algo()[:5]])["cukup"])
+
+    def test_aksi_dari_harga_dan_tembok(self):
+        import algotrade as AT
+        tr = [AT.normal({"time": f"09:00:0{i}", "price": p, "lot": 1}) for i, p in enumerate([100, 101, 101, 100])]
+        self.assertEqual([x["aksi"] for x in AT.aksi_dari_harga(tr, 100, 101)], ["haki", "haka", "haka", "haki"])
+        self.assertEqual([x["aksi"] for x in AT.aksi_dari_harga(tr)], [None, "haka", "haka", "haki"])
+        lv = AT.levels([{"price": "106", "volume": "5000"}, {"price": "107", "volume": "300"}, {"price": "108", "volume": "250"},
+                        {"price": "109", "volume": "400"}, {"price": "110", "volume": "350"}])
+        tb = AT.tembok(lv, 105)
+        self.assertEqual((tb["harga"], tb["lot"], tb["fraksiDariHarga"]), (106.0, 5000.0, 1))
+        self.assertIsNone(AT.tembok(lv[1:], 105))
+        self.assertEqual(AT.fraksi(150), 1)
+        self.assertEqual(AT.fraksi(1500), 5)
+
+    def test_rt_api_dan_publik(self):
+        algo = self.algo()
+
+        def sb(jalur, fresh=False):
+            if "orderbook" in jalur:
+                return {"data": {"lastprice": "104", "bid": [{"price": "103", "volume": "100"}], "offer": [{"price": "105", "volume": "9000"}]}}
+            if "symbols[]=" in jalur and "order_by" in jalur:
+                raise urllib.error.HTTPError(jalur, 404, "x", {}, None)
+            return {"data": {"running_trade": algo}}
+        server._rt_pakai["i"] = None
+        with unittest.mock.patch.object(server, "sb_fetch", side_effect=sb), \
+                unittest.mock.patch.object(server, "nama_semua", return_value={"AAAA": "Contoh Tbk"}):
+            x = server.rt_api("AAAA", coba=True)
+            self.assertEqual(x["sumber"], "/order-trade/running-trade")
+            self.assertGreaterEqual(x["analisa"]["skor"], 60)
+            self.assertEqual(len(x["mentah"]), len(server.RT_ALAMAT))
+            self.assertIn("galat", next(iter(x["mentah"].values())))
+            self.assertEqual(x["transaksi"][0]["detik"], max(t["detik"] for t in x["transaksi"]))
+            server._req.public = True
+            try:
+                y = server.rt_api("AAAA", coba=True)
+            finally:
+                server._req.public = False
+            self.assertNotIn("mentah", y)      # diagnosa mentah hanya jaringan pribadi
+
+        def tolak(jalur, fresh=False):
+            raise server.PublicNoCache("Data ini belum tersedia di versi publik.")
+        with unittest.mock.patch.object(server, "sb_fetch", side_effect=tolak), \
+                unittest.mock.patch.object(server, "nama_semua", return_value={}):
+            server._req.public = True
+            try:
+                z = server.rt_api("BBBB")
+            finally:
+                server._req.public = False
+        self.assertEqual(z["transaksi"], [])
+        self.assertIn("publik", z["galat"])
+
+    def test_screening_dan_cache(self):
+        hasil = {"AAAA": 80, "BBBB": 10}
+
+        def rt(t, coba=False):
+            return {"nama": t, "orderbook": {"harga": 100}, "analisa": {"n": 30, "cukup": True, "skor": hasil[t], "tanda": []}, "kesimpulan": "x"}
+        with tempfile.TemporaryDirectory() as d, \
+                unittest.mock.patch.object(server, "ALGO_PATH", Path(d) / ".algo-screen.json"), \
+                unittest.mock.patch.object(server, "algo_daftar", return_value=["BBBB", "AAAA"]), \
+                unittest.mock.patch.object(server, "rt_api", side_effect=rt), \
+                unittest.mock.patch.object(server.time, "sleep"):
+            r = server.algo_screen_build()
+            self.assertEqual([x["t"] for x in r["rows"]], ["AAAA", "BBBB"])
+            self.assertEqual(server.algo_screen_api()["rows"][0]["t"], "AAAA")
+        self.assertEqual(server.cache_ttl(server.SB + "/order-trade/running-trade?symbols[]=AAAA") in (60, 12 * 3600), True)
+
+
 class KodeBeritaTest(unittest.TestCase):
     """Kasus 27 Nov 2026: berita IQPlus "PACK TUNDA RUPSLB, JADWALKAN KEMBALI PADA 8 DESEMBER 2026" tampil sebagai PADA
     karena Stockbit menandai kata "PADA" di judul kapital sebagai kode saham."""

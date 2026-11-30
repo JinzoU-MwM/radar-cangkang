@@ -92,5 +92,7 @@ website/tsa-*.json
 **/.server-err.log
 **/.rekomendasi.json
 **/.rekomendasi.tmp
+**/.algo-screen.json
+**/.algo-screen.tmp
 **/.audit-monitor.json
 **/.audit-monitor.tmp
