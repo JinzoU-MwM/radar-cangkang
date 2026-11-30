@@ -2551,7 +2551,13 @@ class AlgoTradeTest(unittest.TestCase):
         ar = {"label": "Akumulasi", "cvd": {"sumber": "seharian", "akhir": 2000, "total": 10000}, "bigMoney": {"arah": "akumulasi", "dasar": "nilai"}}
         p = AT.potensi(ob, ar, {"pctDihajar": 0})
         self.assertEqual((p["skor"], p["label"], p["diAra"]), (70, "Tinggi", True))     # ARA 35 + delta 15 + big 10 + bid 10
-        self.assertIn("Harga di ARA Rp89 dengan antrean bid 50.000 lot, offer kosong.", p["alasan"])
+        self.assertIn("Ditutup ARA Rp89 dengan antrean bid 50.000 lot, offer kosong.", p["alasan"])
+        # Setelah penutupan "ara" Stockbit = batas besok (data asli TFCO 30 Nov): tetap terdeteksi dari offer kosong.
+        tfco = {"harga": 1360, "prev": 1090, "info": {"ara": "1,700", "high": "1360"}, "bid": [{"harga": 1360, "lot": 2290, "antrean": 99}],
+                "offer": [], "tembokOffer": None}
+        t = AT.potensi(tfco, {}, {})
+        self.assertTrue(t["diAra"])
+        self.assertEqual(t["alasan"][0], "Ditutup ARA Rp1.360 dengan antrean bid 2.290 lot dari 99 order, offer kosong.")
         lemah = AT.potensi({**ob, "harga": 67, "info": {"high": "73"}, "offer": [{"harga": 68, "lot": 90000}], "tembokOffer": {"harga": 68, "lot": 90000}},
                            {"label": "Cenderung distribusi", "cvd": {"sumber": "seharian", "akhir": -1500, "total": 10000}}, {"pctDihajar": 50})
         self.assertEqual((lemah["skor"], lemah["label"]), (0, "Rendah"))

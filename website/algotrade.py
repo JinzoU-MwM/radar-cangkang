@@ -572,14 +572,19 @@ def potensi(ob: dict | None, ar: dict | None, an: dict | None) -> dict:
     fr = fraksi(h)
     skor, alasan, minus = 0, [], []
     bid, off = ob.get("bid") or [], ob.get("offer") or []
-    if ara and h >= ara:
+    # Ditutup ARA: offer kosong dan antrean bid di harga terakhir (setelah penutupan, kolom "ara" Stockbit sudah berisi
+    # batas ARA besok, mis. TFCO 30 Nov ditutup ARA Rp1.360 tetapi ara = 1.700), atau harga >= ARA selama jam bursa.
+    antre_ara = not off and bool(bid) and bid[0].get("harga") == h and naik >= 7
+    di_ara = antre_ara or bool(ara and h >= ara)
+    if di_ara:
         skor += 35
-        sisa = bid[0]["lot"] if bid and bid[0].get("harga") == h else None
-        alasan.append(f"Harga di ARA Rp{_ribu(ara)}" + (f" dengan antrean bid {_ribu(sisa)} lot" if sisa else "") + (", offer kosong" if not off else "") + ".")
+        b0 = bid[0] if bid and bid[0].get("harga") == h else {}
+        alasan.append(f"Ditutup ARA Rp{_ribu(h)}" + (f" dengan antrean bid {_ribu(b0['lot'])} lot" if b0.get("lot") else "")
+                      + (f" dari {_ribu(b0['antrean'])} order" if b0.get("antrean") else "") + (", offer kosong" if not off else "") + ".")
     elif high and h >= high - fr and naik >= 5:
         skor += 15
         alasan.append(f"Ditutup di dekat tertinggi hari ini (Rp{_ribu(high)}), naik {_koma(naik)}%.")
-    if naik >= 10 and not (ara and h >= ara):
+    if naik >= 10 and not di_ara:
         skor += 10
         alasan.append(f"Naik {_koma(naik)}% hari ini.")
     elif 5 <= naik < 10 and not (high and h >= high - fr):
@@ -617,7 +622,7 @@ def potensi(ob: dict | None, ar: dict | None, an: dict | None) -> dict:
         minus.append(f"{an['pctDihajar']}% HAKA langsung disusul HAKI (pola algo menekan).")
     skor = max(0, min(100, skor))
     label = "Tinggi" if skor >= 60 else "Sedang" if skor >= 40 else "Rendah"
-    return {"skor": skor, "label": label, "alasan": alasan, "minus": minus, "naikPct": round(naik, 2), "diAra": bool(ara and h >= ara)}
+    return {"skor": skor, "label": label, "alasan": alasan, "minus": minus, "naikPct": round(naik, 2), "diAra": di_ara}
 
 
 # ---- Movers (top gainer) Stockbit ------------------------------------------------------------------------------------
