@@ -107,7 +107,7 @@ class DataApiTest(unittest.TestCase):
     def test_10_public_running_trade_any_bei_code(self):
         # Running Trade publik: boleh memicu ambil data untuk kode BEI mana pun (tetap lewat cache + jatah publik).
         seen = []
-        def fake(t, coba=False, lengkap=True):
+        def fake(t, coba=False, lengkap=True, grafik=True):
             seen.append((t, getattr(server._req, "public_fetch", None), coba))
             return {"ticker": t}
         with unittest.mock.patch.object(server, "rt_api", fake), unittest.mock.patch.object(server, "bei_kode_load", lambda: {"BUMI"}):
@@ -2542,6 +2542,20 @@ class AlgoTradeTest(unittest.TestCase):
         self.assertEqual(AT.arus([], None, {**bumi, "akhir": 2000000})["label"], "Netral")   # 3,2% < 5%
         self.assertEqual(AT.arus([], None, {**bumi, "akhir": -4560378})["label"], "Cenderung distribusi")
 
+    def test_potensi(self):
+        import algotrade as AT
+        ob = {"harga": 89, "prev": 66, "info": {"ara": "89", "high": "89"}, "bid": [{"harga": 89, "lot": 50000}, {"harga": 88, "lot": 1000}],
+              "offer": [], "tembokOffer": None}
+        ar = {"label": "Akumulasi", "cvd": {"sumber": "seharian", "akhir": 2000, "total": 10000}, "bigMoney": {"arah": "akumulasi", "dasar": "nilai"}}
+        p = AT.potensi(ob, ar, {"pctDihajar": 0})
+        self.assertEqual((p["skor"], p["label"], p["diAra"]), (70, "Tinggi", True))     # ARA 35 + delta 15 + big 10 + bid 10
+        self.assertIn("Harga di ARA Rp89 dengan antrean bid 50.000 lot, offer kosong.", p["alasan"])
+        lemah = AT.potensi({**ob, "harga": 67, "info": {"high": "73"}, "offer": [{"harga": 68, "lot": 90000}], "tembokOffer": {"harga": 68, "lot": 90000}},
+                           {"label": "Cenderung distribusi", "cvd": {"sumber": "seharian", "akhir": -1500, "total": 10000}}, {"pctDihajar": 50})
+        self.assertEqual((lemah["skor"], lemah["label"]), (0, "Rendah"))
+        self.assertEqual(len(lemah["minus"]), 4)
+        self.assertIsNone(AT.potensi({}, {}, {})["skor"])
+
     def test_tradebook(self):
         import algotrade as AT
         j = {"data": {"book": [{"price": "", "buy": {"lot": "-"}, "sell": {"lot": "-"}},
@@ -2555,7 +2569,7 @@ class AlgoTradeTest(unittest.TestCase):
     def test_screening_dan_cache(self):
         hasil = {"AAAA": 80, "BBBB": 10}
 
-        def rt(t, coba=False, lengkap=True):
+        def rt(t, coba=False, lengkap=True, grafik=True):
             return {"nama": t, "orderbook": {"harga": 100}, "analisa": {"n": 30, "cukup": True, "skor": hasil[t], "tanda": []}, "kesimpulan": "x"}
         with tempfile.TemporaryDirectory() as d, \
                 unittest.mock.patch.object(server, "ALGO_PATH", Path(d) / ".algo-screen.json"), \

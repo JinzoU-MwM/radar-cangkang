@@ -559,3 +559,66 @@ def tradebook_waktu(j) -> list[dict]:
         if a or b:
             out.append({"menit": int(m[1]) * 60 + int(m[2]), "jam": f"{int(m[1]):02d}:{m[2]}", "lotHaka": a, "lotHaki": b})
     return out
+
+
+# ---- Potensi lanjut naik (ARA) besok dari data hari ini --------------------------------------------------------------
+def potensi(ob: dict | None, ar: dict | None, an: dict | None) -> dict:
+    """Skor 0-100 kekuatan penutupan hari ini sebagai indikasi peluang lanjut naik/ARA besok: harga di ARA atau dekat
+    tertinggi, kenaikan hari ini, delta seharian, big money, antrean bid vs offer, dan tembok offer. Dikurangi bila ada
+    tembok offer dekat, arus distribusi, atau HAKA yang sering langsung dihajar. Indikasi, bukan kepastian."""
+    ob, ar, an = ob or {}, ar or {}, an or {}
+    info = ob.get("info") or {}
+    h, prev = ob.get("harga"), ob.get("prev")
+    ara, high = _angka(info.get("ara")), _angka(info.get("high"))
+    if not h or not prev:
+        return {"skor": None, "label": None, "alasan": []}
+    naik = (h / prev - 1) * 100
+    fr = fraksi(h)
+    skor, alasan, minus = 0, [], []
+    bid, off = ob.get("bid") or [], ob.get("offer") or []
+    if ara and h >= ara:
+        skor += 35
+        sisa = bid[0]["lot"] if bid and bid[0].get("harga") == h else None
+        alasan.append(f"Harga di ARA Rp{_ribu(ara)}" + (f" dengan antrean bid {_ribu(sisa)} lot" if sisa else "") + (", offer kosong" if not off else "") + ".")
+    elif high and h >= high - fr and naik >= 5:
+        skor += 15
+        alasan.append(f"Ditutup di dekat tertinggi hari ini (Rp{_ribu(high)}), naik {_koma(naik)}%.")
+    if naik >= 10 and not (ara and h >= ara):
+        skor += 10
+        alasan.append(f"Naik {_koma(naik)}% hari ini.")
+    elif 5 <= naik < 10 and not (high and h >= high - fr):
+        skor += 5
+    cv = ar.get("cvd") or {}
+    tot = cv.get("total") or 0
+    if cv.get("sumber") == "seharian" and tot:
+        p = cv["akhir"] / tot
+        if p >= 0.10:
+            skor += 15
+            alasan.append(f"Delta seharian +{_koma(p * 100)}% dari volume: HAKA mendominasi.")
+        elif p >= AMBANG_DELTA:
+            skor += 8
+            alasan.append(f"Delta seharian +{_koma(p * 100)}% dari volume.")
+        elif p <= -AMBANG_DELTA:
+            skor -= 10
+            minus.append(f"Delta seharian {_koma(p * 100)}% dari volume: HAKI lebih banyak.")
+    bm = ar.get("bigMoney") or {}
+    if bm.get("arah") == "akumulasi" and bm.get("dasar") == "nilai":
+        skor += 10
+        alasan.append("Big money (>= Rp100 juta) net beli.")
+    tb = sum(x.get("lot") or 0 for x in bid[:10]); to = sum(x.get("lot") or 0 for x in off[:10])
+    if tb + to and tb / (tb + to) >= 0.65:
+        skor += 10
+        alasan.append(f"Antrean bid {round(tb / (tb + to) * 100)}% dari 10 harga teratas.")
+    tbo = ob.get("tembokOffer")
+    if tbo and abs(tbo["harga"] - h) <= 2 * fr:
+        skor -= 10
+        minus.append(f"Tembok offer {_ribu(tbo['lot'])} lot di Rp{_ribu(tbo['harga'])}, dekat harga.")
+    if "istribusi" in str(ar.get("label") or ""):
+        skor -= 15
+        minus.append(f"Arus dana: {ar['label'].lower()}.")
+    if (an.get("pctDihajar") or 0) >= 40:
+        skor -= 10
+        minus.append(f"{an['pctDihajar']}% HAKA langsung disusul HAKI (pola algo menekan).")
+    skor = max(0, min(100, skor))
+    label = "Tinggi" if skor >= 60 else "Sedang" if skor >= 40 else "Rendah"
+    return {"skor": skor, "label": label, "alasan": alasan, "minus": minus, "naikPct": round(naik, 2), "diAra": bool(ara and h >= ara)}
