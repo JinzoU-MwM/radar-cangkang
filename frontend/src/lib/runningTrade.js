@@ -155,7 +155,9 @@ export function alurPerMenit(trades) {
     const k = Math.floor(t.detik / 60)
     const o = m.get(k) || { menit: k, harga: t.harga, net: 0 }
     o.harga = t.harga
-    o.net += (t.aksi === 'haka' ? 1 : t.aksi === 'haki' ? -1 : 0) * t.lot * 100 * t.harga
+    const arah = t.aksi === 'haka' ? 1 : t.aksi === 'haki' ? -1 : 0
+    o.net += arah * t.lot * 100 * t.harga
+    o.netLot = (o.netLot || 0) + arah * t.lot
     m.set(k, o)
   }
   return [...m.values()]
@@ -172,4 +174,16 @@ export function barisArus(bm) {
     { nama: asli ? 'Big money' : '10% terbesar', ket: asli ? `transaksi ≥ Rp${ringkas(bm.ambang)}` : `≥ Rp${ringkas(bm.ambang)} per transaksi`, ...bm.big },
     { nama: asli ? 'Ritel' : 'Lainnya', ket: `${bm.ritel.n} transaksi`, ...bm.ritel },
   ]
+}
+
+// Data grafik trade flow seharian: garis harga dari grafik intraday Stockbit (cadangan: transaksi terkumpul), batang
+// lebar = HAKA - HAKI per 30 menit (trade book per waktu), batang tipis = per menit dari transaksi yang terkumpul.
+export function dataChart(intraday, tbWaktu, trades) {
+  const alur = alurPerMenit(trades)
+  const harga = (intraday?.length ? intraday : alur).map(o => ({ menit: o.menit, harga: o.harga }))
+  const lebar = (tbWaktu || []).map(o => ({ menit: o.menit, net: o.lotHaka - o.lotHaki }))
+  const tipis = alur.filter(o => o.netLot).map(o => ({ menit: o.menit, net: o.netLot }))
+  const semua = [...harga, ...lebar.map(o => ({ menit: o.menit + 30 })), ...tipis].map(o => o.menit)
+  if (!harga.length && !lebar.length) return null
+  return { harga, lebar, tipis, m0: Math.min(...semua), m1: Math.max(...semua), sumberHarga: intraday?.length ? 'stockbit' : 'terkumpul' }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { barisArus, kelasArus, alurPerMenit, bacaOrderbook, bacaTradebook, barisOrderbook, bukuOrder, infoQuote, jamMenit, jedaSegar, kelasPeristiwa, ketPeristiwa, labelSkor, porsiHaka, posisiAkum, warnaHarga } from '../runningTrade.js'
+import { dataChart, barisArus, kelasArus, alurPerMenit, bacaOrderbook, bacaTradebook, barisOrderbook, bukuOrder, infoQuote, jamMenit, jedaSegar, kelasPeristiwa, ketPeristiwa, labelSkor, porsiHaka, posisiAkum, warnaHarga } from '../runningTrade.js'
 
 describe('running trade', () => {
   it('label skor algo', () => {
@@ -69,7 +69,7 @@ describe('running trade', () => {
     expect(posisiAkum({})).toBe(50)
     const a = alurPerMenit([{ detik: 32400, harga: 75, lot: 10, aksi: 'haka' }, { detik: 32410, harga: 74, lot: 4, aksi: 'haki' },
       { detik: 32470, harga: 76, lot: 1, aksi: 'haka' }])
-    expect(a).toEqual([{ menit: 540, harga: 74, net: 75000 - 29600 }, { menit: 541, harga: 76, net: 7600 }])
+    expect(a).toEqual([{ menit: 540, harga: 74, net: 75000 - 29600, netLot: 6 }, { menit: 541, harga: 76, net: 7600, netLot: 1 }])
     expect(jamMenit(540)).toBe('09:00')
   })
   it('arus dana', () => {
@@ -82,5 +82,15 @@ describe('running trade', () => {
     expect(barisArus(null)).toEqual([])
     expect(ketPeristiwa({ jenis: 'serap_bid', harga: 75, transaksi: 900, sisa: 1200 })).toContain('Bid diserap di Rp75')
     expect(kelasPeristiwa({ jenis: 'serap_offer' })).toBe('neg')
+  })
+  it('data chart seharian', () => {
+    const c = dataChart([{ menit: 540, harga: 74 }, { menit: 900, harga: 76 }], [{ menit: 540, lotHaka: 100, lotHaki: 300 }],
+      [{ detik: 54000, harga: 76, lot: 5, aksi: 'haka' }])
+    expect(c.sumberHarga).toBe('stockbit')
+    expect(c.lebar).toEqual([{ menit: 540, net: -200 }])
+    expect(c.tipis).toEqual([{ menit: 900, net: 5 }])
+    expect([c.m0, c.m1]).toEqual([540, 900])
+    expect(dataChart([], [], [])).toBeNull()
+    expect(dataChart([], [], [{ detik: 54000, harga: 76, lot: 5, aksi: 'haka' }]).sumberHarga).toBe('terkumpul')
   })
 })

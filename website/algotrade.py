@@ -381,6 +381,34 @@ def big_money(trades: list[dict]) -> dict:
     return out
 
 
+def _divergensi(seri: list[dict]) -> str | None:
+    if len(seri) < 5:
+        return None
+    h0, h1 = seri[0]["harga"], seri[-1]["harga"]
+    d = seri[-1]["cvd"] - seri[0]["cvd"]
+    fr = fraksi(h0)
+    if h1 - h0 >= 2 * fr and d < 0:
+        return "naik_tanpa_pembeli"
+    if h0 - h1 >= 2 * fr and d > 0:
+        return "turun_ditampung"
+    return None
+
+
+def cvd_seharian(tb_waktu: list[dict], harga: list[dict]) -> dict | None:
+    """Delta kumulatif seharian dari trade book per 30 menit (lot HAKA - HAKI), dengan harga intraday di akhir tiap
+    potongan. Dipakai bila tersedia karena kumpulan transaksi server bisa baru dimulai (mis. setelah restart)."""
+    if len(tb_waktu or []) < 2 or not harga:
+        return None
+    hs = sorted(harga, key=lambda o: o["menit"])
+    seri, c = [], 0.0
+    for o in sorted(tb_waktu, key=lambda o: o["menit"]):
+        c += o["lotHaka"] - o["lotHaki"]
+        akhir = o["menit"] + 30
+        h = next((x["harga"] for x in reversed(hs) if x["menit"] <= akhir), hs[0]["harga"])
+        seri.append({"menit": min(akhir, hs[-1]["menit"]), "harga": h, "cvd": c})
+    return {"seri": seri, "divergensi": _divergensi(seri), "akhir": c, "sumber": "seharian"}
+
+
 def cvd(trades: list[dict]) -> dict:
     """Delta kumulatif per menit (lot HAKA - HAKI sejak transaksi pertama yang terkumpul) dan harga terakhir per menit.
     divergensi: harga naik >= 2 fraksi tetapi delta turun (kenaikan tanpa pembeli agresif), atau sebaliknya."""
@@ -393,16 +421,7 @@ def cvd(trades: list[dict]) -> dict:
             seri[-1].update(harga=t["harga"], cvd=c)
         else:
             seri.append({"menit": k, "harga": t["harga"], "cvd": c})
-    out = {"seri": seri[-400:], "divergensi": None, "akhir": c}
-    if len(seri) >= 5:
-        h0, h1 = seri[0]["harga"], seri[-1]["harga"]
-        d = seri[-1]["cvd"] - seri[0]["cvd"]
-        fr = fraksi(h0)
-        if h1 - h0 >= 2 * fr and d < 0:
-            out["divergensi"] = "naik_tanpa_pembeli"
-        elif h0 - h1 >= 2 * fr and d > 0:
-            out["divergensi"] = "turun_ditampung"
-    return out
+    return {"seri": seri[-400:], "divergensi": _divergensi(seri), "akhir": c, "sumber": "terkumpul"}
 
 
 def penyerapan(potret: list[dict], trades: list[dict]) -> list[dict]:
@@ -428,9 +447,10 @@ def penyerapan(potret: list[dict], trades: list[dict]) -> list[dict]:
     return out
 
 
-def arus(trades: list[dict], potret: list[dict] | None = None) -> dict:
-    """Ringkasan arus dana untuk halaman dan screening: big money vs ritel, CVD, penyerapan, kesimpulan arah."""
-    bm, cv = big_money(trades), cvd(trades)
+def arus(trades: list[dict], potret: list[dict] | None = None, cvd_hari: dict | None = None) -> dict:
+    """Ringkasan arus dana untuk halaman dan screening: big money vs ritel, CVD (seharian bila tersedia), penyerapan,
+    kesimpulan arah."""
+    bm, cv = big_money(trades), (cvd_hari or cvd(trades))
     sp = penyerapan(potret or [], trades)
     nb, no = sum(1 for e in sp if e["jenis"] == "serap_bid"), sum(1 for e in sp if e["jenis"] == "serap_offer")
     poin, tanda = 0, []
@@ -459,3 +479,28 @@ def arus(trades: list[dict], potret: list[dict] | None = None) -> dict:
     label = "Akumulasi" if poin >= 2 else "Cenderung akumulasi" if poin == 1 else "Distribusi" if poin <= -2 else "Cenderung distribusi" if poin == -1 else "Netral"
     return {"label": label, "poin": poin, "tanda": tanda, "bigMoney": bm, "cvd": cv, "serapBid": nb, "serapOffer": no,
             "penyerapan": sp[-20:]}
+
+
+# ---- Data seharian untuk grafik trade flow ---------------------------------------------------------------------------
+def intraday(j) -> list[dict]:
+    """Grafik intraday Stockbit (/charts/KODE/daily?timeframe=today) -> [{menit, harga}] per menit sejak pembukaan."""
+    out = []
+    for x in ((j or {}).get("data") or {}).get("prices") or []:
+        m = re.search(r"(\d{1,2}):(\d{2})", str(x.get("formatted_date") or ""))
+        h = _angka(x.get("value"))
+        if m and h:
+            out.append({"menit": int(m[1]) * 60 + int(m[2]), "harga": h})
+    return out
+
+
+def tradebook_waktu(j) -> list[dict]:
+    """Trade book per waktu (group_by=GROUP_BY_TIME, potongan 30 menit) -> [{menit, jam, lotHaka, lotHaki}]."""
+    out = []
+    for x in ((j or {}).get("data") or {}).get("book") or []:
+        m = re.search(r"(\d{1,2}):(\d{2})", str(x.get("time") or ""))
+        if not m:
+            continue
+        a, b = _angka((x.get("buy") or {}).get("lot")) or 0, _angka((x.get("sell") or {}).get("lot")) or 0
+        if a or b:
+            out.append({"menit": int(m[1]) * 60 + int(m[2]), "jam": f"{int(m[1]):02d}:{m[2]}", "lotHaka": a, "lotHaki": b})
+    return out
