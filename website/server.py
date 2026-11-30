@@ -38,6 +38,7 @@ from pathlib import Path
 
 import brokerpola as BP
 import rekomendasi as RK
+import rekodalam as RD
 import auditdata as AD
 import povdalam as PD
 import povarah as PA
@@ -5611,11 +5612,61 @@ def rekomendasi_kumpul() -> tuple[dict, dict]:
     return src, n
 
 
+def rekomendasi_berita(t: str) -> list[dict]:
+    """Berita dan keterbukaan satu saham untuk katalis rekomendasi: yang tersimpan di feed radar ditambah berita
+    Stockbit lewat jalur cache (berita_saham_cache; pengunjung publik hanya mendapat cache)."""
+    out = [json.loads(r[0]) for r in data_rows("SELECT data FROM updates WHERE data LIKE ? ORDER BY date DESC LIMIT 80",
+                                                 (f'%"ticker": "{t}"%',))]
+    out = [u for u in out if u.get("ticker") == t]
+    try:
+        out += berita_saham_cache(t).get("items") or []
+    except Exception as e:
+        print(f"[rekomendasi] berita {t} dilewati: {e}", file=sys.stderr)
+    # Berita media bisa salah kode (tag otomatis Stockbit): wajib menyebut kode atau nama emiten. Keterbukaan
+    # Stockbit Reports diambil per emiten, jadi selalu dipakai.
+    nama = nama_semua().get(t, "")
+    return [u for u in out if "Reports" in str(u.get("source") or "")
+            or kode_disebut(t, [u.get("title") or "", u.get("summary") or ""], nama)
+            or re.search(rf"\bSAHAM\s+{t}\b", u.get("title") or "")]
+
+
+def rekomendasi_dalam(res: dict, src: dict) -> dict:
+    """Analisa mendalam per saham rekomendasi (rekodalam.py): fase IHSG, katalis berita, prospek dari laporan keuangan
+    dan pandangan analis, target fundamental. Hanya untuk daftar utama (paling banyak 2 x REKO_JUMLAH saham)."""
+    d = IH_load()
+    flow = None
+    try:
+        flow = BP.market_flow(broker_data()) if broker_data() else None
+    except Exception as e:
+        print(f"[rekomendasi] arus asing dilewati: {e}", file=sys.stderr)
+    kode = [r["t"] for r in (res.get("rows") or []) + (res.get("hsc") or [])]
+    lk: dict = {}
+    for r in sorted(src.get("lk") or [], key=lambda r: str(r.get("tgl") or "")):
+        if r.get("t") in kode:
+            lk[r["t"]] = r      # laporan terbaru menimpa yang lama
+    # Status pengunjung publik diteruskan ke thread pengambil berita supaya batas publik (hanya cache) tetap berlaku.
+    publik = bool(getattr(_req, "public", False))
+
+    def ambil(t):
+        _req.public = publik
+        return rekomendasi_berita(t)
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        berita = dict(zip(kode, ex.map(ambil, kode)))
+    res["dalamPublik"] = publik      # dihitung lewat pengunjung publik: berita hanya dari cache, dihitung ulang nanti
+    items = {it.get("ticker"): it for it in src.get("items") or [] if it.get("ticker")}
+    return RD.perkaya(res, d.get("tek"), flow, berita, lk, _json_berkas("pandangan-analis.json"), items,
+                      datetime.now(WIB).date())
+
+
 def rekomendasi_build() -> dict:
     """Hitung rekomendasi hari ini (REKO_JUMLAH saham Non HSC dan HSC terbaik di bawah REKO_BATAS) dan simpan ke
     .rekomendasi.json."""
     src, n = rekomendasi_kumpul()
     res = RK.nilai(src, REKO_BATAS, REKO_JUMLAH)
+    try:
+        rekomendasi_dalam(res, src)
+    except Exception as e:      # analisa mendalam pelengkap: gagal tidak membatalkan rekomendasi
+        print(f"[rekomendasi] analisa mendalam dilewati: {e}", file=sys.stderr)
     now = datetime.now(WIB)
     res.update({"tanggal": now.strftime("%Y-%m-%d"), "updated": now.strftime("%Y-%m-%d %H:%M"), "sumber": n,
                 "harmonikUpdated": harmonik_load().get("updated")})
@@ -5625,20 +5676,28 @@ def rekomendasi_build() -> dict:
     return res
 
 
+def rekomendasi_segar(d: dict, hari: str) -> bool:
+    """Simpanan rekomendasi masih berlaku: tanggal hari ini, versi aturan sama, pemindaian Harmonic belum berubah, dan
+    (untuk permintaan pribadi) analisa mendalamnya tidak dihitung lewat pengunjung publik yang hanya memakai cache."""
+    return (d.get("tanggal") == hari and d.get("versi") == RK.VERSI and d.get("harmonikUpdated") == harmonik_load().get("updated")
+            and not (d.get("dalamPublik") and not getattr(_req, "public", False)))
+
+
 def rekomendasi_api() -> dict:
-    """Rekomendasi hari ini; dihitung ulang bila berkas belum ada, masih tanggal kemarin, versi aturannya lama, atau hasil
-    pemindaian Harmonic (sumber pola dan momentum) sudah diperbarui sejak terakhir dihitung."""
+    """Rekomendasi hari ini; dihitung ulang bila berkas belum ada, masih tanggal kemarin, versi aturannya lama, hasil
+    pemindaian Harmonic (sumber pola dan momentum) sudah diperbarui sejak terakhir dihitung, atau analisa mendalamnya
+    dihitung lewat pengunjung publik dan kini diminta dari jaringan pribadi."""
     hari = datetime.now(WIB).strftime("%Y-%m-%d")
     try:
         d = json.loads(REKO_PATH.read_text(encoding="utf-8"))
-        if d.get("tanggal") == hari and d.get("versi") == RK.VERSI and d.get("harmonikUpdated") == harmonik_load().get("updated"):
+        if rekomendasi_segar(d, hari):
             return d
     except (OSError, ValueError):
         pass
     with _reko_lock:
         try:
             d = json.loads(REKO_PATH.read_text(encoding="utf-8"))
-            if d.get("tanggal") == hari and d.get("versi") == RK.VERSI and d.get("harmonikUpdated") == harmonik_load().get("updated"):
+            if rekomendasi_segar(d, hari):
                 return d
         except (OSError, ValueError):
             pass
