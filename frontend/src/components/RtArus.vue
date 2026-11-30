@@ -15,11 +15,12 @@ const g = computed(() => {
   if (s.length < 2) return null
   const m0 = s[0].menit, m1 = s[s.length - 1].menit
   const x = m => P + (m - m0) / Math.max(1, m1 - m0) * (W - 2 * P)
-  const hs = s.map(o => o.harga), hl = Math.min(...hs), hh = Math.max(...hs)
+  const adaHarga = s.every(o => o.harga != null)
+  const hs = adaHarga ? s.map(o => o.harga) : [0], hl = Math.min(...hs), hh = Math.max(...hs)
   const cs = s.map(o => o.cvd), cl = Math.min(0, ...cs), ch = Math.max(0, ...cs)
   const yh = v => hh === hl ? H / 2 : P + (hh - v) / (hh - hl) * (H - 2 * P)
   const yc = v => ch === cl ? H / 2 : P + (ch - v) / (ch - cl) * (H - 2 * P)
-  return { harga: s.map(o => `${x(o.menit).toFixed(1)},${yh(o.harga).toFixed(1)}`).join(' '),
+  return { harga: adaHarga ? s.map(o => `${x(o.menit).toFixed(1)},${yh(o.harga).toFixed(1)}`).join(' ') : '',
     cvd: s.map(o => `${x(o.menit).toFixed(1)},${yc(o.cvd).toFixed(1)}`).join(' '),
     nol: yc(0), mulai: jamMenit(m0), akhir: jamMenit(m1), akhirCvd: cs[cs.length - 1] }
 })
@@ -45,7 +46,7 @@ const g = computed(() => {
       <svg :viewBox="`0 0 ${W} ${H + 14}`" class="gr" role="img" aria-label="Harga dan delta kumulatif per menit">
         <line :x1="P" :x2="W - P" :y1="g.nol" :y2="g.nol" class="nol" />
         <polyline :points="g.cvd" class="cvd" />
-        <polyline :points="g.harga" class="harga" />
+        <polyline v-if="g.harga" :points="g.harga" class="harga" />
         <text :x="P" :y="H + 11" class="ax kiri">{{ g.mulai }}</text><text :x="W - P" :y="H + 11" class="ax">{{ g.akhir }}</text>
       </svg>
       <p class="ket"><span class="dot harga"></span>Harga <span class="dot cvd"></span>Delta kumulatif (HAKA − HAKI, lot): {{ g.akhirCvd >= 0 ? '+' : '' }}{{ Math.round(g.akhirCvd).toLocaleString('id-ID') }}
