@@ -104,6 +104,17 @@ class DataApiTest(unittest.TestCase):
             self.call("GET", "/api/ohlc?ticker=ZZZB&tf=3y", public=True)
         self.assertEqual(seen, [("ZZZA", "3y", False, True), ("ZZZB", "3y", False, False)])
 
+    def test_10_public_running_trade_any_bei_code(self):
+        # Running Trade publik: boleh memicu ambil data untuk kode BEI mana pun (tetap lewat cache + jatah publik).
+        seen = []
+        def fake(t, coba=False):
+            seen.append((t, getattr(server._req, "public_fetch", None), coba))
+            return {"ticker": t}
+        with unittest.mock.patch.object(server, "rt_api", fake), unittest.mock.patch.object(server, "bei_kode_load", lambda: {"BUMI"}):
+            self.call("GET", "/api/running-trade?ticker=BUMI&coba=1", public=True)
+            self.call("GET", "/api/running-trade?ticker=ZZZB", public=True)
+        self.assertEqual(seen, [("BUMI", True, True), ("ZZZB", False, False)])
+
     def test_02_put_delete_item(self):
         st, _ = self.call("PUT", "/api/items/BIKE", {"ticker": "BIKE", "notes": "x"})
         self.assertEqual(st, 200)
