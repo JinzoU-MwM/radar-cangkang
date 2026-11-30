@@ -1,15 +1,18 @@
 <script setup>
 // Tab Wawasan di halaman Rekomendasi: untuk setiap menu Radar, apa yang sudah ada dan ilmu yang masih kurang beserta
-// wawasan baru yang perlu didalami. Dua tampilan: per menu, atau urutan belajar (prioritas). Data di lib/wawasan.js.
+// wawasan baru yang perlu didalami. Tiga tampilan: sesuai kondisi pasar (lib/wawasanPasar.js, data /api/ihsg-outlook),
+// per menu, atau urutan belajar (prioritas). Data di lib/wawasan.js.
 // Setiap topik bisa dibuka sebagai presentasi per slide (lib/wawasanSlide.js) dan diunduh sebagai PDF.
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { api } from '../api.js'
 import { BAGIAN, PRIORITAS, hitungPrioritas, urutanBelajar } from '../lib/wawasan.js'
 import { MARKET_MAKER, deckTopik } from '../lib/wawasanSlide.js'
 import WawasanPresentasi from './WawasanPresentasi.vue'
 import WawasanInfografik from './WawasanInfografik.vue'
 import { deckBergambar } from '../lib/wawasanGambarSlide.js'
+import { kondisiPasar, urutanPasar } from '../lib/wawasanPasar.js'
 
-const mode = ref('menu')
+const mode = ref('pasar')
 const pilih = ref('semua')
 const nP = hitungPrioritas()
 const total = nP[1] + nP[2] + nP[3]
@@ -17,6 +20,22 @@ const bagian = computed(() => pilih.value === 'semua' ? BAGIAN : BAGIAN.filter(b
 const urutan = urutanBelajar()
 const kelasP = { 1: 't-strong', 2: 't-warn', 3: 't-calm' }
 const KHUSUS = { 'dunia-market-maker': MARKET_MAKER.length }
+
+// Sesuai pasar: fase IHSG dari data teknikal, lalu topik pilihan untuk fase itu. Dimuat sekali saat tampilan dibuka.
+const pasar = ref(null), errPasar = ref(''), muatPasar = ref(false)
+const kondisi = computed(() => kondisiPasar(pasar.value))
+const daftarPasar = computed(() => kondisi.value ? urutanPasar(kondisi.value.fase) : null)
+async function ambilPasar() {
+  if (pasar.value || muatPasar.value) return
+  muatPasar.value = true; errPasar.value = ''
+  try {
+    const r = await api.get('/api/ihsg-outlook')
+    if (r.error) throw new Error(r.error)
+    pasar.value = r
+  } catch (e) { errPasar.value = e.message || String(e) } finally { muatPasar.value = false }
+}
+onMounted(() => { if (mode.value === 'pasar') ambilPasar() })
+watch(mode, m => { if (m === 'pasar') ambilPasar() })
 
 // Presentasi dan unduhan PDF per topik (jsPDF dimuat saat tombol ditekan).
 const buka = ref(null)
@@ -41,6 +60,7 @@ async function unduh(k, menu, bergambar = false) {
 
     <div class="bar">
       <div class="seg" role="group" aria-label="Tampilan">
+        <button type="button" :class="{ on: mode === 'pasar' }" :aria-pressed="String(mode === 'pasar')" @click="mode = 'pasar'">Sesuai pasar</button>
         <button type="button" :class="{ on: mode === 'menu' }" :aria-pressed="String(mode === 'menu')" @click="mode = 'menu'">Per menu</button>
         <button type="button" :class="{ on: mode === 'urut' }" :aria-pressed="String(mode === 'urut')" @click="mode = 'urut'">Urutan belajar</button>
       </div>
@@ -94,6 +114,53 @@ async function unduh(k, menu, bergambar = false) {
           </section>
         </div>
       </article>
+    </template>
+
+    <template v-else-if="mode === 'pasar'">
+      <p v-if="muatPasar" class="small muted">Membaca kondisi IHSG…</p>
+      <p v-else-if="errPasar || (pasar && !kondisi)" class="small muted">Kondisi IHSG belum bisa dibaca ({{ errPasar || 'data teknikal belum lengkap' }}). Pakai tampilan Urutan belajar dulu.</p>
+      <template v-if="kondisi && daftarPasar">
+        <div class="kondisi" :class="'f-' + kondisi.fase">
+          <p class="fase"><span class="lbl-f">Kondisi pasar sekarang</span> <b>{{ kondisi.label }}</b></p>
+          <ul><li v-for="(x, i) in kondisi.fakta" :key="i">{{ x }}</li></ul>
+          <p class="small muted">Urutan di bawah dipilih untuk fase ini dan ikut berubah saat fase IHSG berganti. <RouterLink to="/seasonality" class="buka">Lihat analisa IHSG</RouterLink></p>
+        </div>
+        <p class="lbl judul-sek">Paling penting dipelajari sekarang</p>
+        <ol class="urut">
+          <li v-for="(k, i) in daftarPasar.utama" :key="k.id">
+            <span class="no">{{ i + 1 }}</span>
+            <div>
+              <p class="baris"><b>{{ k.judul }}</b>
+                <RouterLink v-if="k.rute" class="small buka" :to="k.rute">{{ k.menu }}</RouterLink><span v-else class="small muted">{{ k.menu }}</span></p>
+              <p class="alasan"><b>Kenapa sekarang.</b> {{ k.alasanPasar }}</p>
+              <p class="small muted">{{ k.wawasan }}</p>
+              <div class="aksi">
+                <button type="button" class="btn main" @click="buka = { k, menu: k.menu }">▶ Biasa</button>
+                <button type="button" class="btn main gambar" @click="buka = { k, menu: k.menu, gambar: true }">▶ Bergambar</button>
+                <button type="button" class="btn" :disabled="!!busyPdf" @click="unduh(k, k.menu)">{{ busyPdf === k.id ? 'Menyiapkan…' : 'PDF' }}</button>
+                <button type="button" class="btn" :disabled="!!busyPdf" @click="unduh(k, k.menu, true)">{{ busyPdf === k.id + ':g' ? 'Menyiapkan…' : 'PDF bergambar' }}</button>
+              </div>
+            </div>
+          </li>
+        </ol>
+        <details class="sisa">
+          <summary>Topik lain ({{ daftarPasar.lain.length }}), urutan belajar biasa</summary>
+          <ol class="urut">
+            <li v-for="(k, i) in daftarPasar.lain" :key="k.id">
+              <span class="no lain">{{ daftarPasar.utama.length + i + 1 }}</span>
+              <div>
+                <p class="baris"><b>{{ k.judul }}</b> <span class="tag" :class="kelasP[k.prioritas]">{{ PRIORITAS[k.prioritas] }}</span>
+                  <span class="small muted">{{ k.menu }}</span></p>
+                <div class="aksi">
+                  <button type="button" class="btn main" @click="buka = { k, menu: k.menu }">▶ Biasa</button>
+                  <button type="button" class="btn main gambar" @click="buka = { k, menu: k.menu, gambar: true }">▶ Bergambar</button>
+                  <button type="button" class="btn" :disabled="!!busyPdf" @click="unduh(k, k.menu)">{{ busyPdf === k.id ? 'Menyiapkan…' : 'PDF' }}</button>
+                </div>
+              </div>
+            </li>
+          </ol>
+        </details>
+      </template>
     </template>
 
     <ol v-else class="urut">
@@ -168,5 +235,18 @@ async function unduh(k, menu, bergambar = false) {
 .urut p{margin:0}
 .baris{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline}
 .no{width:28px;height:28px;border-radius:50%;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font:700 13px var(--f-data)}
+.kondisi{background:var(--sheet);border:1px solid var(--rule);border-left:4px solid var(--accent);border-radius:8px;padding:10px 14px;box-shadow:var(--shadow)}
+.kondisi.f-turun{border-left-color:var(--strong)}
+.kondisi.f-pulih,.kondisi.f-datar{border-left-color:var(--warn)}
+.kondisi p{margin:0}
+.kondisi ul{margin:6px 0;padding-left:18px;font-size:13.5px;line-height:1.5}
+.fase{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline}
+.fase b{font-size:17px}
+.lbl-f{font-size:12px;font-weight:700;color:var(--ink-2)}
+.judul-sek{margin:4px 0 0;font-size:13px}
+.alasan{font-size:13.5px;line-height:1.5}
+.alasan b{color:var(--accent)}
+.sisa summary{cursor:pointer;font-weight:700;color:var(--accent);font-size:13px;margin-bottom:8px}
+.no.lain{background:var(--sheet-2);color:var(--ink-2)}
 @media (max-width: 760px){.topik{grid-template-columns:1fr}}
 </style>
