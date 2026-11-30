@@ -60,7 +60,7 @@ const g = computed(() => {
       <p class="lbl2">Cara membaca</p>
       <ul class="cara">
         <li><b>Big money vs ritel</b>: transaksi ≥ Rp100 juta dipisah dari yang kecil. Big money net beli saat ritel net jual = akumulasi; sebaliknya distribusi. Pada saham sepi dipakai 10% transaksi terbesar, sehingga kesimpulannya hanya "cenderung".</li>
-        <li><b>Delta kumulatif</b>: total lot HAKA dikurangi HAKI sejak transaksi pertama yang terkumpul. Harga naik tetapi garis delta turun = kenaikan tanpa pembeli agresif; harga turun tetapi delta naik = penurunan ditampung.</li>
+        <li><b>Delta kumulatif</b>: total lot HAKA dikurangi HAKI sejak pembukaan. Delta seharian minimal 5% dari volume ikut menentukan label (positif = HAKA lebih banyak). Harga naik tetapi garis delta turun = kenaikan tanpa pembeli agresif; harga turun tetapi delta naik = penurunan ditampung.</li>
         <li><b>Penyerapan</b>: antrean terbaik dihajar tetapi terisi lagi dan harga tidak bergeser. Di bid = pembeli besar menampung; di offer = penjual besar membagi barang.</li>
       </ul>
     </div>
