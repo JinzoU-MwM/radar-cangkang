@@ -41,6 +41,8 @@ const JENIS = {
   tembok_muncul: 'Tembok baru',
   ditarik: 'Tembok ditarik',
   dimakan: 'Tembok dimakan',
+  serap_bid: 'Bid diserap',
+  serap_offer: 'Offer diisi ulang',
 }
 export function ketPeristiwa(e) {
   const sisi = e.sisi === 'offer' ? 'offer' : 'bid'
@@ -48,10 +50,13 @@ export function ketPeristiwa(e) {
   if (e.jenis === 'offer_haka') return dasar + (e.turun ? ', lalu harga turun 2 fraksi atau lebih' : ', harga belum turun')
   if (e.jenis === 'ditarik') return dasar + `, hanya ${lot(e.transaksi)} lot yang ditransaksikan`
   if (e.jenis === 'dimakan') return dasar + `, ${lot(e.transaksi)} lot ditransaksikan`
+  if (e.jenis === 'serap_bid') return `Bid diserap di ${rp(e.harga)}: ${lot(e.transaksi)} lot dihajar, antrean tetap ${lot(e.sisa)} lot dan harga tidak turun`
+  if (e.jenis === 'serap_offer') return `Offer diisi ulang di ${rp(e.harga)}: ${lot(e.transaksi)} lot disambar, antrean tetap ${lot(e.sisa)} lot dan harga tidak naik`
   return dasar + (e.kali ? `, ${e.kali.toLocaleString('id-ID')} kali antrean lain` : '')
 }
 // Kelas warna: peristiwa yang menekan harga (offer setelah HAKA yang diikuti turun, tembok ditarik) = bahaya.
-export const kelasPeristiwa = e => (e.jenis === 'offer_haka' && e.turun) || e.jenis === 'ditarik' ? 'neg' : e.jenis === 'dimakan' ? 'pos' : 'net'
+export const kelasPeristiwa = e => (e.jenis === 'offer_haka' && e.turun) || e.jenis === 'ditarik' || e.jenis === 'serap_offer' ? 'neg'
+  : e.jenis === 'dimakan' || e.jenis === 'serap_bid' ? 'pos' : 'net'
 
 const pct = (a, b) => Math.round(a / (a + b) * 100)
 
@@ -156,3 +161,15 @@ export function alurPerMenit(trades) {
   return [...m.values()]
 }
 export const jamMenit = k => `${String(Math.floor(k / 60)).padStart(2, '0')}:${String(k % 60).padStart(2, '0')}`
+
+// Arus dana (website/algotrade.py arus): kelas warna label dan baris tabel big money vs ritel.
+export const kelasArus = label => /^Akumulasi/.test(label || '') ? 't-good' : /^Cenderung akumulasi/.test(label || '') ? 't-good'
+  : /istribusi/.test(label || '') ? 't-strong' : 't-calm'
+export function barisArus(bm) {
+  if (!bm?.big || !bm?.ritel) return []
+  const asli = bm.dasar === 'nilai'
+  return [
+    { nama: asli ? 'Big money' : '10% terbesar', ket: asli ? `transaksi ≥ Rp${ringkas(bm.ambang)}` : `≥ Rp${ringkas(bm.ambang)} per transaksi`, ...bm.big },
+    { nama: asli ? 'Ritel' : 'Lainnya', ket: `${bm.ritel.n} transaksi`, ...bm.ritel },
+  ]
+}

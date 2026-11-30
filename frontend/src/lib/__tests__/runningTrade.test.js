@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { alurPerMenit, bacaOrderbook, bacaTradebook, barisOrderbook, bukuOrder, infoQuote, jamMenit, jedaSegar, kelasPeristiwa, ketPeristiwa, labelSkor, porsiHaka, posisiAkum, warnaHarga } from '../runningTrade.js'
+import { barisArus, kelasArus, alurPerMenit, bacaOrderbook, bacaTradebook, barisOrderbook, bukuOrder, infoQuote, jamMenit, jedaSegar, kelasPeristiwa, ketPeristiwa, labelSkor, porsiHaka, posisiAkum, warnaHarga } from '../runningTrade.js'
 
 describe('running trade', () => {
   it('label skor algo', () => {
@@ -71,5 +71,16 @@ describe('running trade', () => {
       { detik: 32470, harga: 76, lot: 1, aksi: 'haka' }])
     expect(a).toEqual([{ menit: 540, harga: 74, net: 75000 - 29600 }, { menit: 541, harga: 76, net: 7600 }])
     expect(jamMenit(540)).toBe('09:00')
+  })
+  it('arus dana', () => {
+    expect(kelasArus('Akumulasi')).toBe('t-good')
+    expect(kelasArus('Cenderung distribusi')).toBe('t-strong')
+    expect(kelasArus('Netral')).toBe('t-calm')
+    const b = barisArus({ dasar: 'nilai', ambang: 100e6, big: { n: 3, haka: 730e6, haki: 112e6, net: 618e6 }, ritel: { n: 37, haka: 48e6, haki: 114e6, net: -66e6 } })
+    expect(b.map(x => x.nama)).toEqual(['Big money', 'Ritel'])
+    expect(barisArus({ dasar: 'persentil', ambang: 2e6, big: { n: 5 }, ritel: { n: 40 } })[0].nama).toBe('10% terbesar')
+    expect(barisArus(null)).toEqual([])
+    expect(ketPeristiwa({ jenis: 'serap_bid', harga: 75, transaksi: 900, sisa: 1200 })).toContain('Bid diserap di Rp75')
+    expect(kelasPeristiwa({ jenis: 'serap_offer' })).toBe('neg')
   })
 })

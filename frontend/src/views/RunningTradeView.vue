@@ -7,7 +7,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api.js'
 import RtOrderbook from '../components/RtOrderbook.vue'
 import RtTradeFlow from '../components/RtTradeFlow.vue'
-import { jedaSegar, kelasPeristiwa, ketPeristiwa, labelSkor, lot, porsiHaka, rp } from '../lib/runningTrade.js'
+import RtArus from '../components/RtArus.vue'
+import { jedaSegar, kelasArus, kelasPeristiwa, ketPeristiwa, labelSkor, lot, porsiHaka, rp } from '../lib/runningTrade.js'
 
 const route = useRoute(), router = useRouter()
 const kode = ref(String(route.query.t || '').toUpperCase())
@@ -119,6 +120,7 @@ const porsi = computed(() => porsiHaka(a.value))
             <div class="bar"><i class="haka" :style="{ width: porsi.pctHaka + '%' }"></i><i class="haki" :style="{ width: (100 - porsi.pctHaka) + '%' }"></i></div>
             <p class="small"><span class="up">HAKA {{ lot(porsi.haka) }} lot ({{ porsi.pctHaka }}%)</span> · <span class="dn">HAKI {{ lot(porsi.haki) }} lot</span> · {{ a.n }} transaksi</p>
           </div>
+          <RtArus :arus="d.arus" :dipantau="!!d.rekam" />
           <p v-if="a.lotDominan" class="small muted">Lot terbanyak {{ lot(a.lotDominan) }} ({{ a.porsiLotDominan }}% transaksi), beruntun paling panjang {{ a.rangkaianLotSama }} kali<template v-if="a.pctDihajar != null">; {{ a.pctDihajar }}% HAKA disusul HAKI turun 2 fraksi</template>.</p>
         </div>
 
@@ -179,7 +181,7 @@ const porsi = computed(() => porsiHaka(a.value))
       </div>
       <div v-if="scr?.rows?.length" class="tabel">
         <table class="ledger">
-          <thead><tr><th>Saham</th><th class="n">Harga</th><th>Skor algo</th><th class="n">HAKA</th><th class="n">Lot terbanyak</th><th class="n">HAKA dihajar</th><th class="n">Rekaman</th><th>Tanda dan tembok</th></tr></thead>
+          <thead><tr><th>Saham</th><th class="n">Harga</th><th>Skor algo</th><th class="n">HAKA</th><th class="n">Lot terbanyak</th><th class="n">HAKA dihajar</th><th class="n">Rekaman</th><th>Arus dana</th><th>Tanda dan tembok</th></tr></thead>
           <tbody>
             <tr v-for="r in scr.rows" :key="r.t" class="klik" @click="pilih(r.t)">
               <td><b class="ticker">{{ r.t }}</b><span class="small muted nm">{{ r.nama }}</span></td>
@@ -189,6 +191,7 @@ const porsi = computed(() => porsiHaka(a.value))
               <td class="n">{{ r.lotDominan != null ? lot(r.lotDominan) + ' (' + r.porsiLotDominan + '%)' : '–' }}</td>
               <td class="n">{{ r.pctDihajar != null ? r.pctDihajar + '%' : '–' }}</td>
               <td class="n small">{{ r.rekam ? `${r.rekam.offerSetelahHaka} / ${r.rekam.ditarik}` : '–' }}</td>
+              <td><span v-if="r.arus?.label" class="tag" :class="kelasArus(r.arus.label)">{{ r.arus.label }}</span></td>
               <td class="small">{{ r.tanda[0] || '' }}<template v-if="r.tembokOffer"> Tembok offer {{ lot(r.tembokOffer.lot) }} lot di {{ rp(r.tembokOffer.harga) }}.</template></td>
             </tr>
           </tbody>
@@ -255,7 +258,7 @@ const porsi = computed(() => porsiHaka(a.value))
 .sh h2{margin:0;font-size:18px}
 .sh .btn{margin-left:auto}
 .tabel{overflow-x:auto}
-.tabel table{min-width:860px;font-size:13px}
+.tabel table{min-width:960px;font-size:13px}
 .tabel .n{text-align:right;font-family:var(--f-data);white-space:nowrap}
 .tabel th.n{text-align:right}
 .klik{cursor:pointer}

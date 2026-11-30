@@ -2384,6 +2384,7 @@ class AlgoTradeTest(unittest.TestCase):
             self.assertEqual(x["sumber"], "/order-trade/running-trade")
             self.assertEqual((x["orderbook"]["info"]["ara"], x["orderbook"]["info"]["arb"]), ("6,650", "5,175"))
             self.assertNotIn("notasi", x["orderbook"]["info"])
+            self.assertIn(x["arus"]["label"], ("Akumulasi", "Cenderung akumulasi", "Netral", "Cenderung distribusi", "Distribusi"))
             self.assertGreaterEqual(x["analisa"]["skor"], 60)
             self.assertEqual(len(x["mentah"]), len(server.RT_ALAMAT))
             self.assertIn("galat", next(iter(x["mentah"].values())))
@@ -2473,6 +2474,37 @@ class AlgoTradeTest(unittest.TestCase):
             self.assertEqual(api["potret"]["CCCC"], len(ps))
         server._rt_potret.clear()
         server._rt_buf.clear()
+
+    def test_arus_dana(self):
+        import algotrade as AT
+        T = lambda d, h, l, a: {"detik": d, "harga": h, "lot": l, "aksi": a}
+        # Big money sungguhan (data mirip BUMI 30 Nov): 3 transaksi >= Rp100 juta net beli, ritel net jual.
+        tr = [T(36000 + i, 145, 8000 if i < 3 else 20, "haka" if i < 3 else "haki") for i in range(25)]
+        bm = AT.big_money(tr)
+        self.assertEqual((bm["dasar"], bm["arah"], bm["big"]["n"]), ("nilai", "akumulasi", 3))
+        a = AT.arus(tr)
+        self.assertEqual(a["label"], "Akumulasi")
+        self.assertTrue(a["tanda"][0].startswith("Big money net beli"))
+        # Saham sepi: tidak ada transaksi >= Rp100 juta -> 10% terbesar, kesimpulan hanya "cenderung".
+        sepi = [T(36000 + i, 100, 50 if i % 10 == 0 else 2, "haki" if i % 10 == 0 else "haka") for i in range(30)]
+        b = AT.arus(sepi)
+        self.assertEqual((b["bigMoney"]["dasar"], b["label"]), ("persentil", "Cenderung distribusi"))
+        self.assertIn("10% transaksi terbesar", b["tanda"][0])
+        # Delta kumulatif: harga naik 3 fraksi tetapi HAKI terus -> divergensi.
+        naik = [T(36000 + i * 60, 100 + min(i, 3), 10, "haki") for i in range(6)]
+        c = AT.cvd(naik)
+        self.assertEqual((c["divergensi"], c["akhir"], len(c["seri"])), ("naik_tanpa_pembeli", -60, 6))
+        self.assertIsNone(AT.cvd(naik[:3])["divergensi"])
+
+    def test_penyerapan(self):
+        import algotrade as AT
+        P = lambda d, h, bid, off: {"detik": d, "harga": h, "bid": [{"harga": bid[0], "lot": bid[1]}], "offer": [{"harga": off[0], "lot": off[1]}]}
+        ps = [P(100, 100, (100, 1000), (101, 800)), P(125, 100, (100, 900), (101, 700)), P(150, 100, (100, 950), (101, 100))]
+        tr = [{"detik": 110, "harga": 100, "lot": 700, "aksi": "haki"},      # bid dihajar 700 dari 1000, tetap 900: diserap
+              {"detik": 140, "harga": 101, "lot": 300, "aksi": "haka"}]      # offer disambar 300 dari 700: belum separuh
+        ev = AT.penyerapan(ps, tr)
+        self.assertEqual([(e["jenis"], e["harga"], e["transaksi"], e["sisa"]) for e in ev], [("serap_bid", 100, 700, 900)])
+        self.assertEqual(AT.penyerapan(ps, []), [])
 
     def test_tradebook(self):
         import algotrade as AT

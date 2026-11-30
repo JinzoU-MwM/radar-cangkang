@@ -5956,6 +5956,12 @@ def rt_api(t: str, coba: bool = False) -> dict:
         a["tanda"] = (a.get("tanda") or []) + sr["tanda"]
         out["rekam"] = {**sr, "potret": len(pt), "mulai": _jam(pt[0]["detik"]), "terakhir": _jam(pt[-1]["detik"]),
                         "peristiwa": [{**e, "waktu": _jam(e["detik"])} for e in sorted(ev, key=lambda e: -e["detik"])[:40]]}
+    # Arus dana: big money vs ritel, delta kumulatif, dan penyerapan (penyerapan butuh potret order book).
+    ar = AT.arus(tr, pt)
+    out["arus"] = ar
+    if out.get("rekam") and ar["penyerapan"]:
+        gabung = out["rekam"]["peristiwa"] + [{**e, "waktu": _jam(e["detik"])} for e in ar["penyerapan"]]
+        out["rekam"]["peristiwa"] = sorted(gabung, key=lambda e: -e["detik"])[:40]
     out["dipantau"] = t in rt_pantau_aktif()
     out["pantauTim"] = t in rt_pantau_manual()
     out.update({"sumber": sumber, "transaksi": sorted(tr, key=lambda x: -(x["detik"] or 0))[:150], "analisa": a, "dikumpulkan": len(tr),
@@ -5997,6 +6003,9 @@ def algo_screen_build() -> dict:
                      "cukup": a.get("cukup"), "n": a.get("n"), "pctHaka": a.get("pctHaka"), "lotDominan": a.get("lotDominan"),
                      "porsiLotDominan": a.get("porsiLotDominan"), "pctDihajar": a.get("pctDihajar"), "tanda": a.get("tanda") or [],
                      "pctHakaTb": tb.get("pctHaka"),
+                     "arus": {"label": (x.get("arus") or {}).get("label"), "poin": (x.get("arus") or {}).get("poin"),
+                              "bigNet": (((x.get("arus") or {}).get("bigMoney") or {}).get("big") or {}).get("net"),
+                              "dasar": ((x.get("arus") or {}).get("bigMoney") or {}).get("dasar")} if x.get("arus") else None,
                      "rekam": {k: (x.get("rekam") or {}).get(k) for k in ("offerSetelahHaka", "diikutiTurun", "ditarik")} if x.get("rekam") else None,
                      "tembokOffer": ob.get("tembokOffer"), "tembokBid": ob.get("tembokBid"), "kesimpulan": x.get("kesimpulan")})
         time.sleep(0.3)
