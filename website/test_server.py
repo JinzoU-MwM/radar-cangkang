@@ -2533,6 +2533,8 @@ class AlgoTradeTest(unittest.TestCase):
         cm = AT.cvd_menit(tf, [{"menit": 540, "harga": 141}, {"menit": 542, "harga": 143}])
         self.assertEqual((cm["sumber"], cm["akhir"], [o["harga"] for o in cm["seri"]]), ("seharian", -500000, [141, 141, 143]))
         self.assertIsNone(AT.cvd_menit(tf[:1], []))
+        tanpa = AT.cvd_menit(tf, [])        # screening: tanpa harga intraday, delta tetap ada
+        self.assertEqual((tanpa["akhir"], tanpa["total"], tanpa["divergensi"]), (-500000, 3500000, None))
         # Arah delta seharian: angka asli BUMI 30 Nov 15.42 (HAKA 33.478.844, HAKI 28.918.466 lot = delta 7,3%).
         bumi = {"seri": [{"menit": 540, "harga": 141, "cvd": 444198}, {"menit": 942, "harga": 147, "cvd": 4560378}],
                 "divergensi": None, "akhir": 4560378, "sumber": "seharian", "total": 33478844 + 28918466}

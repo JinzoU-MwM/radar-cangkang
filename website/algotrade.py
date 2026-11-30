@@ -535,16 +535,12 @@ def cvd_menit(tf: list[dict], harga: list[dict]) -> dict | None:
     if len(tf or []) < 2:
         return None
     hs = sorted(harga or [], key=lambda o: o["menit"])
-    seri = []
-    for o in tf:
-        h = next((x["harga"] for x in reversed(hs) if x["menit"] <= o["menit"]), hs[0]["harga"] if hs else None)
-        if h is not None:
-            seri.append({"menit": o["menit"], "harga": h, "cvd": o["cvdLot"]})
-    if len(seri) < 2:
-        return None
+    # Tanpa harga intraday (screening tidak mengambilnya) delta tetap dihitung; hanya divergensi yang butuh harga.
+    seri = [{"menit": o["menit"], "harga": next((x["harga"] for x in reversed(hs) if x["menit"] <= o["menit"]), hs[0]["harga"] if hs else None),
+             "cvd": o["cvdLot"]} for o in tf]
     langkah = max(1, len(seri) // 400)
     tipis = seri[::langkah] + ([seri[-1]] if (len(seri) - 1) % langkah else [])
-    return {"seri": tipis, "divergensi": _divergensi(seri), "akhir": seri[-1]["cvd"], "sumber": "seharian",
+    return {"seri": tipis, "divergensi": _divergensi(seri) if hs else None, "akhir": seri[-1]["cvd"], "sumber": "seharian",
             "total": tf[-1]["lotBeli"] + tf[-1]["lotJual"]}
 
 
