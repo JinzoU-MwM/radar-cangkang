@@ -52,6 +52,9 @@ const skor = computed(() => labelSkor(a.value.skor, a.value.cukup))
 const porsi = computed(() => porsiHaka(a.value))
 const buku = computed(() => bukuOrder(d.value?.orderbook))
 const maksLot = computed(() => Math.max(1, ...buku.value.map(x => x.lot || 0)))
+// Trade book: HAKA vs HAKI per harga hari ini; harga dengan HAKI dominan ditandai.
+const tb = computed(() => d.value?.tradebook || null)
+const maksTb = computed(() => Math.max(1, ...(tb.value?.harga || []).map(x => x.lotHaka + x.lotHaki)))
 </script>
 
 <template>
@@ -107,6 +110,25 @@ const maksLot = computed(() => Math.max(1, ...buku.value.map(x => x.lot || 0)))
         </div>
 
         <div class="kol">
+          <p class="lbl">Trade book hari ini <span class="muted">· HAKA vs HAKI per harga</span></p>
+          <template v-if="tb?.harga?.length">
+            <p class="small">Total <span class="up">HAKA {{ lot(tb.lotHaka) }}</span> · <span class="dn">HAKI {{ lot(tb.lotHaki) }}</span><template v-if="tb.pctHaka != null"> · HAKA {{ tb.pctHaka }}%</template></p>
+            <div class="gulir pendek">
+              <table class="tbk">
+                <tr v-for="x in tb.harga" :key="x.harga" :class="{ dihajar: tb.dominanHaki.includes(x.harga) }">
+                  <td class="n">{{ rp(x.harga) }}</td>
+                  <td class="n up">{{ lot(x.lotHaka) }}</td>
+                  <td class="batang2"><i class="haka" :style="{ width: x.lotHaka / maksTb * 100 + '%' }"></i><i class="haki" :style="{ width: x.lotHaki / maksTb * 100 + '%' }"></i></td>
+                  <td class="n dn">{{ lot(x.lotHaki) }}</td>
+                </tr>
+              </table>
+            </div>
+            <p v-if="tb.dominanHaki.length" class="small muted">Harga yang ditebalkan: HAKI minimal 2 kali HAKA, tempat bid paling sering dihajar hari ini.</p>
+          </template>
+          <p v-else class="small muted">Trade book belum tersedia{{ d.galatTradebook ? ': ' + d.galatTradebook : '' }}.</p>
+        </div>
+
+        <div class="kol">
           <p class="lbl">Transaksi terakhir <span v-if="d.sumber" class="muted">· {{ d.transaksi.length }}</span></p>
           <div class="gulir">
             <table v-if="d.transaksi.length" class="tr">
@@ -141,7 +163,7 @@ const maksLot = computed(() => Math.max(1, ...buku.value.map(x => x.lot || 0)))
               <td><b class="ticker">{{ r.t }}</b><span class="small muted nm">{{ r.nama }}</span></td>
               <td class="n">{{ rp(r.harga) }}</td>
               <td><span class="tag" :class="labelSkor(r.skor, r.cukup).kelas">{{ labelSkor(r.skor, r.cukup).teks }}</span> <b v-if="r.cukup && r.skor != null">{{ r.skor }}</b></td>
-              <td class="n">{{ r.pctHaka != null ? r.pctHaka + '%' : '–' }}</td>
+              <td class="n">{{ r.pctHaka != null ? r.pctHaka + '%' : r.pctHakaTb != null ? r.pctHakaTb + '%' : '–' }}</td>
               <td class="n">{{ r.lotDominan != null ? lot(r.lotDominan) + ' (' + r.porsiLotDominan + '%)' : '–' }}</td>
               <td class="n">{{ r.pctDihajar != null ? r.pctDihajar + '%' : '–' }}</td>
               <td class="small">{{ r.tanda[0] || '' }}<template v-if="r.tembokOffer"> Tembok offer {{ lot(r.tembokOffer.lot) }} lot di {{ rp(r.tembokOffer.harga) }}.</template></td>
@@ -189,6 +211,14 @@ const maksLot = computed(() => Math.max(1, ...buku.value.map(x => x.lot || 0)))
 .ob tr.tembok td{font-weight:700}
 .ob tr.tembok.offer .batang i{background:var(--strong)}.ob tr.tembok.bid .batang i{background:var(--good)}
 .gulir{max-height:420px;overflow:auto}
+.gulir.pendek{max-height:360px}
+.tbk{border-collapse:collapse;width:100%;font-size:12.5px}
+.tbk td{padding:2px 6px;border-bottom:1px solid var(--rule-2)}
+.tbk .n{font-family:var(--f-data);text-align:right;white-space:nowrap}
+.tbk tr.dihajar td{font-weight:700;background:var(--strong-bg)}
+.batang2{width:42%}
+.batang2 i{display:inline-block;height:8px;vertical-align:middle}
+.batang2 .haka{background:var(--good)}.batang2 .haki{background:var(--strong)}
 .tr{border-collapse:collapse;width:100%;font-size:12.5px}
 .tr th{position:sticky;top:0;background:var(--sheet);text-align:left;font-size:11px;color:var(--ink-2);padding:3px 6px;border-bottom:1px solid var(--rule)}
 .tr td{padding:2px 6px;border-bottom:1px solid var(--rule-2);white-space:nowrap}

@@ -2355,8 +2355,8 @@ class AlgoTradeTest(unittest.TestCase):
         def sb(jalur, fresh=False):
             if "orderbook" in jalur:
                 return {"data": {"lastprice": "104", "bid": [{"price": "103", "volume": "100"}], "offer": [{"price": "105", "volume": "9000"}]}}
-            if "symbols[]=" in jalur and "order_by" in jalur:
-                raise urllib.error.HTTPError(jalur, 404, "x", {}, None)
+            if jalur == server.RT_ALAMAT[0].format(t="AAAA"):
+                raise urllib.error.HTTPError(jalur, 400, "Bad Request", {}, None)
             return {"data": {"running_trade": algo}}
         server._rt_pakai["i"] = None
         with unittest.mock.patch.object(server, "sb_fetch", side_effect=sb), \
@@ -2385,6 +2385,16 @@ class AlgoTradeTest(unittest.TestCase):
                 server._req.public = False
         self.assertEqual(z["transaksi"], [])
         self.assertIn("publik", z["galat"])
+
+    def test_tradebook(self):
+        import algotrade as AT
+        j = {"data": {"book": [{"price": "", "buy": {"lot": "-"}, "sell": {"lot": "-"}},
+                               {"price": "170", "buy": {"lot": "1,000", "frequency": "10"}, "sell": {"lot": "5,000", "frequency": "80"}},
+                               {"price": "171", "buy": {"lot": "3,000", "frequency": "40"}, "sell": {"lot": "1,000", "frequency": "9"}}]}}
+        tb = AT.tradebook(j)
+        self.assertEqual([r["harga"] for r in tb["harga"]], [171.0, 170.0])
+        self.assertEqual((tb["lotHaka"], tb["lotHaki"], tb["pctHaka"], tb["dominanHaki"]), (4000.0, 6000.0, 40, [170.0]))
+        self.assertEqual(AT.tradebook({})["harga"], [])
 
     def test_screening_dan_cache(self):
         hasil = {"AAAA": 80, "BBBB": 10}

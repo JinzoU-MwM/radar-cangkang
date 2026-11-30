@@ -233,3 +233,22 @@ def kesimpulan(a: dict, tb_offer: dict | None = None, tb_bid: dict | None = None
     if tb_bid:
         teks += f" Tembok bid {_ribu(tb_bid['lot'])} lot di Rp{_ribu(tb_bid['harga'])}; antrean tebal bisa ditarik sebelum tersentuh."
     return teks
+
+
+def tradebook(j) -> dict:
+    """Trade book Stockbit per harga -> {harga: [{harga, lotHaka, lotHaki, frekHaka, frekHaki}], lotHaka, lotHaki,
+    pctHaka, dominanHaki}. Kolom "buy" = lot yang dibeli dengan HAKA, "sell" = lot yang dijual dengan HAKI."""
+    rows = []
+    for x in ((j or {}).get("data") or {}).get("book") or []:
+        h = _angka(x.get("price"))
+        if not h:
+            continue
+        b, s_ = x.get("buy") or {}, x.get("sell") or {}
+        rows.append({"harga": h, "lotHaka": _angka(b.get("lot")) or 0, "lotHaki": _angka(s_.get("lot")) or 0,
+                     "frekHaka": _angka(b.get("frequency")) or 0, "frekHaki": _angka(s_.get("frequency")) or 0})
+    rows.sort(key=lambda r: -r["harga"])
+    haka, haki = sum(r["lotHaka"] for r in rows), sum(r["lotHaki"] for r in rows)
+    # Harga dengan HAKI jauh lebih besar dari HAKA (>= 2 kali, minimal 10% volume): tempat bid paling sering dihajar.
+    tot = haka + haki
+    dom = [r["harga"] for r in rows if tot and r["lotHaki"] >= 2 * max(r["lotHaka"], 1) and r["lotHaki"] + r["lotHaka"] >= 0.1 * tot]
+    return {"harga": rows, "lotHaka": haka, "lotHaki": haki, "pctHaka": round(haka / tot * 100) if tot else None, "dominanHaki": dom}
