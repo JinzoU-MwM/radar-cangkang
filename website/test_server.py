@@ -64,6 +64,20 @@ class DataApiTest(unittest.TestCase):
         st, items = self.call("GET", "/api/items")
         self.assertEqual([i["ticker"] for i in items], ["NAYZ"])
 
+    def test_02_etag_304(self):
+        # Respons GET besar memberi ETag; permintaan ulang dengan If-None-Match yang sama mendapat 304 tanpa isi.
+        with urllib.request.urlopen(self.base + "/changelog.json") as r:
+            etag, isi = r.headers.get("ETag"), r.read()
+        self.assertTrue(etag and etag.startswith('W/"') and len(isi) >= 1024)
+        req = urllib.request.Request(self.base + "/changelog.json", headers={"If-None-Match": etag.removeprefix("W/")})
+        with self.assertRaises(urllib.error.HTTPError) as cm:   # urllib memperlakukan 304 sebagai galat
+            urllib.request.urlopen(req)
+        self.assertEqual(cm.exception.code, 304)
+        self.assertEqual(cm.exception.read(), b"")
+        req = urllib.request.Request(self.base + "/changelog.json", headers={"If-None-Match": 'W/"lain"'})
+        with urllib.request.urlopen(req) as r:
+            self.assertEqual((r.status, len(r.read())), (200, len(isi)))
+
     def test_09_public_ohlc_any_bei_code(self):
         # Halaman Harmonic Pattern publik: candle /api/ohlc boleh diambil untuk kode BEI mana pun (jalur cache + jatah),
         # kode di luar BEI tetap hanya dari cache.

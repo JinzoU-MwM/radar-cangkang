@@ -6931,13 +6931,26 @@ class Handler(BaseHTTPRequestHandler):
         # publik, kegagalan data (biasanya: belum ada di cache) dikirim sebagai 503 agar pesannya sampai.
         if status == 502 and is_public_request():
             status = 503
+        # ETag lemah untuk respons GET yang besar: browser cukup bertanya "masih sama?" (If-None-Match) dan mendapat
+        # 304 tanpa isi bila data belum berubah. /api/updates sekitar 900 KB terkompresi tidak diunduh ulang tiap
+        # halaman dibuka. Lemah (W/) karena Cloudflare mengompresi ulang isinya.
+        etag = ""
+        if status == 200 and self.command == "GET" and len(body) >= 1024:
+            etag = 'W/"' + hashlib.sha1(body).hexdigest()[:20] + '"'
+            minta = {t.strip().removeprefix("W/") for t in (self.headers.get("If-None-Match") or "").split(",")}
+            if etag.removeprefix("W/") in minta:
+                status, body = 304, b""
         try:
             self.send_response(status)
-            self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(len(body)))
+            if status != 304:
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(body)))
+            if etag:
+                self.send_header("ETag", etag)
             self.send_header("Cache-Control", "no-cache")
             self.end_headers()
-            self.wfile.write(body)
+            if body:
+                self.wfile.write(body)
         except (BrokenPipeError, ConnectionResetError):
             pass
 
