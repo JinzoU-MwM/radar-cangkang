@@ -34,8 +34,16 @@ const harga = v => Number(v).toLocaleString('id-ID')
         <td class="l">{{ lot(b.total.lotOffer) }}</td><td class="f">{{ lot(b.total.frekOffer) }}</td>
       </tr></tfoot>
     </table>
-    <ul v-if="b.baris.length" class="kini"><li v-for="(x, i) in bacaOrderbook(ob)" :key="i">{{ x }}</li></ul>
-    <p v-if="b.baris.length" class="cara">Kiri antrean beli (bid), kanan antrean jual (offer), dalam lot; Freq = jumlah order. Garis tebal = tembok. Antrean bisa ditarik; percayai transaksi.</p>
+    <div v-if="b.baris.length" class="baca">
+      <p class="lbl">Cara membaca</p>
+      <ul class="cara">
+        <li>Kiri = <b>bid</b>, antrean beli (harga hijau/merah dibanding kemarin). Kanan = <b>offer</b>, antrean jual. Lot = jumlah lot yang mengantre, Freq = jumlah order, garis di bawah lot = tebal antreannya.</li>
+        <li>Baris paling atas adalah harga terbaik. Selisih satu fraksi antara bid dan offer berarti pasar ramai; selisih lebar berarti sepi dan mudah digeser.</li>
+        <li>Antrean hanya niat dan bisa ditarik kapan saja. Yang lebih bisa dipercaya adalah transaksi yang benar-benar terjadi (trade flow dan running trade).</li>
+      </ul>
+      <p class="lbl">Saat ini</p>
+      <ul class="kini"><li v-for="(x, i) in bacaOrderbook(ob)" :key="i">{{ x }}</li></ul>
+    </div>
   </div>
 </template>
 
@@ -60,6 +68,8 @@ const harga = v => Number(v).toLocaleString('id-ID')
 .buku tfoot td{font-weight:700;border-top:1px solid var(--rule);border-bottom:0}
 .porsi{display:block;height:8px;border-radius:4px;background:var(--viz-a);overflow:hidden}
 .porsi i{display:block;height:100%;background:var(--accent)}
-.kini{margin:0;padding-left:16px;font-size:13px;line-height:1.5;display:grid;gap:2px}
-.cara{margin:0;font-size:11.5px;color:var(--ink-2)}
+.baca{border-top:1px dashed var(--rule-2);padding-top:6px}
+.baca .lbl{margin:6px 0 2px;font-size:11px;font-weight:700;color:var(--ink-2);letter-spacing:.04em;text-transform:uppercase}
+.baca ul{margin:0;padding-left:16px;font-size:12.5px;line-height:1.5;display:grid;gap:3px}
+.baca .cara{color:var(--ink-2)}.baca .cara b{color:var(--ink)}
 </style>

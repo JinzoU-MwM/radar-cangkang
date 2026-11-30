@@ -54,32 +54,43 @@ export function ketPeristiwa(e) {
 export const kelasPeristiwa = e => (e.jenis === 'offer_haka' && e.turun) || e.jenis === 'ditarik' ? 'neg' : e.jenis === 'dimakan' ? 'pos' : 'net'
 
 const pct = (a, b) => Math.round(a / (a + b) * 100)
-const arah = (p, kuat, lemah, imbang) => p >= 60 ? kuat : p <= 40 ? lemah : imbang
 
-// Bacaan singkat order book: harga terbaik, perbandingan antrean, tembok. Antrean bisa ditarik kapan saja.
+// Bacaan otomatis order book: harga terbaik, perbandingan antrean, dan tembok. Hanya menjelaskan angka yang tampil;
+// antrean bisa ditarik kapan saja.
 export function bacaOrderbook(ob) {
   if (!ob?.bid?.length || !ob?.offer?.length) return []
   const b0 = ob.bid[0], o0 = ob.offer[0]
   const totB = ob.bid.reduce((n, x) => n + (x.lot || 0), 0), totO = ob.offer.reduce((n, x) => n + (x.lot || 0), 0)
-  const out = [`Bid ${rp(b0.harga)} · offer ${rp(o0.harga)}`]
+  const out = [`Bid terbaik ${rp(b0.harga)} (${lot(b0.lot)} lot) dan offer terbaik ${rp(o0.harga)} (${lot(o0.lot)} lot). ` +
+    'Beli langsung (HAKA) berarti membayar di offer terbaik; antre di bid berarti menunggu penjual datang.']
   if (totB + totO) {
     const pb = pct(totB, totO)
-    out.push(`Antrean bid ${pb}% vs offer ${100 - pb}%: ${arah(pb, 'beli lebih tebal', 'jual lebih tebal', 'seimbang')}`)
+    out.push(`Total antrean 10 harga: bid ${lot(totB)} lot (${pb}%) dan offer ${lot(totO)} lot (${100 - pb}%). ` +
+      (pb >= 60 ? 'Antrean beli lebih tebal, tetapi belum tentu menahan harga karena bisa ditarik.'
+        : pb <= 40 ? 'Antrean jual lebih tebal: kenaikan perlu menghabiskan offer di atas.'
+          : 'Antrean beli dan jual relatif seimbang.'))
   }
-  if (ob.tembokOffer) out.push(`Tembok offer ${lot(ob.tembokOffer.lot)} lot di ${rp(ob.tembokOffer.harga)}`)
-  if (ob.tembokBid) out.push(`Tembok bid ${lot(ob.tembokBid.lot)} lot di ${rp(ob.tembokBid.harga)} (bisa ditarik)`)
+  if (ob.tembokOffer) out.push(`Tembok offer ${lot(ob.tembokOffer.lot)} lot di ${rp(ob.tembokOffer.harga)} (${ob.tembokOffer.kali.toLocaleString('id-ID')} kali antrean lain). Anggap sebagai penghalang hanya bila tetap ada saat harga mendekat; bila habis dimakan transaksi, itu tanda pembeli kuat.`)
+  if (ob.tembokBid) out.push(`Tembok bid ${lot(ob.tembokBid.lot)} lot di ${rp(ob.tembokBid.harga)}. Jangan menganggapnya lantai pasti; bila tiba-tiba hilang tanpa transaksi, itu antrean untuk memancing.`)
   return out
 }
 
-// Bacaan singkat trade book: siapa yang lebih agresif hari ini dan di harga teramai.
+// Bacaan otomatis trade book: siapa yang lebih agresif hari ini dan di harga mana.
 export function bacaTradebook(tb) {
   const rows = (tb?.harga || []).filter(x => x.lotHaka + x.lotHaki > 0)
   if (!rows.length) return []
   const out = []
-  if (tb.pctHaka != null) out.push(`HAKA ${tb.pctHaka}% vs HAKI ${100 - tb.pctHaka}%: ${arah(tb.pctHaka, 'pembeli lebih agresif', 'penjual lebih agresif', 'seimbang')}`)
+  if (tb.pctHaka != null) {
+    out.push(`Hari ini ${tb.pctHaka}% lot terjadi lewat HAKA (pembeli menyambar offer) dan ${100 - tb.pctHaka}% lewat HAKI (penjual menghajar bid). ` +
+      (tb.pctHaka >= 60 ? 'Pembeli lebih agresif.' : tb.pctHaka <= 40 ? 'Penjual lebih agresif.' : 'Pembeli dan penjual relatif seimbang.'))
+  }
   const ramai = rows.reduce((m, x) => x.lotHaka + x.lotHaki > m.lotHaka + m.lotHaki ? x : m)
-  out.push(`Teramai di ${rp(ramai.harga)}: ` + (ramai.lotHaki > ramai.lotHaka * 1.3 ? 'HAKI lebih besar, penjual menekan'
-    : ramai.lotHaka > ramai.lotHaki * 1.3 ? 'HAKA lebih besar, pembeli mengejar' : 'HAKA dan HAKI seimbang'))
+  out.push(`Transaksi terbanyak di ${rp(ramai.harga)}: HAKA ${lot(ramai.lotHaka)} vs HAKI ${lot(ramai.lotHaki)} lot. ` +
+    (ramai.lotHaki > ramai.lotHaka * 1.3 ? 'Di harga ini penjual lebih banyak menghajar bid.'
+      : ramai.lotHaka > ramai.lotHaki * 1.3 ? 'Di harga ini pembeli lebih banyak menyambar offer.' : 'Di harga ini keduanya seimbang.'))
+  if (rows.length >= 3) {
+    out.push(`Rentang transaksi ${rp(rows[rows.length - 1].harga)}–${rp(rows[0].harga)}. HAKA yang dominan di harga atas menandakan pembeli berani mengejar; HAKI yang dominan di harga bawah menandakan penjual rela melepas murah.`)
+  }
   return out
 }
 

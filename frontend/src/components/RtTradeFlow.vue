@@ -74,8 +74,18 @@ const g = computed(() => {
       <span class="skala"><i :style="{ left: pos + '%' }"></i></span>
       <span class="ujung"><span>Net Dist</span><span>Net Acc</span></span>
     </div>
-    <ul v-if="tb?.harga?.length" class="kini"><li v-for="(x, i) in bacaTradebook(tb)" :key="i">{{ x }}</li></ul>
-    <p class="cara">S = penjual menghajar bid (HAKI), B = pembeli menyambar offer (HAKA). Transaksi nyata hari ini.</p>
+    <div class="baca">
+      <p class="lbl">Cara membaca</p>
+      <ul class="cara">
+        <li><b>B (HAKA)</b>: lot yang dibeli dengan menyambar offer, pembeli tidak sabar. <b>S (HAKI)</b>: lot yang dijual dengan menghajar bid, penjual tidak sabar.</li>
+        <li>Ini transaksi yang sudah terjadi hari ini, bukan antrean, jadi tidak bisa ditarik. Penunjuk Net Dist–Net Acc bergeser ke kanan bila HAKA lebih besar.</li>
+        <li>HAKA dominan saat harga naik = kenaikan didorong pembeli. HAKI dominan di harga bawah = penjual rela melepas murah. Bila HAKA besar tetapi harga tidak naik, ada penjual besar yang menampung di offer.</li>
+      </ul>
+      <template v-if="tb?.harga?.length">
+        <p class="lbl">Saat ini</p>
+        <ul class="kini"><li v-for="(x, i) in bacaTradebook(tb)" :key="i">{{ x }}</li></ul>
+      </template>
+    </div>
   </div>
 </template>
 
@@ -108,5 +118,8 @@ const g = computed(() => {
 .skala{position:relative;display:block;height:8px;border-radius:4px;background:linear-gradient(90deg,var(--strong),var(--warn),var(--good))}
 .skala i{position:absolute;top:-3px;width:4px;height:14px;margin-left:-2px;border-radius:2px;background:var(--viz-a)}
 .ujung{display:flex;justify-content:space-between;font-size:11px;color:var(--ink-2)}
-.kini{margin:0;padding-left:16px;font-size:13px;line-height:1.5;display:grid;gap:2px}
+.baca{border-top:1px dashed var(--rule-2);padding-top:6px}
+.baca .lbl{margin:6px 0 2px;font-size:11px;font-weight:700;color:var(--ink-2);letter-spacing:.04em;text-transform:uppercase}
+.baca ul{margin:0;padding-left:16px;font-size:12.5px;line-height:1.5;display:grid;gap:3px}
+.baca .cara{color:var(--ink-2)}.baca .cara b{color:var(--ink)}
 </style>
