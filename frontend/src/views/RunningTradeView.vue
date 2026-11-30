@@ -192,7 +192,7 @@ const porsi = computed(() => porsiHaka(a.value))
     <section v-if="tab === 'screening'" class="screen" aria-labelledby="scrJudul">
       <div class="sh">
         <h2 id="scrJudul">Screening algo</h2>
-        <span class="small muted">{{ scr?.updated ? 'diperbarui ' + scr.updated : 'belum ada hasil' }} · {{ scr?.dinilai || 0 }} saham dari rekomendasi dan radar, tiap 10 menit saat jam bursa</span>
+        <span class="small muted">{{ scr?.updated ? 'diperbarui ' + scr.updated : 'belum ada hasil' }} · {{ scr?.dinilai || 0 }} saham dari top gainer, rekomendasi, dan radar, tiap 10 menit saat jam bursa</span>
         <button v-if="!d?.publik" type="button" class="btn" :disabled="scrMuat" @click="ambilScreen(true)">{{ scrMuat ? 'Memindai…' : 'Pindai sekarang' }}</button>
       </div>
       <div v-if="scr?.rows?.length" class="tabel">
@@ -219,7 +219,7 @@ const porsi = computed(() => porsiHaka(a.value))
     <section v-if="tab === 'potensi'" class="screen" aria-labelledby="potJudul">
       <div class="sh">
         <h2 id="potJudul">Potensi lanjut naik besok</h2>
-        <span class="small muted">{{ scr?.updated ? 'dihitung ' + scr.updated : 'belum ada hasil' }} · dari {{ scr?.dinilai || 0 }} saham hasil screening</span>
+        <span class="small muted">{{ scr?.updated ? 'dihitung ' + scr.updated : 'belum ada hasil' }} · dari {{ scr?.dinilai || 0 }} saham: top gainer hari ini (Stockbit), rekomendasi, dan radar</span>
       </div>
       <p class="small ket2">Kekuatan penutupan hari ini sebagai indikasi peluang lanjut naik atau ARA besok: harga di ARA atau dekat tertinggi, kenaikan hari ini, delta seharian (HAKA vs HAKI), big money, antrean bid vs offer, dan tembok offer. Skor dikurangi bila ada tembok offer dekat, arus distribusi, atau HAKA yang sering langsung dihajar. Paling bermakna dilihat menjelang dan setelah penutupan.</p>
       <p v-if="potensiRows.length && !adaKuat" class="small lemah">Belum ada saham dengan potensi Sedang (skor 40+) atau Tinggi (60+) pada screening terakhir. Yang tampil di bawah adalah tanda-tanda awal yang masih lemah.</p>
@@ -228,7 +228,7 @@ const porsi = computed(() => porsiHaka(a.value))
           <thead><tr><th>Saham</th><th class="n">Harga</th><th class="n">Hari ini</th><th>Potensi</th><th>Alasan</th><th>Yang melemahkan</th></tr></thead>
           <tbody>
             <tr v-for="r in potensiRows" :key="r.t" class="klik" @click="pilih(r.t, 'analisa')">
-              <td><b class="ticker">{{ r.t }}</b><span class="small muted nm">{{ r.nama }}</span></td>
+              <td><b class="ticker">{{ r.t }}</b><span v-if="r.topGainer != null" class="tag t-good tg">Top gainer</span><span class="small muted nm">{{ r.nama }}</span></td>
               <td class="n">{{ rp(r.harga) }}</td>
               <td class="n" :class="(r.potensi.naikPct || 0) >= 0 ? 'up' : 'dn'">{{ (r.potensi.naikPct || 0) >= 0 ? '+' : '' }}{{ (r.potensi.naikPct || 0).toLocaleString('id-ID', { maximumFractionDigits: 2 }) }}%<span v-if="r.potensi.diAra" class="tag t-good ara">ARA</span></td>
               <td><span class="tag" :class="kelasPotensi(r.potensi.label)">{{ r.potensi.label }}</span> <b>{{ r.potensi.skor }}</b></td>
@@ -311,6 +311,7 @@ const porsi = computed(() => porsiHaka(a.value))
 .ket2{margin:0 0 8px;max-width:900px;line-height:1.5}
 .baris{display:block}
 .ara{margin-left:6px;font-size:10.5px}
+.tg{margin-left:6px;font-size:10.5px}
 .lemah{margin:0 0 8px;padding:6px 10px;border-left:3px solid var(--warn);background:var(--warn-bg)}
 .pantau{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .pantau .lbl{margin:0 4px 0 0}
