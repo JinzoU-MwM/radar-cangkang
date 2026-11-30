@@ -136,14 +136,8 @@ const maksTb = computed(() => Math.max(1, ...(tb.value?.harga || []).map(x => x.
           </table>
           <p v-else class="small muted">Order book belum tersedia{{ d.galatOrderbook ? ': ' + d.galatOrderbook : '' }}.</p>
           <div v-if="buku.length" class="baca">
-            <p class="lbl">Cara membaca</p>
-            <ul>
-              <li>Merah di atas garis = <b>offer</b>, antrean jual. Hijau di bawah = <b>bid</b>, antrean beli. Angka = lot yang mengantre, batang = tebal antreannya.</li>
-              <li>Harga terdekat dengan garis adalah harga terbaik. Selisih satu fraksi berarti pasar ramai; selisih lebar berarti sepi dan mudah digeser.</li>
-              <li>Antrean hanya niat dan bisa ditarik kapan saja. Yang lebih bisa dipercaya adalah transaksi yang benar-benar terjadi (trade book dan running trade).</li>
-            </ul>
-            <p class="lbl">Saat ini</p>
             <ul class="kini"><li v-for="(x, i) in bacaOrderbook(d.orderbook)" :key="i">{{ x }}</li></ul>
+            <p class="cara"><b class="dn">Merah</b> antrean jual, <b class="up">hijau</b> antrean beli, dalam lot. Antrean bisa ditarik; percayai transaksi.</p>
           </div>
         </div>
 
@@ -161,16 +155,10 @@ const maksTb = computed(() => Math.max(1, ...(tb.value?.harga || []).map(x => x.
                 </tr>
               </table>
             </div>
-            <p v-if="tb.dominanHaki.length" class="small muted">Harga yang ditebalkan: HAKI minimal 2 kali HAKA, tempat bid paling sering dihajar hari ini.</p>
+            <p v-if="tb.dominanHaki.length" class="small muted">Tebal = HAKI minimal 2 kali HAKA.</p>
             <div class="baca">
-              <p class="lbl">Cara membaca</p>
-              <ul>
-                <li>Hijau = <b>HAKA</b>: lot yang dibeli dengan menyambar offer (pembeli tidak sabar). Merah = <b>HAKI</b>: lot yang dijual dengan menghajar bid (penjual tidak sabar).</li>
-                <li>Ini transaksi yang sudah terjadi hari ini, bukan antrean, jadi tidak bisa ditarik.</li>
-                <li>HAKA dominan saat harga naik = kenaikan didorong pembeli. HAKI dominan di harga bawah = penjual rela melepas murah. Bila HAKA besar tetapi harga tidak naik, ada penjual besar yang menampung di offer.</li>
-              </ul>
-              <p class="lbl">Saat ini</p>
               <ul class="kini"><li v-for="(x, i) in bacaTradebook(tb)" :key="i">{{ x }}</li></ul>
+              <p class="cara"><b class="up">HAKA</b> beli menyambar offer, <b class="dn">HAKI</b> jual menghajar bid. Transaksi nyata hari ini.</p>
             </div>
           </template>
           <p v-else class="small muted">Trade book belum tersedia{{ d.galatTradebook ? ': ' + d.galatTradebook : '' }}.</p>
@@ -314,11 +302,9 @@ const maksTb = computed(() => Math.max(1, ...(tb.value?.harga || []).map(x => x.
 .ev{list-style:none;margin:0;padding:0;display:grid;gap:3px;font-size:13px;max-height:260px;overflow:auto;columns:2 460px}
 .ev li{border-left:3px solid var(--rule);padding-left:8px;break-inside:avoid;margin-bottom:3px}
 .ev li.neg{border-left-color:var(--strong)}.ev li.pos{border-left-color:var(--good)}.ev li.net{border-left-color:var(--warn)}
-.baca{margin-top:10px;border-top:1px dashed var(--rule-2);padding-top:8px}
-.baca .lbl{margin:6px 0 2px}
-.baca ul{margin:0;padding-left:18px;font-size:12.5px;line-height:1.5;display:grid;gap:3px;color:var(--ink-2)}
-.baca ul.kini{color:var(--ink)}
-.baca b{color:var(--ink)}
+.baca{margin-top:8px;border-top:1px dashed var(--rule-2);padding-top:6px}
+.baca ul{margin:0;padding-left:16px;font-size:13px;line-height:1.5;display:grid;gap:2px}
+.baca .cara{margin:4px 0 0;font-size:11.5px;color:var(--ink-2)}
 .ev .w{font-family:var(--f-data);color:var(--ink-2);margin-right:4px}
 .nm{display:block;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 </style>
