@@ -106,6 +106,31 @@ export const ANALOGI = {
     teks: 'Balon yang terus ditiup makin besar dan makin menarik dilihat, sampai akhirnya meletus. Yang rugi adalah yang memegang balon saat meletus.',
     tombol: ['Tiup lagi', 'Ulangi'],
   },
+  'monitor-insider': {
+    teks: 'Pemilik warung yang membeli dagangannya sendiri dengan uang pribadi lebih meyakinkan daripada yang hanya memindahkan stok dari gudang satu ke gudang lain miliknya.',
+    tombol: ['Lihat beli dengan uang sendiri', 'Lihat pindah gudang'],
+  },
+  'kandidat-hsc': {
+    teks: 'Pasar yang hampir semua lapaknya disewa satu orang: harga di pasar itu praktis ditentukan dia, dan pedagang dari luar hanya kebagian satu-dua lapak.',
+  },
+  'ihsg-recovery': {
+    teks: 'Barang diskon 80% di toko yang mau tutup: murahnya bukan karena untung, tetapi karena memang tidak laku. Diskon besar baru menarik kalau tokonya masih sehat.',
+    tombol: ['Lihat toko yang mau tutup', 'Lihat toko yang sehat'],
+  },
+  'ihsg-pov': {
+    teks: 'Ulasan restoran yang ditulis pemilik restorannya sendiri: bisa saja jujur, tetapi kita perlu tahu siapa penulisnya sebelum percaya.',
+  },
+  'dunia-teknikal': {
+    teks: 'Tren seperti arus sungai. EMA seperti tepian yang menunjukkan arah alirannya, RSI seperti seberapa deras arusnya, dan volume seperti seberapa banyak air yang mengalir.',
+  },
+  'dunia-waran': {
+    teks: 'Voucher potongan harga dengan tanggal kedaluwarsa: berharga selama harga barangnya di atas harga voucher dan tanggalnya belum lewat. Lewat tanggal, vouchernya jadi kertas biasa.',
+    tombol: ['Lewat tanggal', 'Kembali ke masa berlaku'],
+  },
+  'dunia-ipo': {
+    teks: 'Rumah makan baru yang antreannya panjang di minggu pertama karena promosi. Pengunjung yang sesungguhnya baru terlihat setelah promosinya selesai.',
+    tombol: ['Sebulan kemudian', 'Minggu pertama'],
+  },
 }
 
 // Semua topik sudah punya gambar analogi di WawasanAnalogi.vue (kunci = id topik).

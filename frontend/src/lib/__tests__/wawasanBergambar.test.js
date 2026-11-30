@@ -33,7 +33,7 @@ describe('presentasi bergambar', () => {
       expect(DAFTAR_MOTIF, id).toContain(g.m)
       const svg = svgMotif(g)
       expect(svg.startsWith('<svg'), id).toBe(true)
-      for (const t of [g.a, g.b, g.c, g.d].filter(Boolean)) expect(svg, id).toContain(t.replace(/&/g, '&amp;').replace(/</g, '&lt;'))
+      for (const t of [g.a, g.b, g.c, g.d].filter(Boolean)) expect(svg, id).toContain(t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'))
     }
     expect(svgMotif({ m: 'rambu', a: '<b>' })).toContain('&lt;b&gt;')
     expect(svgMotif({ m: 'tidak-ada' })).toBe('')

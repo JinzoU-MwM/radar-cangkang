@@ -1,5 +1,5 @@
-// Perumpamaan dan gambar analogi per slide untuk topik menu Berita, Monitor, Kandidat, IHSG, Harmonic Pattern, dan
-// Rekomendasi pada presentasi bergambar (dipakai lib/wawasanGambarSlide.js). Format sama dengan GAMBAR_SLIDE:
+// Perumpamaan dan gambar analogi per slide untuk topik menu (Berita, Monitor, Kandidat, IHSG, Harmonic Pattern,
+// Rekomendasi) dan topik Dunia saham yang ditambahkan belakangan, pada presentasi bergambar (dipakai lib/wawasanGambarSlide.js). Format sama dengan GAMBAR_SLIDE:
 // { m: motif, teks: perumpamaan, a/b/c/d: label gambar }. Angka di perumpamaan adalah contoh rekaan. Data murni.
 
 const G = (m, teks, label = {}) => ({ m, teks, ...label })
@@ -135,4 +135,51 @@ export const GAMBAR_MENU = {
   'rek-evaluasi-d0': G('timbangan', 'Pemain yang menendang dengan teknik benar lalu ditepis kiper tetap pemain yang baik. Pisahkan keputusan dari hasilnya.', { a: 'keputusan', b: 'hasil' }),
   'rek-evaluasi-k': G('rambu', 'Ganti koki setelah dua piring tidak habis dimakan.', { a: 'data belum cukup' }),
   'rek-evaluasi-p': G('catatan', 'Seperti buku kas warung yang dicatat setiap hari.', { a: 'jurnal transaksi', b: 'per sumber sinyal', c: 'disiplin' }),
+  // Monitor: orang dalam
+  'monitor-insider-1': G('kaca', 'Data kepemilikan seperti catatan siapa yang keluar-masuk gudang: sering lebih jujur daripada pengumuman toko.', { a: 'catatan kepemilikan' }),
+  'monitor-insider-d0': G('palu', 'Kewajiban lapor seperti aturan bahwa setiap pemilik besar harus menulis namanya di buku tamu, termasuk saat menambah atau mengurangi.', { a: 'wajib lapor' }),
+  'monitor-insider-d2': G('timbangan', 'Membeli dengan uang sendiri lebih berat maknanya daripada memindahkan barang antargudang milik sendiri.', { a: 'beli di pasar', b: 'pindah dalam grup', berat: 'a' }),
+  'monitor-insider-c': G('struk', 'Dua transaksi di bulan yang sama, artinya berbeda.', { a: 'komisaris beli Rp200 jt', b: '30% ke anak usaha', c: 'pengendali tetap' }),
+  'monitor-insider-k': G('rambu', 'Mengira toko ganti pemilik karena stoknya dipindah ke gudang sebelah.', { a: 'pengalihan bukan ganti pengendali' }),
+  'monitor-insider-p': G('catatan', 'Seperti satpam yang tahu siapa saja pemegang kunci gedung.', { a: 'wajib lapor', b: 'jenis transaksi', c: 'data KSEI' }),
+  // Kandidat: HSC
+  'kandidat-hsc-1': G('toples', 'Toples yang isinya hampir semua milik satu orang: sedikit saja diambil, isinya langsung terlihat berkurang.', { a: 'milik segelintir', b: 'publik sedikit' }),
+  'kandidat-hsc-d0': G('kalender', 'Daftar HSC seperti jadwal piket yang diumumkan berkala: nama bisa masuk dan keluar.', { a: 'pengumuman', b: 'masuk daftar', c: 'bisa keluar' }),
+  'kandidat-hsc-d2': G('peta', 'Keluar dari daftar HSC seperti membuka pasar untuk lebih banyak pedagang.', { a: 'terkonsentrasi', b: 'publik bertambah' }),
+  'kandidat-hsc-c': G('struk', 'Barang di pasar tinggal sedikit, belanja kecil pun menggeser harga.', { a: 'dipegang 96%', b: 'beredar 4%', c: 'Rp500 jt geser harga' }),
+  'kandidat-hsc-k': G('rambu', 'Pasar terlihat ramai karena satu orang bolak-balik belanja, bukan karena banyak pembeli.', { a: 'volume bukan minat luas' }),
+  'kandidat-hsc-p': G('catatan', 'Seperti tahu siapa pemilik sebagian besar lapak sebelum berdagang di pasar itu.', { a: 'kriteria BEI', b: 'HSC dan indeks', c: 'cara keluar daftar' }),
+  // IHSG: recovery atau value trap
+  'ihsg-recovery-1': G('gunung', 'Batu yang jatuh ke dasar jurang belum tentu memantul; bisa saja terus terguling.', { a: 'puncak lama', b: 'masih bisa turun' }),
+  'ihsg-recovery-d0': G('kaca', 'Value trap seperti mangga besar yang murah karena dalamnya busuk.', { a: 'murah karena busuk' }),
+  'ihsg-recovery-d2': G('tangga', 'Turun 80% terasa cepat, naik 400% berat sekali. Target pemulihan cukup ke anak tangga terdekat.', { a: 'turun 80%', b: 'naik 400%' }),
+  'ihsg-recovery-c': G('struk', 'Dari dasar sudah naik 30%, dari puncak masih jauh.', { a: 'Rp1.000 ke Rp200', b: 'pantul ke Rp260', c: '+30% dari dasar' }),
+  'ihsg-recovery-k': G('rambu', 'Membeli barang hanya karena diskonnya besar.', { a: 'diskon bukan alasan' }),
+  'ihsg-recovery-p': G('catatan', 'Seperti dokter yang memastikan pasien benar-benar pulih, bukan hanya demamnya turun sehari.', { a: 'value trap', b: 'tanda pemulihan', c: 'sementara vs struktural' }),
+  // IHSG: opini analis dan influencer
+  'ihsg-pov-1': G('kaca', 'Ulasan yang ramai belum tentu ulasan yang benar. Lihat dulu siapa penulisnya.', { a: 'siapa yang menulis?' }),
+  'ihsg-pov-d0': G('timbangan', 'Opini dengan rencana dan batas rugi lebih berat nilainya daripada opini yang hanya bersemangat.', { a: 'ada rencana', b: 'hanya semangat', berat: 'a' }),
+  'ihsg-pov-d2': G('kompas', 'Ikuti penunjuk jalan yang arah dan jarak tempuhnya sama dengan perjalanan kita.', { a: 'gaya dan horizon' }),
+  'ihsg-pov-k': G('rambu', 'Membeli karena kolom komentar ramai memuji.', { a: 'suka bukan rekam jejak' }),
+  'ihsg-pov-p': G('catatan', 'Seperti buku catatan pertandingan: siapa yang tebakannya paling sering benar.', { a: 'benturan kepentingan', b: 'rekam jejak', c: 'gaya dan horizon' }),
+  // Dunia saham: teknikal dasar
+  'dunia-teknikal-1': G('kompas', 'Indikator seperti alat navigasi: berguna kalau tahu cara membacanya, menyesatkan kalau tidak.', { a: 'baca tren dulu' }),
+  'dunia-teknikal-d0': G('tangga', 'Tren naik seperti menaiki tangga: setiap pijakan lebih tinggi dari sebelumnya.', { a: 'pijakan makin tinggi' }),
+  'dunia-teknikal-d2': G('termometer', 'RSI seperti termometer: angka tinggi berarti panas, tetapi pada tren kuat suhu tinggi bisa bertahan lama.', { a: 'RSI di atas 70' }),
+  'dunia-teknikal-c': G('struk', 'Tiga ukuran dibaca bersama, bukan satu per satu.', { a: 'harga > EMA20 > EMA50', b: 'RSI 62', c: 'volume 1,8 kali' }),
+  'dunia-teknikal-k': G('rambu', 'Mematikan mesin karena jarum suhu naik sedikit saat jalan menanjak.', { a: 'RSI 70 bukan sinyal jual' }),
+  'dunia-teknikal-p': G('catatan', 'Seperti belajar membaca dasbor mobil sebelum menyetir jauh.', { a: 'struktur tren', b: 'EMA', c: 'RSI dan volume' }),
+  // Dunia saham: waran
+  'dunia-waran-1': G('jebakan', 'Waran murah seperti umpan: kelihatan menggiurkan, tetapi geraknya liar.', { a: 'murah dan liar' }),
+  'dunia-waran-d0': G('kalender', 'Waran punya tanggal penting seperti voucher: mulai berlaku, masa tukar, dan kedaluwarsa.', { a: 'mulai', b: 'pelaksanaan', c: 'jatuh tempo' }),
+  'dunia-waran-d2': G('jamPasir', 'Nilai waktu waran seperti pasir di jam pasir: terus berkurang menjelang jatuh tempo.', { a: 'nilai waktu menyusut' }),
+  'dunia-waran-c': G('struk', 'Voucher Rp100 untuk barang seharga Rp130.', { a: 'intrinsik Rp30', b: 'premi Rp15', c: 'saham Rp90: Rp0' }),
+  'dunia-waran-k': G('rambu', 'Menyimpan voucher sampai lupa tanggal kedaluwarsanya.', { a: 'cek jatuh tempo' }),
+  'dunia-waran-p': G('catatan', 'Seperti membaca syarat dan ketentuan di balik voucher.', { a: 'harga pelaksanaan', b: 'nilai intrinsik', c: 'dilusi' }),
+  // Dunia saham: IPO
+  'dunia-ipo-1': G('gunung', 'Euforia hari pertama seperti kembang api: terang sebentar, lalu gelap.', { a: 'naik di awal', b: 'lalu turun' }),
+  'dunia-ipo-d0': G('toples', 'Penjatahan seperti kue yang dibagi ke banyak tamu: yang memesan sedikit hanya dapat potongan tipis.', { a: 'pesan banyak', b: 'dapat sedikit' }),
+  'dunia-ipo-d2': G('kalender', 'Lock-up seperti larangan menjual rumah sebelum masa tertentu; begitu lewat, banyak yang menjual sekaligus.', { a: 'IPO', b: 'lock-up', c: 'boleh jual' }),
+  'dunia-ipo-k': G('rambu', 'Ikut antre di restoran baru hanya karena antreannya panjang.', { a: 'antrean bukan alasan' }),
+  'dunia-ipo-p': G('catatan', 'Seperti membaca menu dan harga sebelum masuk restoran baru.', { a: 'e-IPO', b: 'prospektus', c: 'lock-up' }),
 }

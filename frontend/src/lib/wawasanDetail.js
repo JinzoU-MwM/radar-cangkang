@@ -176,4 +176,43 @@ export const DETAIL = {
     ],
     keliru: ['Mengganti metode setelah beberapa kali rugi tanpa data yang cukup'],
   },
+  'monitor-insider': {
+    detail: [
+      'Pemegang saham 5% atau lebih, serta direksi dan komisaris, wajib melaporkan kepemilikan dan setiap perubahannya kepada OJK (POJK 11/POJK.04/2017). Laporan ini muncul sebagai keterbukaan informasi emiten.',
+      'KSEI menerbitkan data pemegang saham di atas 5% dan komposisi investor (lokal dan asing, perorangan dan institusi). Radar menampilkannya di tab Insider Activity, berdampingan dengan keterbukaan BEI.',
+      'Jenis transaksi menentukan artinya. Pembelian di pasar menunjukkan keyakinan. Pengalihan antarperusahaan satu grup sering hanya penataan. Saham yang digadaikan bisa dijual paksa oleh kreditur bila harganya turun jauh.',
+      'Penjualan orang dalam punya banyak alasan: kebutuhan dana, pajak, atau menambah porsi publik. Satu kali jual belum tentu sinyal buruk, tetapi penjualan berulang oleh beberapa orang dalam patut diperhatikan.',
+    ],
+    contoh: 'Contoh rekaan: komisaris membeli 1 juta saham di pasar reguler seharga Rp200, memakai dana pribadi Rp200 juta. Pada bulan yang sama, pengendali memindahkan 30% saham ke anak usahanya sendiri. Transaksi pertama memberi informasi tentang keyakinan; transaksi kedua tidak mengubah siapa pengendali akhirnya.',
+    keliru: ['Menganggap setiap pengalihan saham sebagai pergantian pengendali', 'Mengabaikan saham yang digadaikan', 'Menyimpulkan dari satu laporan tanpa melihat pola beberapa bulan'],
+  },
+  'kandidat-hsc': {
+    detail: [
+      'BEI mengumumkan daftar saham dengan konsentrasi kepemilikan tinggi (HSC) secara berkala. Kriteria dan daftarnya dibaca langsung dari pengumuman BEI karena bisa berubah.',
+      'Saham HSC dikeluarkan dari perhitungan IHSG, sehingga naik turunnya tidak lagi tercermin di indeks (lihat topik Cara IHSG dihitung).',
+      'Investor institusi dan penyedia indeks global cenderung menghindari saham yang sangat terkonsentrasi. Pada November 2026 beberapa saham besar disebut media keluar dari indeks MSCI dengan alasan yang terkait konsentrasi kepemilikan dan free float.',
+      'Emiten bisa keluar dari daftar HSC bila porsi publik bertambah, misalnya lewat penjualan saham pengendali, rights issue yang diserap publik, atau private placement ke banyak pihak.',
+    ],
+    contoh: 'Disebut media (November 2026): BEI mengumumkan 383 saham terkonsentrasi tinggi. Contoh rekaan cara membacanya: pengendali dan dua pihak terafiliasinya memegang 96%, sisa 4% beredar di publik. Pesanan beli Rp500 juta saja bisa menggeser harga beberapa fraksi karena barang di pasar sangat sedikit.',
+    keliru: ['Menganggap kenaikan saham HSC mencerminkan minat pasar yang luas', 'Memakai ukuran posisi yang sama dengan saham likuid', 'Lupa bahwa status HSC bisa berubah di pengumuman berikutnya'],
+  },
+  'ihsg-recovery': {
+    detail: [
+      'Value trap adalah saham yang terlihat murah dari harga atau valuasinya, tetapi murah karena labanya terus turun atau masalahnya belum selesai.',
+      'Tanda teknikal awal pemulihan yang dipakai menu Recovery: jarak dari harga terendah, pola higher low, harga di atas EMA20, dan rasio volume. Satu tanda saja belum cukup.',
+      'Hitungan yang sering dilupakan: turun 80% butuh naik 400% untuk kembali ke harga awal. Target pemulihan sebaiknya realistis, misalnya resistance terdekat, bukan puncak lama.',
+      'Periksa alasan kejatuhannya. Masalah sementara (harga komoditas, sentimen pasar) lebih mungkin pulih daripada masalah struktural (rugi terus-menerus, gagal bayar, perkara hukum, suspensi panjang).',
+    ],
+    contoh: 'Contoh rekaan: saham turun dari Rp1.000 ke Rp200 (turun 80%). Untuk kembali ke Rp1.000 harus naik 400%. Bila memantul ke Rp260, itu sudah naik 30% dari dasar walau masih 74% di bawah puncak.',
+    keliru: ['Membeli hanya karena harganya sudah turun banyak', 'Berharap harga kembali ke puncak lama', 'Tidak mencari tahu alasan kejatuhannya'],
+  },
+  'ihsg-pov': {
+    detail: [
+      'Benturan kepentingan: penulis yang sudah memegang saham diuntungkan bila banyak orang ikut membeli. Ini tidak selalu buruk, tetapi perlu disadari sebelum ikut.',
+      'Bias seleksi: akun populer sering diingat karena satu atau dua tebakan yang benar, sementara tebakan yang salah jarang dibahas ulang.',
+      'Opini yang berguna menyebut alasan, rencana, dan kondisi batal (kapan analisanya dianggap salah). Opini tanpa batas rugi hanya menyisakan harapan.',
+      'Tab POV Radar sudah memetakan gaya analisa (teknikal, bandarmologi, fundamental) dan horizon tiap akun. Cocokkan dengan gaya dan horizon Anda sendiri sebelum mengikuti.',
+    ],
+    keliru: ['Membeli karena kolom komentar ramai memuji', 'Mengikuti akun yang horizonnya berbeda, misalnya scalping saat Anda berinvestasi', 'Tidak mencatat hasil opini yang diikuti'],
+  },
 }

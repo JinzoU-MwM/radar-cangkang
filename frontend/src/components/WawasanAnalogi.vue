@@ -328,6 +328,76 @@ const FASE = [['Pemulihan', 'bank, properti'], ['Ekspansi', 'siklikal, konsumsi'
           <text :x="126 + r[1] * 2" :y="60 + i * 24" class="tb">{{ r[1] }}%</text>
         </g>
       </template>
+
+      <!-- Orang dalam: pindah gudang atau beli dengan uang sendiri -->
+      <template v-else-if="nama === 'monitor-insider'">
+        <template v-if="!b">
+          <rect x="30" y="70" width="90" height="70" class="dinding" /><path d="M24 72 L75 40 L126 72 Z" class="atap" /><text x="75" y="160" class="tb tengah">gudang A</text>
+          <rect x="200" y="70" width="90" height="70" class="dinding" /><path d="M194 72 L245 40 L296 72 Z" class="atap" /><text x="245" y="160" class="tb tengah">gudang B</text>
+          <path d="M130 104 h56 l-8 -7 m8 7 l-8 7" class="tiang" /><rect x="58" y="96" width="34" height="26" class="kotakisi" /><text x="75" y="113" class="tb tengah">stok</text>
+          <text x="160" y="24" class="lb tengah">Dua gudang, pemiliknya sama</text>
+        </template>
+        <template v-else>
+          <g transform="translate(110,70)"><circle cx="0" cy="0" r="12" class="isi-accent" /><path d="M-16 48 Q0 14 16 48 Z" class="isi-accent" /></g>
+          <rect x="150" y="96" width="56" height="34" rx="6" class="dompet" /><text x="178" y="117" class="tb tengah">Rp</text>
+          <path d="M214 112 h34 l-7 -6 m7 6 l-7 6" class="tiang" /><rect x="254" y="94" width="40" height="36" class="kotakisi" /><text x="274" y="117" class="tb tengah">saham</text>
+          <text x="160" y="24" class="lb tengah aman">Membayar dengan uang sendiri: tanda yakin</text>
+        </template>
+      </template>
+
+      <!-- HSC: lapak pasar disewa satu orang -->
+      <template v-else-if="nama === 'kandidat-hsc'">
+        <g v-for="i in 10" :key="i" :transform="`translate(${14 + (i - 1) * 30},70)`">
+          <path d="M0 12 L13 0 L26 12 Z" :class="i <= 9 ? 'isi-accent' : 'atap'" /><rect x="2" y="12" width="22" height="40" :class="i <= 9 ? 'isi-accent' : 'dinding'" />
+        </g>
+        <text x="148" y="148" class="tb tengah">9 lapak disewa satu orang</text><text x="291" y="148" class="tb tengah bahaya">publik</text>
+        <text x="160" y="36" class="lb tengah">Harga pasar praktis ditentukan satu penyewa</text>
+      </template>
+
+      <!-- Recovery: diskon di toko sehat atau toko mau tutup -->
+      <template v-else-if="nama === 'ihsg-recovery'">
+        <rect x="90" y="54" width="140" height="96" class="dinding" /><path d="M80 56 L160 22 L240 56 Z" :class="b ? 'atap' : 'isi-good-lembut'" />
+        <rect x="128" y="96" width="64" height="54" :class="b ? 'kosong' : 'kotakisi'" />
+        <text x="160" y="80" class="lb tengah" :class="b ? 'bahaya' : 'aman'">{{ b ? 'TUTUP' : 'BUKA' }}</text>
+        <g transform="translate(250,60)"><path d="M0 0 h50 v30 h-50 z" class="isi-warn" /><text x="25" y="20" class="tb tengah putih">-80%</text></g>
+        <text x="160" y="172" class="tb tengah">{{ b ? 'murah karena tidak laku' : 'diskon di toko sehat: masih masuk akal' }}</text>
+      </template>
+
+      <!-- POV: ulasan ditulis pemiliknya -->
+      <template v-else-if="nama === 'ihsg-pov'">
+        <rect x="50" y="30" width="220" height="120" rx="10" class="kertas" />
+        <text v-for="i in 5" :key="i" :x="70 + (i - 1) * 24" y="64" class="lb isi-warn-teks">★</text>
+        <text x="70" y="92" class="tb">"Enak sekali, wajib coba!"</text>
+        <rect x="70" y="108" width="120" height="24" rx="12" class="isi-strong" /><text x="130" y="124" class="tb tengah putih">penulis: pemilik</text>
+        <text x="160" y="172" class="tb tengah">cek dulu siapa yang menulis</text>
+      </template>
+
+      <!-- Teknikal: arus sungai -->
+      <template v-else-if="nama === 'dunia-teknikal'">
+        <path d="M10 130 C80 110 120 90 180 70 S280 40 310 34" class="tepi" /><path d="M10 160 C80 140 120 120 180 100 S280 70 310 64" class="tepi" />
+        <path d="M10 145 C80 125 120 105 180 85 S280 55 310 49" class="putus aman-garis" />
+        <path d="M250 50 l14 -4 l-8 12" class="tiang" />
+        <text x="40" y="104" class="tb">tepian = EMA</text><text x="150" y="128" class="tb">arus = tren</text>
+        <text x="160" y="22" class="lb tengah">deras arus = RSI, banyaknya air = volume</text>
+      </template>
+
+      <!-- Waran: voucher kedaluwarsa -->
+      <template v-else-if="nama === 'dunia-waran'">
+        <rect x="50" y="46" width="220" height="96" rx="10" :class="b ? 'kosong' : 'kotakisi'" />
+        <line x1="210" y1="50" x2="210" y2="138" class="putus" />
+        <text x="130" y="84" class="lb tengah">VOUCHER Rp100</text><text x="130" y="110" class="tb tengah">berlaku s.d. jatuh tempo</text>
+        <text x="240" y="100" class="tb tengah" transform="rotate(-90 240 96)">waran</text>
+        <g v-if="b"><rect x="80" y="70" width="140" height="36" rx="4" class="cap" transform="rotate(-12 150 88)" /><text x="150" y="94" class="lb tengah bahaya" transform="rotate(-12 150 88)">KEDALUWARSA</text></g>
+        <text x="160" y="172" class="tb tengah">{{ b ? 'lewat tanggal: tidak bernilai' : 'berharga selama harga saham di atas Rp100' }}</text>
+      </template>
+
+      <!-- IPO: antrean restoran baru -->
+      <template v-else-if="nama === 'dunia-ipo'">
+        <rect x="16" y="46" width="90" height="90" class="dinding" /><rect x="12" y="34" width="98" height="16" :class="b ? 'atap' : 'isi-strong'" />
+        <text x="61" y="46" class="tb tengah putih">{{ b ? 'RESTORAN' : 'BARU BUKA!' }}</text>
+        <g v-for="i in (b ? 2 : 8)" :key="i + '' + b" :transform="`translate(${100 + i * 24},108)`"><circle cx="0" cy="0" r="6" class="isi-accent" /><path d="M-8 22 Q0 5 8 22 Z" class="isi-accent" /></g>
+        <text x="200" y="40" class="lb tengah" :class="{ bahaya: b }">{{ b ? 'Promosi selesai, antrean menyusut' : 'Antrean panjang minggu pertama' }}</text>
+      </template>
     </svg>
     <div v-if="tombol" class="tombol"><button type="button" class="on" @click="tekan">{{ BATAS[nama] ? (n === BATAS[nama] - 1 ? tombol[1] : tombol[0]) : b ? tombol[1] : tombol[0] }}</button></div>
   </div>
@@ -386,6 +456,9 @@ const FASE = [['Pemulihan', 'bank, properti'], ['Ekspansi', 'siklikal, konsumsi'
 .keranjang{fill:var(--warn-bg);stroke:var(--warn)}
 .telur{fill:var(--sheet);stroke:var(--ink-2)}.telur-pecah{fill:var(--strong-bg);stroke:var(--strong);stroke-dasharray:3 2}
 .jatuh1{animation:jatuhk .6s ease-in forwards}
+.tepi{fill:none;stroke:var(--calm);stroke-width:3}
+.cap{fill:var(--strong-bg);stroke:var(--strong);stroke-width:2}
+.isi-warn-teks{fill:var(--warn)}
 @keyframes jatuhk{to{transform:translateY(24px) rotate(12deg)}}
 @keyframes gambar{to{stroke-dashoffset:0}}
 @keyframes muncul{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
