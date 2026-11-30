@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { store, toast, loadKandidat, autoKandidat } from './store.js'
 import { stageOf, isNewSince } from './lib/domain.js'
+import { muatTampilan, simpanTampilan, terapkanTampilan } from './lib/tampilan.js'
 import ChangelogPanel from './components/ChangelogPanel.vue'
 import TokenPanel from './components/TokenPanel.vue'
 import TickerJump from './components/TickerJump.vue'
@@ -62,6 +63,10 @@ function toggleTheme() {
   else delete document.documentElement.dataset.theme
   try { localStorage.setItem('radar-cangkang.theme', theme.value) } catch {}
 }
+
+// Ukuran teks (normal/besar) dan kepadatan tabel (longgar/padat), disimpan per pengunjung (lib/tampilan.js).
+const tampil = ref(muatTampilan())
+watch(tampil, v => { terapkanTampilan(document.documentElement, v); simpanTampilan(v) }, { deep: true, immediate: true })
 
 // Layar penuh (semua halaman): menyembunyikan menu kiri agar konten memakai seluruh lebar, sekaligus masuk
 // mode layar penuh browser bila didukung. Keluar lewat tombol, tombol F, atau Esc (browser keluar layar penuh).
@@ -135,7 +140,13 @@ onBeforeUnmount(() => { clearInterval(timer); removeEventListener('keydown', onK
         <span v-else-if="token && token.cls !== 'bad'" class="tok" :class="token.cls">{{ token.text }}</span>
         <span v-else-if="dataWarn" class="tok bad">{{ dataWarn }}</span>
         <span>Ctrl K buka emiten · / cari · 1–3 menu · F layar penuh</span>
-        <button type="button" class="theme" @click="toggleTheme">{{ theme === 'dark' ? 'Tema terang' : 'Tema gelap' }}</button>
+        <div class="pilih">
+          <button type="button" class="theme" @click="toggleTheme">{{ theme === 'dark' ? 'Tema terang' : 'Tema gelap' }}</button>
+          <button type="button" class="theme" :aria-pressed="String(tampil.ukuran === 'besar')" title="Perbesar teks di area konten"
+            @click="tampil.ukuran = tampil.ukuran === 'besar' ? 'normal' : 'besar'">{{ tampil.ukuran === 'besar' ? 'Teks normal' : 'Teks besar' }}</button>
+          <button type="button" class="theme" :aria-pressed="String(tampil.padat)" title="Rapatkan baris tabel dan kartu agar lebih banyak data terlihat"
+            @click="tampil.padat = !tampil.padat">{{ tampil.padat ? 'Mode longgar' : 'Mode padat' }}</button>
+        </div>
       </div>
     </nav>
     <main class="content">
@@ -187,6 +198,8 @@ onBeforeUnmount(() => { clearInterval(timer); removeEventListener('keydown', onK
 .foot{margin-top:auto;padding:12px;border-top:1px solid var(--rail-rule);display:flex;flex-direction:column;gap:8px;font-size:12px;color:var(--rail-mute)}
 .tok{font-weight:600}
 .tok.ok{color:#bfe6d1}.tok.warn{color:#ffd28a}.tok.bad{color:#ffb4a9}
+.pilih{display:flex;flex-wrap:wrap;gap:6px}
+.theme[aria-pressed="true"]{background:var(--rail-2)}
 .theme{align-self:flex-start;background:none;border:1px solid var(--rail-rule);color:var(--rail-ink);border-radius:3px;padding:5px 10px;cursor:pointer}
 .content{flex:999 1 560px;min-width:0;padding:22px 28px 48px;box-sizing:border-box;position:relative}
 /* Tombol layar penuh: pojok kanan atas konten, tetap terlihat saat menggulir. */
