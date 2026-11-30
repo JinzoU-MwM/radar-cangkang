@@ -2335,6 +2335,11 @@ class AlgoTradeTest(unittest.TestCase):
         self.assertLess(b["skor"], 35)
         self.assertIn("lemah", AT.kesimpulan(b))
         self.assertFalse(AT.analisa([AT.normal(x) for x in self.algo()[:5]])["cukup"])
+        # Lot 1 berulang = kebiasaan ritel (data asli SKBM 30 Nov: 24 dari 40 transaksi lot 1), bukan tanda algo.
+        ritel = [{"time": f"14:{i // 60:02d}:{i % 60:02d}", "price": 300, "lot": 1 if i % 5 else 40 + i, "action": "sell"} for i in range(0, 1200, 30)]
+        c = AT.analisa([AT.normal(x) for x in ritel])
+        self.assertEqual(c["skor"], 0)
+        self.assertNotEqual(c["lotDominan"], 1)
 
     def test_aksi_dari_harga_dan_tembok(self):
         import algotrade as AT
@@ -2359,6 +2364,7 @@ class AlgoTradeTest(unittest.TestCase):
                 raise urllib.error.HTTPError(jalur, 400, "Bad Request", {}, None)
             return {"data": {"running_trade": algo}}
         server._rt_pakai["i"] = None
+        server._rt_buf.clear()
         with unittest.mock.patch.object(server, "sb_fetch", side_effect=sb), \
                 unittest.mock.patch.object(server, "nama_semua", return_value={"AAAA": "Contoh Tbk"}):
             x = server.rt_api("AAAA", coba=True)
@@ -2367,6 +2373,9 @@ class AlgoTradeTest(unittest.TestCase):
             self.assertEqual(len(x["mentah"]), len(server.RT_ALAMAT))
             self.assertIn("galat", next(iter(x["mentah"].values())))
             self.assertEqual(x["transaksi"][0]["detik"], max(t["detik"] for t in x["transaksi"]))
+            self.assertEqual(x["dikumpulkan"], 30)
+            server.rt_api("AAAA")      # panggilan kedua dengan transaksi yang sama: tidak dobel
+            self.assertEqual(len(server._rt_buf["AAAA"]["tr"]), 30)
             server._req.public = True
             try:
                 y = server.rt_api("AAAA", coba=True)

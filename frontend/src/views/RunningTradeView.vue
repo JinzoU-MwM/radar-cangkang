@@ -129,7 +129,7 @@ const maksTb = computed(() => Math.max(1, ...(tb.value?.harga || []).map(x => x.
         </div>
 
         <div class="kol">
-          <p class="lbl">Transaksi terakhir <span v-if="d.sumber" class="muted">· {{ d.transaksi.length }}</span></p>
+          <p class="lbl">Transaksi terakhir <span v-if="d.sumber" class="muted">· {{ d.transaksi.length }}<template v-if="d.dikumpulkan > d.transaksi.length"> dari {{ d.dikumpulkan }} yang terkumpul hari ini</template></span></p>
           <div class="gulir">
             <table v-if="d.transaksi.length" class="tr">
               <thead><tr><th>Waktu</th><th class="n">Harga</th><th class="n">Lot</th><th>Aksi</th><th>Broker</th></tr></thead>

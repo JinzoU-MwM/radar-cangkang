@@ -5713,14 +5713,37 @@ def rekomendasi_api() -> dict:
 # ---- Running trade dan screening algo ----------------------------------------------------------------------------
 # Alamat running trade Stockbit belum terdokumentasi; beberapa kemungkinan dicoba berurutan dan yang berhasil diingat.
 # /api/running-trade?ticker=X&coba=1 (jaringan pribadi) menampilkan potongan jawaban mentah tiap alamat untuk diagnosa.
-# Hasil uji 30 Nov 2026: "symbols[]=" tanpa kode-URL dan /running-trade/{t} ditolak (400/404); varian di bawah dicoba.
+# Hasil uji 30 Nov 2026 14.27: "symbols=KODE" (tanpa kurung siku) berhasil, maks. 40 transaksi terakhir per panggilan;
+# "symbols[]=" ditolak ("field symbols is not a map") dan order_by wajib diisi. Varian kedua hanya cadangan.
 RT_ALAMAT = [
-    "/order-trade/running-trade?sort=DESC&limit=100&order_by=RUNNING_TRADE_ORDER_BY_TIME&symbols%5B%5D={t}",
-    "/order-trade/running-trade?sort=DESC&limit=100&order_by=RUNNING_TRADE_ORDER_BY_TIME&action_type=RUNNING_TRADE_ACTION_TYPE_ALL&symbols%5B%5D={t}",
     "/order-trade/running-trade?sort=DESC&limit=100&order_by=RUNNING_TRADE_ORDER_BY_TIME&symbols={t}",
-    "/order-trade/running-trade?symbol={t}&limit=100",
-    "/order-trade/running-trade?limit=100&sort=DESC&order_by=RUNNING_TRADE_ORDER_BY_TIME&action_type=RUNNING_TRADE_ACTION_TYPE_ALL&minimum_lot=1&symbols%5B%5D={t}",
+    "/order-trade/running-trade?sort=DESC&limit=100&order_by=RUNNING_TRADE_ORDER_BY_TIME&symbol={t}",
 ]
+# Transaksi dikumpulkan per saham sepanjang hari (tanpa dobel, kunci nomor transaksi) karena satu panggilan hanya
+# memberi 40 transaksi terakhir; analisa memakai kumpulan ini. Direset saat tanggal berganti.
+RT_BUF_MAKS = 600
+_rt_buf: dict = {}
+_rt_buf_lock = threading.Lock()
+
+
+def rt_kumpul(t: str, baru: list[dict]) -> list[dict]:
+    hari = datetime.now(WIB).strftime("%Y-%m-%d")
+    with _rt_buf_lock:
+        b = _rt_buf.get(t)
+        if not b or b["tgl"] != hari:
+            b = _rt_buf[t] = {"tgl": hari, "tr": {}}
+        for x in baru:
+            k = x.get("id") or f'{x["waktu"]}|{x["harga"]}|{x["lot"]}|{x["aksi"]}'
+            b["tr"][k] = x
+        if len(b["tr"]) > RT_BUF_MAKS:
+            simpan = sorted(b["tr"].items(), key=lambda kv: kv[1]["detik"] or 0)[-RT_BUF_MAKS:]
+            b["tr"] = dict(simpan)
+        if len(_rt_buf) > 300:      # batasi memori: buang saham yang paling lama tidak diperbarui
+            for k in list(_rt_buf)[:len(_rt_buf) - 300]:
+                _rt_buf.pop(k, None)
+        return list(b["tr"].values())
+
+
 # Trade book per harga: lot yang dibeli dengan HAKA (buy) dan dijual dengan HAKI (sell) di setiap harga hari ini.
 TB_ALAMAT = "/order-trade/trade-book?symbol={t}&group_by=GROUP_BY_PRICE"
 _rt_pakai: dict = {"i": None}
@@ -5803,8 +5826,10 @@ def rt_api(t: str, coba: bool = False) -> dict:
     b0 = (ob.get("bid") or [{}])[0].get("harga")
     o0 = (ob.get("offer") or [{}])[0].get("harga")
     tr = AT.aksi_dari_harga(tr, b0, o0)
+    if tr and not pub:
+        tr = rt_kumpul(t, tr)
     a = AT.analisa(tr)
-    out.update({"sumber": sumber, "transaksi": sorted(tr, key=lambda x: -(x["detik"] or 0))[:150], "analisa": a,
+    out.update({"sumber": sumber, "transaksi": sorted(tr, key=lambda x: -(x["detik"] or 0))[:150], "analisa": a, "dikumpulkan": len(tr),
                 "kesimpulan": AT.kesimpulan(a, ob.get("tembokOffer"), ob.get("tembokBid"))})
     if not tr and not out.get("galat"):
         out["galat"] = "Running trade belum bisa diambil dari Stockbit; HAKA dan HAKI per harga tetap terlihat di trade book." + (" Di luar jam bursa data bisa kosong." if not out["jamBursa"] else "")
