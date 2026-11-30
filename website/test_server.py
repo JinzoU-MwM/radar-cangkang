@@ -676,6 +676,14 @@ class SusulanDataTest(unittest.TestCase):
         self.tulis("2026-11-20")
         senin = datetime(2026, 11, 23, 1, 0, tzinfo=timezone.utc)
         self.assertFalse(server.data_tertinggal(senin))                                         # akhir pekan bukan tertinggal
+        # 30 Nov 2026: candle terakhir Kamis 26 Nov, Jumat 27 Nov terlewat. IHSG punya candle 27 Nov -> tertinggal;
+        # tanpa candle 27 Nov (libur) -> tidak.
+        senin30 = datetime(2026, 11, 30, 3, 0, tzinfo=timezone.utc)
+        self.tulis("2026-11-26")
+        with unittest.mock.patch.object(server, "IH_load", return_value={"bars": [{"d": "2026-11-26"}, {"d": "2026-11-27"}]}):
+            self.assertTrue(server.data_tertinggal(senin30))
+        with unittest.mock.patch.object(server, "IH_load", return_value={"bars": [{"d": "2026-11-26"}]}):
+            self.assertFalse(server.data_tertinggal(senin30))
 
     def test_susulan_sekali_lalu_jeda(self):
         self.tulis("2020-01-02")
