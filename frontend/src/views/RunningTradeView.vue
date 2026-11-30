@@ -132,7 +132,7 @@ const porsi = computed(() => porsiHaka(a.value))
 
         <div class="kol">
           <p class="lbl">Trade flow</p>
-          <RtTradeFlow :tb="d.tradebook" :transaksi="d.transaksi" :prev="d.orderbook?.prev ?? null" :intraday="d.intraday || []" :tb-waktu="d.tbWaktu || []" />
+          <RtTradeFlow :tb="d.tradebook" :transaksi="d.transaksi" :prev="d.orderbook?.prev ?? null" :intraday="d.intraday || []" :tf-menit="d.tfMenit || []" />
         </div>
 
         <div class="kol">

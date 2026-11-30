@@ -493,6 +493,48 @@ def intraday(j) -> list[dict]:
     return out
 
 
+def tradeflow_menit(j) -> list[dict]:
+    """Grafik trade flow Stockbit (/order-trade/trade-book/chart?time_interval=1m): data.buy dan data.sell berisi lot
+    dan nilai KUMULATIF per menit sejak pembukaan. Hasil per menit: kumulatif dan selisih (net) lot serta nilai
+    HAKA - HAKI. Uji 30 Nov 2026: BUMI buy 09:00 639.580 lot, 09:01 1.477.169 lot (naik terus = kumulatif)."""
+    d = (j or {}).get("data") or {}
+
+    def baca(xs):
+        out = {}
+        for x in xs or []:
+            m = re.search(r"(\d{1,2}):(\d{2})", str(x.get("time") or ""))
+            if m:
+                ambil = lambda k: _angka((x.get(k) or {}).get("raw") if isinstance(x.get(k), dict) else x.get(k)) or 0
+                out[int(m[1]) * 60 + int(m[2])] = (ambil("lot"), ambil("value"))
+        return out
+    beli, jual = baca(d.get("buy")), baca(d.get("sell"))
+    seri, kb, kj, lb, lj = [], (0, 0), (0, 0), (0, 0), (0, 0)
+    for menit in sorted(set(beli) | set(jual)):
+        kb, kj = beli.get(menit, kb), jual.get(menit, kj)
+        seri.append({"menit": menit, "lotBeli": kb[0], "lotJual": kj[0], "nilaiBeli": kb[1], "nilaiJual": kj[1],
+                     "netLot": (kb[0] - lb[0]) - (kj[0] - lj[0]), "netNilai": (kb[1] - lb[1]) - (kj[1] - lj[1]),
+                     "cvdLot": kb[0] - kj[0], "cvdNilai": kb[1] - kj[1]})
+        lb, lj = kb, kj
+    return seri
+
+
+def cvd_menit(tf: list[dict], harga: list[dict]) -> dict | None:
+    """Delta kumulatif seharian per menit dari trade flow Stockbit, dengan harga intraday per menit."""
+    if len(tf or []) < 2:
+        return None
+    hs = sorted(harga or [], key=lambda o: o["menit"])
+    seri = []
+    for o in tf:
+        h = next((x["harga"] for x in reversed(hs) if x["menit"] <= o["menit"]), hs[0]["harga"] if hs else None)
+        if h is not None:
+            seri.append({"menit": o["menit"], "harga": h, "cvd": o["cvdLot"]})
+    if len(seri) < 2:
+        return None
+    langkah = max(1, len(seri) // 400)
+    tipis = seri[::langkah] + ([seri[-1]] if (len(seri) - 1) % langkah else [])
+    return {"seri": tipis, "divergensi": _divergensi(seri), "akhir": seri[-1]["cvd"], "sumber": "seharian"}
+
+
 def tradebook_waktu(j) -> list[dict]:
     """Trade book per waktu (group_by=GROUP_BY_TIME, potongan 30 menit) -> [{menit, jam, lotHaka, lotHaki}]."""
     out = []

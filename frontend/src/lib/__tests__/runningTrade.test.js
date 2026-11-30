@@ -84,13 +84,13 @@ describe('running trade', () => {
     expect(kelasPeristiwa({ jenis: 'serap_offer' })).toBe('neg')
   })
   it('data chart seharian', () => {
-    const c = dataChart([{ menit: 540, harga: 74 }, { menit: 900, harga: 76 }], [{ menit: 540, lotHaka: 100, lotHaki: 300 }],
+    const c = dataChart([{ menit: 540, harga: 74 }, { menit: 900, harga: 76 }], [{ menit: 540, netNilai: -2e6 }, { menit: 541, netNilai: 0 }],
       [{ detik: 54000, harga: 76, lot: 5, aksi: 'haka' }])
-    expect(c.sumberHarga).toBe('stockbit')
-    expect(c.lebar).toEqual([{ menit: 540, net: -200 }])
-    expect(c.tipis).toEqual([{ menit: 900, net: 5 }])
+    expect([c.sumberHarga, c.sumberBatang]).toEqual(['stockbit', 'stockbit'])
+    expect(c.batang).toEqual([{ menit: 540, net: -2e6 }])
     expect([c.m0, c.m1]).toEqual([540, 900])
     expect(dataChart([], [], [])).toBeNull()
-    expect(dataChart([], [], [{ detik: 54000, harga: 76, lot: 5, aksi: 'haka' }]).sumberHarga).toBe('terkumpul')
+    const d = dataChart([], [], [{ detik: 54000, harga: 76, lot: 5, aksi: 'haka' }])
+    expect([d.sumberHarga, d.sumberBatang, d.batang[0].net]).toEqual(['terkumpul', 'terkumpul', 38000])
   })
 })

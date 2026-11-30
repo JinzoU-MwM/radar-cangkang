@@ -176,14 +176,16 @@ export function barisArus(bm) {
   ]
 }
 
-// Data grafik trade flow seharian: garis harga dari grafik intraday Stockbit (cadangan: transaksi terkumpul), batang
-// lebar = HAKA - HAKI per 30 menit (trade book per waktu), batang tipis = per menit dari transaksi yang terkumpul.
-export function dataChart(intraday, tbWaktu, trades) {
+// Data grafik trade flow seharian: garis harga dari grafik intraday Stockbit, batang = nilai bersih HAKA - HAKI per menit
+// dari grafik trade flow Stockbit. Bila data Stockbit belum ada, cadangannya transaksi yang dikumpulkan server.
+export function dataChart(intraday, tfMenit, trades) {
   const alur = alurPerMenit(trades)
   const harga = (intraday?.length ? intraday : alur).map(o => ({ menit: o.menit, harga: o.harga }))
-  const lebar = (tbWaktu || []).map(o => ({ menit: o.menit, net: o.lotHaka - o.lotHaki }))
-  const tipis = alur.filter(o => o.netLot).map(o => ({ menit: o.menit, net: o.netLot }))
-  const semua = [...harga, ...lebar.map(o => ({ menit: o.menit + 30 })), ...tipis].map(o => o.menit)
-  if (!harga.length && !lebar.length) return null
-  return { harga, lebar, tipis, m0: Math.min(...semua), m1: Math.max(...semua), sumberHarga: intraday?.length ? 'stockbit' : 'terkumpul' }
+  const stockbit = (tfMenit || []).length > 0
+  const batang = stockbit ? tfMenit.filter(o => o.netNilai).map(o => ({ menit: o.menit, net: o.netNilai }))
+    : alur.filter(o => o.net).map(o => ({ menit: o.menit, net: o.net }))
+  const semua = [...harga, ...batang].map(o => o.menit)
+  if (!semua.length) return null
+  return { harga, batang, m0: Math.min(...semua), m1: Math.max(...semua), sumberHarga: intraday?.length ? 'stockbit' : 'terkumpul',
+    sumberBatang: stockbit ? 'stockbit' : 'terkumpul' }
 }
