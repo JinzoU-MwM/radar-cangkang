@@ -5,7 +5,9 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api.js'
-import { bacaOrderbook, bacaTradebook, bukuOrder, jedaSegar, kelasPeristiwa, ketPeristiwa, labelSkor, lot, porsiHaka, rp } from '../lib/runningTrade.js'
+import RtOrderbook from '../components/RtOrderbook.vue'
+import RtTradeFlow from '../components/RtTradeFlow.vue'
+import { jedaSegar, kelasPeristiwa, ketPeristiwa, labelSkor, lot, porsiHaka, rp } from '../lib/runningTrade.js'
 
 const route = useRoute(), router = useRouter()
 const kode = ref(String(route.query.t || '').toUpperCase())
@@ -66,11 +68,7 @@ onUnmounted(() => { clearTimeout(timer); clearInterval(timerPantau) })
 const a = computed(() => d.value?.analisa || {})
 const skor = computed(() => labelSkor(a.value.skor, a.value.cukup))
 const porsi = computed(() => porsiHaka(a.value))
-const buku = computed(() => bukuOrder(d.value?.orderbook))
-const maksLot = computed(() => Math.max(1, ...buku.value.map(x => x.lot || 0)))
-// Trade book: HAKA vs HAKI per harga hari ini; harga dengan HAKI dominan ditandai.
-const tb = computed(() => d.value?.tradebook || null)
-const maksTb = computed(() => Math.max(1, ...(tb.value?.harga || []).map(x => x.lotHaka + x.lotHaki)))
+
 </script>
 
 <template>
@@ -126,42 +124,13 @@ const maksTb = computed(() => Math.max(1, ...(tb.value?.harga || []).map(x => x.
 
         <div class="kol">
           <p class="lbl">Order book</p>
-          <table v-if="buku.length" class="ob">
-            <tr v-for="(x, i) in buku" :key="i" :class="[x.sisi, { tembok: x.tembok }]">
-              <td class="n">{{ rp(x.harga) }}</td>
-              <td class="n">{{ lot(x.lot) }}</td>
-              <td class="batang"><i :style="{ width: Math.max(2, x.lot / maksLot * 100) + '%' }"></i></td>
-              <td class="small">{{ x.tembok ? 'tembok' : '' }}</td>
-            </tr>
-          </table>
+          <RtOrderbook v-if="d.orderbook?.bid?.length || d.orderbook?.offer?.length" :ob="d.orderbook" />
           <p v-else class="small muted">Order book belum tersedia{{ d.galatOrderbook ? ': ' + d.galatOrderbook : '' }}.</p>
-          <div v-if="buku.length" class="baca">
-            <ul class="kini"><li v-for="(x, i) in bacaOrderbook(d.orderbook)" :key="i">{{ x }}</li></ul>
-            <p class="cara"><b class="dn">Merah</b> antrean jual, <b class="up">hijau</b> antrean beli, dalam lot. Antrean bisa ditarik; percayai transaksi.</p>
-          </div>
         </div>
 
         <div class="kol">
-          <p class="lbl">Trade book hari ini <span class="muted">· HAKA vs HAKI per harga</span></p>
-          <template v-if="tb?.harga?.length">
-            <p class="small">Total <span class="up">HAKA {{ lot(tb.lotHaka) }}</span> · <span class="dn">HAKI {{ lot(tb.lotHaki) }}</span><template v-if="tb.pctHaka != null"> · HAKA {{ tb.pctHaka }}%</template></p>
-            <div class="gulir pendek">
-              <table class="tbk">
-                <tr v-for="x in tb.harga" :key="x.harga" :class="{ dihajar: tb.dominanHaki.includes(x.harga) }">
-                  <td class="n">{{ rp(x.harga) }}</td>
-                  <td class="n up">{{ lot(x.lotHaka) }}</td>
-                  <td class="batang2"><i class="haka" :style="{ width: x.lotHaka / maksTb * 100 + '%' }"></i><i class="haki" :style="{ width: x.lotHaki / maksTb * 100 + '%' }"></i></td>
-                  <td class="n dn">{{ lot(x.lotHaki) }}</td>
-                </tr>
-              </table>
-            </div>
-            <p v-if="tb.dominanHaki.length" class="small muted">Tebal = HAKI minimal 2 kali HAKA.</p>
-            <div class="baca">
-              <ul class="kini"><li v-for="(x, i) in bacaTradebook(tb)" :key="i">{{ x }}</li></ul>
-              <p class="cara"><b class="up">HAKA</b> beli menyambar offer, <b class="dn">HAKI</b> jual menghajar bid. Transaksi nyata hari ini.</p>
-            </div>
-          </template>
-          <p v-else class="small muted">Trade book belum tersedia{{ d.galatTradebook ? ': ' + d.galatTradebook : '' }}.</p>
+          <p class="lbl">Trade flow</p>
+          <RtTradeFlow :tb="d.tradebook" :transaksi="d.transaksi" :prev="d.orderbook?.prev ?? null" />
         </div>
 
         <div class="kol">

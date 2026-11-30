@@ -5766,8 +5766,11 @@ def rt_orderbook(t: str, fresh: bool) -> dict:
     d = sb_fetch(f"/company-price-feed/v2/orderbook/companies/{t}", fresh).get("data") or {}
     h = _f(d.get("lastprice")) or None
     bid, off = AT.levels(d.get("bid")), AT.levels(d.get("offer"))
+    # info: semua nilai tunggal dari Stockbit (open, high, low, rata-rata, nilai, dsb.) untuk kotak ringkas halaman.
+    info = {k: v for k, v in d.items() if isinstance(v, (str, int, float)) and not isinstance(v, bool)}
     return {"harga": h, "prev": _f(d.get("previous")) or None, "ubahPct": _f(d.get("percentage_change")),
-            "bid": bid[:10], "offer": off[:10], "tembokBid": AT.tembok(bid, h), "tembokOffer": AT.tembok(off, h)}
+            "bid": bid[:10], "offer": off[:10], "tembokBid": AT.tembok(bid, h), "tembokOffer": AT.tembok(off, h),
+            "info": dict(list(info.items())[:60])}
 
 
 def rt_ambil(t: str, fresh: bool, coba: bool = False) -> tuple[list[dict], str | None, dict]:
