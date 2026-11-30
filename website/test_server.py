@@ -78,6 +78,19 @@ class DataApiTest(unittest.TestCase):
         with urllib.request.urlopen(req) as r:
             self.assertEqual((r.status, len(r.read())), (200, len(isi)))
 
+    def test_03_aset_build_disimpan_permanen(self):
+        # Berkas ber-hash di dist/assets disimpan permanen di browser; index.html dan data tetap dicek ulang.
+        with tempfile.TemporaryDirectory() as d:
+            dist = Path(d)
+            (dist / "assets").mkdir()
+            (dist / "assets" / "index-AbC123.js").write_text("console.log(1)")
+            (dist / "index.html").write_text("<!doctype html>")
+            with unittest.mock.patch.object(server, "DIST", dist):
+                with urllib.request.urlopen(self.base + "/assets/index-AbC123.js") as r:
+                    self.assertEqual(r.headers.get("Cache-Control"), "public, max-age=31536000, immutable")
+                with urllib.request.urlopen(self.base + "/index.html") as r:
+                    self.assertEqual(r.headers.get("Cache-Control"), "no-cache")
+
     def test_09_public_ohlc_any_bei_code(self):
         # Halaman Harmonic Pattern publik: candle /api/ohlc boleh diambil untuk kode BEI mana pun (jalur cache + jatah),
         # kode di luar BEI tetap hanya dari cache.

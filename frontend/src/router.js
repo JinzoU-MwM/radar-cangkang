@@ -1,4 +1,5 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
+import { judulHalaman } from './lib/judulHalaman.js'
 
 export const router = createRouter({
   history: createWebHashHistory(),
@@ -22,6 +23,9 @@ export const router = createRouter({
   ],
   scrollBehavior: () => ({ top: 0 }),
 })
+
+// Judul tab mengikuti halaman (lib/judulHalaman.js).
+router.afterEach(to => { document.title = judulHalaman(to) })
 
 // Setelah build baru, tab lama masih memegang nama chunk lama: muat ulang sekali.
 router.onError((err, to) => {
