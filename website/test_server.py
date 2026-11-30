@@ -2386,7 +2386,7 @@ class AlgoTradeTest(unittest.TestCase):
             self.assertNotIn("notasi", x["orderbook"]["info"])
             self.assertIn(x["arus"]["label"], ("Akumulasi", "Cenderung akumulasi", "Netral", "Cenderung distribusi", "Distribusi"))
             self.assertGreaterEqual(x["analisa"]["skor"], 60)
-            self.assertEqual(len(x["mentah"]), len(server.RT_ALAMAT))
+            self.assertEqual(len(x["mentah"]), len(server.RT_ALAMAT) + len(server.TF_COBA))
             self.assertIn("galat", next(iter(x["mentah"].values())))
             self.assertEqual(x["transaksi"][0]["detik"], max(t["detik"] for t in x["transaksi"]))
             self.assertEqual(x["dikumpulkan"], 30)

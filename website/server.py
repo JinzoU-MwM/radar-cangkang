@@ -5752,6 +5752,15 @@ def rt_kumpul(t: str, baru: list[dict]) -> list[dict]:
         return list(b["tr"].values())
 
 
+# Diagnosa (coba=1, jaringan pribadi): data HAKA/HAKI seharian per waktu. Uji 30 Nov 15.36: GROUP_BY_TIME tanpa
+# parameter lain memberi potongan waktu tanpa lot beli/jual.
+TF_COBA = [
+    "/order-trade/trade-book?symbol={t}&group_by=GROUP_BY_TIME",
+    "/order-trade/trade-book?symbol={t}&group_by=GROUP_BY_TIME&time_interval=TIME_INTERVAL_1_MINUTE",
+    "/order-trade/trade-book/chart?symbol={t}&time_interval=1m",
+    "/order-trade/trade-book/chart?symbol={t}&time_interval=TIME_INTERVAL_1_MINUTE",
+    "/order-trade/trade-book/chart?symbol={t}",
+]
 # Trade book per harga: lot yang dibeli dengan HAKA (buy) dan dijual dengan HAKI (sell) di setiap harga hari ini.
 TB_ALAMAT = "/order-trade/trade-book?symbol={t}&group_by=GROUP_BY_PRICE"
 _rt_pakai: dict = {"i": None}
@@ -5981,6 +5990,19 @@ def rt_api(t: str, coba: bool = False, lengkap: bool = True) -> dict:
     if not tr and not out.get("galat"):
         out["galat"] = "Running trade belum bisa diambil dari Stockbit; HAKA dan HAKI per harga tetap terlihat di trade book." + (" Di luar jam bursa data bisa kosong." if not out["jamBursa"] else "")
     if coba:
+        # Diagnosa data trade flow seharian: trade book per waktu dan kemungkinan alamat grafik trade flow Stockbit.
+        for jalur in TF_COBA:
+            jalur = jalur.format(t=t)
+            try:
+                mentah[jalur] = json.dumps(sb_fetch(jalur, True), ensure_ascii=False)[:2500]
+            except Exception as e:
+                isi = ""
+                if isinstance(e, urllib.error.HTTPError):
+                    try:
+                        isi = " " + e.read().decode("utf-8", "replace")[:300]
+                    except Exception:
+                        pass
+                mentah[jalur] = f"galat: {e}{isi}"[:400]
         out["mentah"] = mentah
     return out
 
