@@ -53,6 +53,10 @@ describe('running trade', () => {
     expect(q.find(x => x.label === 'High')).toMatchObject({ teks: '78', kelas: 'naik' })
     expect(q.find(x => x.label === 'Lot').teks).toMatch(/^2,59\s?rb$/)
     expect(warnaHarga(74, 74)).toBe('sama')
+    // ARA/ARB dari order book Stockbit ("ara": {"value": "81"}), diratakan server ke info.
+    const q2 = infoQuote({ ...ob, info: { ...ob.info, ara: '81', arb: '67', notasi: 'X' } })
+    expect(q2.map(x => x.label)).toEqual(['Open', 'Prev', 'High', 'ARA', 'Low', 'ARB', 'Lot', 'Val', 'Avg', 'Notasi'])
+    expect(q2.find(x => x.label === 'ARB')).toMatchObject({ teks: '67', kelas: 'turun' })
     expect(posisiAkum({ lotHaka: 1046, lotHaki: 1542 })).toBe(40)
     expect(posisiAkum({})).toBe(50)
     const a = alurPerMenit([{ detik: 32400, harga: 75, lot: 10, aksi: 'haka' }, { detik: 32410, harga: 74, lot: 4, aksi: 'haki' },

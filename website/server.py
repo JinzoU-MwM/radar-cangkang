@@ -5768,6 +5768,12 @@ def rt_orderbook(t: str, fresh: bool) -> dict:
     bid, off = AT.levels(d.get("bid")), AT.levels(d.get("offer"))
     # info: semua nilai tunggal dari Stockbit (open, high, low, rata-rata, nilai, dsb.) untuk kotak ringkas halaman.
     info = {k: v for k, v in d.items() if isinstance(v, (str, int, float)) and not isinstance(v, bool)}
+    # ARA/ARB dan perkiraan berikutnya berbentuk {"value": "6,650", "visible": true}.
+    info.update({k: d[k]["value"] for k in ("ara", "arb", "next_ara", "next_arb") if isinstance(d.get(k), dict) and d[k].get("value")})
+    notasi = d.get("notation")
+    if notasi:
+        info["notasi"] = ", ".join(str(x.get("code") or x.get("notation") or x.get("name") or x) if isinstance(x, dict) else str(x)
+                                   for x in (notasi if isinstance(notasi, list) else [notasi]))[:120]
     return {"harga": h, "prev": _f(d.get("previous")) or None, "ubahPct": _f(d.get("percentage_change")),
             "bid": bid[:10], "offer": off[:10], "tembokBid": AT.tembok(bid, h), "tembokOffer": AT.tembok(off, h),
             "info": dict(list(info.items())[:60])}
