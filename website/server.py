@@ -670,7 +670,7 @@ def perbaiki_kode_berita() -> dict:
         title, summ = str(u.get("title") or ""), str(u.get("summary") or "")
         if not kode_salah(u, nama.get(t, "")):
             continue
-        lain = [a or b for a, b in dict.fromkeys(re.findall(r"\(([A-Z]{4})\)|\$([A-Z]{4})\b", f"{title} {summ}"))]
+        lain = emiten_judul(u, t) + [a or b for a, b in dict.fromkeys(re.findall(r"\(([A-Z]{4})\)|\$([A-Z]{4})\b", f"{title} {summ}"))]
         baru = next((k for k in lain if k != t and k in radar and k not in KODE_SINGKATAN
                      and kode_disebut(k, [title, summ], nama.get(k, ""))), "")
         pindah += bool(baru)
@@ -1664,14 +1664,33 @@ def polos_sah(x: str, t: str, i: int, judul: bool = False) -> bool:
 
 
 def kode_salah(u: dict, nama: str = "") -> bool:
-    """Berita tersimpan yang kodenya jelas salah: kodenya singkatan umum tanpa bukti kuat, atau kodenya muncul di judul
-    dan ringkasan tetapi hanya sebagai kata biasa (judul kapital "... KEMBALI PADA 8 DESEMBER"). Bila kodenya tidak
-    muncul sama sekali, tanda Stockbit berasal dari isi lengkap yang tidak disimpan, jadi dibiarkan."""
+    """Berita tersimpan yang kodenya jelas salah:
+    - kodenya singkatan umum tanpa bukti kuat, atau muncul di judul/ringkasan hanya sebagai kata biasa (judul kapital
+      "... KEMBALI PADA 8 DESEMBER");
+    - berita media yang kodenya tidak tertulis kapital sama sekali (dulu "saham pada Oktober" terbaca PADA);
+    - kodenya tidak disebut sama sekali, sedangkan judul jelas tentang emiten BEI lain yang ditulis dalam kurung atau
+      dengan $ ("Ditinggal direktur, INET angkat bicara ... (INET)" yang tercatat PADA).
+    Selain itu, bila kodenya tidak disebut, tanda Stockbit berasal dari isi lengkap yang tidak disimpan (mis. daftar
+    saham di badan berita), jadi dibiarkan."""
     t = u.get("ticker") or ""
     teks = [str(u.get("title") or ""), str(u.get("summary") or "")]
     if not t or kode_disebut(t, teks, nama):
         return False
-    return t in KODE_SINGKATAN or bool(re.search(rf"\b{t}\b", " ".join(teks)))
+    gabung = " ".join(teks)
+    if t in KODE_SINGKATAN or re.search(rf"\b{t}\b", gabung):
+        return True
+    if str(u.get("id") or "").startswith("news-"):
+        return True
+    return bool(emiten_judul(u, t))
+
+
+def emiten_judul(u: dict, kecuali: str = "") -> list[str]:
+    """Kode emiten BEI yang ditulis "(KODE)" atau "$KODE" di judul/ringkasan dan juga disebut di judul: emiten yang
+    menjadi pokok berita. Indeks seperti IHSG (bukan kode BEI) tidak dihitung."""
+    title = str(u.get("title") or "")
+    gabung = f"{title} {u.get('summary') or ''}"
+    kuat = [a or b for a, b in re.findall(r"\(([A-Z]{4})\)|\$([A-Z]{4})\b", gabung)]
+    return [k for k in dict.fromkeys(kuat) if k != kecuali and kode_bei(k) and re.search(rf"\b{k}\b", title)]
 
 
 def convert_sb_news(res: dict, ticker: str, days: int = 365, nama: str | None = None) -> list[dict]:
