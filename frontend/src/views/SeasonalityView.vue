@@ -368,7 +368,7 @@ const heat = v => v == null ? '' : v >= 10 ? 'h3' : v >= 3 ? 'h2' : v > 0 ? 'h1'
 .pl{display:flex;justify-content:space-between;gap:6px}
 .ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tpd{margin-top:8px}.tpd summary{cursor:pointer}
-.sek{display:grid;gap:4px;max-width:780px;margin-top:6px}
+.sek{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,620px),1fr));gap:4px 28px;margin-top:6px}
 .sr{display:grid;grid-template-columns:190px 1fr 50px 110px;gap:10px;align-items:center;background:none;border:1px solid transparent;padding:3px 6px;font:inherit;color:inherit;cursor:pointer;text-align:left}
 .sr:hover{background:var(--sheet)}.sr.on{border-color:var(--now-ink);background:var(--sheet)}
 .track{height:12px;background:var(--rule);border-radius:6px;overflow:hidden}.track i{display:block;height:100%;background:var(--strong);transition:width .5s ease}.track i.c-good{background:var(--good)}.track i:not(.c-good):not(.c-strong){background:var(--warn,#c79a1a)}
