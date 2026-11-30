@@ -341,3 +341,121 @@ def skor_rekam(ev: list[dict]) -> dict:
         tanda.append(f"{len(tarik)} kali tembok antrean ditarik sebelum ditransaksikan (antrean untuk menakut-nakuti).")
     return {"skor": min(skor, 60), "tanda": tanda, "offerSetelahHaka": len(oh), "diikutiTurun": turun, "ditarik": len(tarik),
             "dimakan": sum(1 for e in ev if e["jenis"] == "dimakan"), "tembokMuncul": sum(1 for e in ev if e["jenis"] == "tembok_muncul")}
+
+
+# ---- Arus dana: big money vs ritel, delta kumulatif (CVD), dan penyerapan --------------------------------------------
+AMBANG_BIG = 100_000_000   # transaksi >= Rp100 juta dianggap big money
+MIN_BIG = 3                # bila transaksi >= ambang kurang dari ini, big money = 10% transaksi bernilai terbesar
+
+
+def nilai(t: dict) -> float:
+    return t["lot"] * 100 * t["harga"]
+
+
+def big_money(trades: list[dict]) -> dict:
+    """Nilai HAKA, HAKI, dan bersih (rupiah) untuk big money dan ritel, plus arah: akumulasi bila big money net beli
+    sementara ritel net jual (dan sebaliknya distribusi)."""
+    ts = [t for t in trades if t.get("aksi")]
+    out = {"ambang": AMBANG_BIG, "dasar": "nilai", "big": None, "ritel": None, "arah": None}
+    if not ts:
+        return out
+    ambang = AMBANG_BIG
+    if sum(1 for t in ts if nilai(t) >= ambang) < MIN_BIG and len(ts) >= MIN_TRANSAKSI:
+        ambang = sorted(nilai(t) for t in ts)[int(len(ts) * 0.9)]
+        out["dasar"] = "persentil"
+    out["ambang"] = round(ambang)
+
+    def kelompok(xs):
+        haka = sum(nilai(t) for t in xs if t["aksi"] == "haka")
+        haki = sum(nilai(t) for t in xs if t["aksi"] == "haki")
+        return {"n": len(xs), "haka": round(haka), "haki": round(haki), "net": round(haka - haki)}
+    big = kelompok([t for t in ts if nilai(t) >= ambang])
+    ritel = kelompok([t for t in ts if nilai(t) < ambang])
+    out.update(big=big, ritel=ritel)
+    tot_big = big["haka"] + big["haki"]
+    if len(ts) >= MIN_TRANSAKSI and big["n"] >= MIN_BIG and tot_big and abs(big["net"]) >= 0.2 * tot_big:
+        if big["net"] > 0 and ritel["net"] <= 0:
+            out["arah"] = "akumulasi"
+        elif big["net"] < 0 and ritel["net"] >= 0:
+            out["arah"] = "distribusi"
+    return out
+
+
+def cvd(trades: list[dict]) -> dict:
+    """Delta kumulatif per menit (lot HAKA - HAKI sejak transaksi pertama yang terkumpul) dan harga terakhir per menit.
+    divergensi: harga naik >= 2 fraksi tetapi delta turun (kenaikan tanpa pembeli agresif), atau sebaliknya."""
+    ts = sorted([t for t in trades if t.get("detik") is not None and t.get("aksi")], key=lambda t: t["detik"])
+    seri, c, m = [], 0.0, None
+    for t in ts:
+        c += t["lot"] if t["aksi"] == "haka" else -t["lot"]
+        k = t["detik"] // 60
+        if seri and seri[-1]["menit"] == k:
+            seri[-1].update(harga=t["harga"], cvd=c)
+        else:
+            seri.append({"menit": k, "harga": t["harga"], "cvd": c})
+    out = {"seri": seri[-400:], "divergensi": None, "akhir": c}
+    if len(seri) >= 5:
+        h0, h1 = seri[0]["harga"], seri[-1]["harga"]
+        d = seri[-1]["cvd"] - seri[0]["cvd"]
+        fr = fraksi(h0)
+        if h1 - h0 >= 2 * fr and d < 0:
+            out["divergensi"] = "naik_tanpa_pembeli"
+        elif h0 - h1 >= 2 * fr and d > 0:
+            out["divergensi"] = "turun_ditampung"
+    return out
+
+
+def penyerapan(potret: list[dict], trades: list[dict]) -> list[dict]:
+    """Antrean terbaik yang dihajar transaksi tetapi terisi lagi tanpa harga bergeser, dari dua potret berurutan:
+    - serap_bid: HAKI di bid terbaik >= separuh antreannya, bid itu tetap terbaik dan antreannya masih >= separuh
+      semula (pembeli besar menampung penjual);
+    - serap_offer: HAKA di offer terbaik >= separuh antreannya, offer tetap dan terisi lagi (penjual besar membagi)."""
+    ps = sorted([p for p in potret if p.get("detik") is not None], key=lambda p: p["detik"])
+    ts = [t for t in trades if t.get("detik") is not None]
+    out = []
+    for i in range(1, len(ps)):
+        p, q = ps[i - 1], ps[i]
+        dalam = [t for t in ts if p["detik"] < t["detik"] <= q["detik"]]
+        for sisi, aksi in (("bid", "haki"), ("offer", "haka")):
+            lp, lq = p.get(sisi) or [], q.get(sisi) or []
+            if not lp or not lq or lp[0]["harga"] != lq[0]["harga"] or not lp[0].get("lot"):
+                continue
+            h, awal, kini = lp[0]["harga"], lp[0]["lot"], lq[0].get("lot") or 0
+            kena = sum(t["lot"] for t in dalam if t["aksi"] == aksi and t["harga"] == h)
+            if kena >= 0.5 * awal and kini >= 0.5 * awal:
+                out.append({"detik": q["detik"], "jenis": "serap_" + sisi, "sisi": sisi, "harga": h, "lot": awal,
+                            "transaksi": kena, "sisa": kini})
+    return out
+
+
+def arus(trades: list[dict], potret: list[dict] | None = None) -> dict:
+    """Ringkasan arus dana untuk halaman dan screening: big money vs ritel, CVD, penyerapan, kesimpulan arah."""
+    bm, cv = big_money(trades), cvd(trades)
+    sp = penyerapan(potret or [], trades)
+    nb, no = sum(1 for e in sp if e["jenis"] == "serap_bid"), sum(1 for e in sp if e["jenis"] == "serap_offer")
+    poin, tanda = 0, []
+    # Big money sungguhan (>= Rp100 juta) berbobot 2; bila hanya "10% transaksi terbesar" (saham sepi) berbobot 1.
+    asli = bm["dasar"] == "nilai"
+    besar = "Big money" if asli else "10% transaksi terbesar"
+    kecil = "ritel" if asli else "transaksi lain"
+    if bm["arah"] == "akumulasi":
+        poin += 2 if asli else 1
+        tanda.append(f"{besar} net beli Rp{_ribu(bm['big']['net'])} sementara {kecil} net jual Rp{_ribu(-bm['ritel']['net'])}.")
+    elif bm["arah"] == "distribusi":
+        poin -= 2 if asli else 1
+        tanda.append(f"{besar} net jual Rp{_ribu(-bm['big']['net'])} sementara {kecil} net beli Rp{_ribu(bm['ritel']['net'])}.")
+    if cv["divergensi"] == "naik_tanpa_pembeli":
+        poin -= 1
+        tanda.append("Harga naik tetapi delta kumulatif turun: kenaikan tidak didukung pembeli agresif.")
+    elif cv["divergensi"] == "turun_ditampung":
+        poin += 1
+        tanda.append("Harga turun tetapi delta kumulatif naik: penurunan ditampung pembeli.")
+    if nb >= 2 and nb > no:
+        poin += 1
+        tanda.append(f"{nb} kali bid terbaik dihajar lalu terisi lagi tanpa harga turun: ada pembeli besar yang menyerap.")
+    if no >= 2 and no > nb:
+        poin -= 1
+        tanda.append(f"{no} kali offer terbaik disambar lalu terisi lagi tanpa harga naik: ada penjual besar yang membagi barang.")
+    label = "Akumulasi" if poin >= 2 else "Cenderung akumulasi" if poin == 1 else "Distribusi" if poin <= -2 else "Cenderung distribusi" if poin == -1 else "Netral"
+    return {"label": label, "poin": poin, "tanda": tanda, "bigMoney": bm, "cvd": cv, "serapBid": nb, "serapOffer": no,
+            "penyerapan": sp[-20:]}
