@@ -5738,7 +5738,16 @@ def data_tertinggal(now: datetime | None = None) -> bool:
     akhir = max((str(x.get("tanggal") or "") for x in tek), default="")
     if not akhir:
         return False
-    return akhir < hari_bursa_mundur((now + timedelta(hours=7)).date(), 2).isoformat()
+    hari = (now + timedelta(hours=7)).date()
+    if akhir < hari_bursa_mundur(hari, 2).isoformat():
+        return True
+    # Satu hari bursa terlewat (27 Nov 2026: token mati sebelum candle Jumat masuk, data tertahan di Kamis): candle
+    # IHSG di antara candle terakhir dan hari ini membuktikan hari itu hari bursa, bukan libur.
+    try:
+        ihsg = {str(b.get("d") or "")[:10] for b in IH_load().get("bars") or []}
+    except Exception:
+        ihsg = set()
+    return any(akhir < d < hari.isoformat() for d in ihsg)
 
 
 def data_susulan(alasan: str, paksa: bool = False) -> bool:
