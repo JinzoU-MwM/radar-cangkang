@@ -94,5 +94,7 @@ website/tsa-*.json
 **/.rekomendasi.tmp
 **/.algo-screen.json
 **/.algo-screen.tmp
+**/.rt-pantau.json
+**/.rt-pantau.tmp
 **/.audit-monitor.json
 **/.audit-monitor.tmp

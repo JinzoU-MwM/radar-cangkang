@@ -207,13 +207,17 @@ def tembok(levels: list[dict], harga_ref: float | None = None) -> dict | None:
 
 
 def levels(rows) -> list[dict]:
-    """Antrean order book Stockbit ([{price, volume}] atau serupa) -> [{harga, lot}]."""
+    """Antrean order book Stockbit ([{price, volume, que_num}]) -> [{harga, lot, antrean}]. Kolom "volume" Stockbit dalam
+    lembar (BBYB 30 Nov: 949.400 dari 33 order = 288 lot per order), jadi dibagi 100 supaya sama dengan lot running trade."""
     out = []
     for x in rows or []:
         if not isinstance(x, dict):
             continue
         h = _angka(_ambil(x, ("price", "harga", "p")))
-        v = _angka(_ambil(x, ("volume", "lot", "vol", "que_num", "qty")))
+        v = _angka(_ambil(x, ("lot", "harga_lot")))
+        if v is None:
+            v = _angka(_ambil(x, ("volume", "vol", "qty")))
+            v = v / 100 if v is not None else None
         if h:
             out.append({"harga": h, "lot": v or 0, "antrean": _angka(_ambil(x, ("que_num", "queue", "freq", "frequency")))})
     return out
@@ -254,3 +258,86 @@ def tradebook(j) -> dict:
     tot = haka + haki
     dom = [r["harga"] for r in rows if tot and r["lotHaki"] >= 2 * max(r["lotHaka"], 1) and r["lotHaki"] + r["lotHaka"] >= 0.1 * tot]
     return {"harga": rows, "lotHaka": haka, "lotHaki": haki, "pctHaka": round(haka / tot * 100) if tot else None, "dominanHaki": dom}
+
+
+# ---- Rekaman order book berkala: tembok muncul setelah HAKA, ditarik, atau dimakan --------------------------------
+JARAK_FRAKSI = 5        # hanya antrean dalam 5 fraksi dari harga terakhir yang diperhatikan
+JENDELA_HAKA = 30       # HAKA dalam 30 detik sebelum potret dianggap pemicu tembok offer yang baru muncul
+JENDELA_TURUN = 90      # harga dianggap ditekan bila turun >= 2 fraksi dalam 90 detik setelah tembok muncul
+
+
+def _peta(lv: list[dict]) -> dict:
+    return {x["harga"]: x.get("lot") or 0 for x in lv or []}
+
+
+def _median_lain(lot: list[float]) -> float:
+    lot = sorted(lot)
+    return statistics.median(lot[:-1]) if len(lot) >= 4 else 0
+
+
+def peristiwa(potret: list[dict], trades: list[dict]) -> list[dict]:
+    """Peristiwa dari potret order book berurutan ({detik, harga, bid, offer}) dan transaksi (normal()):
+    - offer_haka: tembok offer baru muncul tepat setelah ada HAKA (turun=True bila harga lalu turun >= 2 fraksi);
+    - tembok_muncul: tembok baru tanpa HAKA sebelumnya;
+    - ditarik: tembok hilang/menyusut >= 80% padahal transaksi di harga itu < 20% dari susutnya (antrean ditarik);
+    - dimakan: tembok habis karena benar-benar ditransaksikan."""
+    ps = sorted([p for p in potret if p.get("detik") is not None and p.get("harga")], key=lambda p: p["detik"])
+    ts = [t for t in trades if t.get("detik") is not None]
+    out = []
+    for i in range(1, len(ps)):
+        p, q = ps[i - 1], ps[i]
+        fr = fraksi(q["harga"])
+        dalam = [t for t in ts if p["detik"] < t["detik"] <= q["detik"]]
+        volume = Counter()
+        for t in dalam:
+            volume[t["harga"]] += t["lot"]
+        haka = any(t["aksi"] == "haka" and q["detik"] - t["detik"] <= JENDELA_HAKA for t in ts if t["detik"] <= q["detik"])
+        for sisi in ("offer", "bid"):
+            mp, mq = _peta(p.get(sisi)), _peta(q.get(sisi))
+            med_p, med_q = _median_lain(list(mp.values())), _median_lain(list(mq.values()))
+            # Tembok baru: antrean >= TEMBOK_KALI kali median lain dan minimal 3 kali dari potret sebelumnya.
+            for h, lq in mq.items():
+                if not med_q or abs(h - q["harga"]) > JARAK_FRAKSI * fr:
+                    continue
+                if lq >= TEMBOK_KALI * med_q and lq >= 3 * max(mp.get(h, 0), 1):
+                    jenis = "offer_haka" if sisi == "offer" and haka else "tembok_muncul"
+                    e = {"detik": q["detik"], "jenis": jenis, "sisi": sisi, "harga": h, "lot": lq, "kali": round(lq / med_q, 1)}
+                    if jenis == "offer_haka":
+                        lanjut = [x for x in ps[i + 1:] if x["detik"] - q["detik"] <= JENDELA_TURUN]
+                        e["turun"] = any(x["harga"] <= q["harga"] - 2 * fr for x in lanjut)
+                    out.append(e)
+            # Tembok lama yang hilang: ditarik atau dimakan. Harga yang keluar dari jangkauan 10 antrean tidak dinilai.
+            if not mq:
+                continue
+            lo, hi = min(mq), max(mq)
+            for h, lp in mp.items():
+                if not med_p or lp < TEMBOK_KALI * med_p or not (lo <= h <= hi):
+                    continue
+                lq = mq.get(h, 0)
+                susut = lp - lq
+                if susut < 0.8 * lp:
+                    continue
+                jual = volume.get(h, 0)
+                if jual < 0.2 * susut:
+                    out.append({"detik": q["detik"], "jenis": "ditarik", "sisi": sisi, "harga": h, "lot": lp, "transaksi": jual})
+                elif jual >= 0.5 * susut:
+                    out.append({"detik": q["detik"], "jenis": "dimakan", "sisi": sisi, "harga": h, "lot": lp, "transaksi": jual})
+    return out
+
+
+def skor_rekam(ev: list[dict]) -> dict:
+    """Ringkasan peristiwa dan tambahan skor algo: tembok offer setelah HAKA yang diikuti penurunan, dan tembok ditarik."""
+    oh = [e for e in ev if e["jenis"] == "offer_haka"]
+    turun = sum(1 for e in oh if e.get("turun"))
+    tarik = [e for e in ev if e["jenis"] == "ditarik"]
+    skor, tanda = 0, []
+    if turun >= 2:
+        skor += 30 + min(20, 5 * (turun - 2))
+        tanda.append(f"{turun} kali tembok offer muncul tepat setelah HAKA lalu harga turun 2 fraksi atau lebih.")
+    elif oh:
+        tanda.append(f"{len(oh)} kali tembok offer muncul setelah HAKA" + (f", {turun} di antaranya diikuti penurunan." if turun else "."))
+    if len(tarik) >= 2:
+        skor += 20 + min(10, 3 * (len(tarik) - 2))
+        tanda.append(f"{len(tarik)} kali tembok antrean ditarik sebelum ditransaksikan (antrean untuk menakut-nakuti).")
+    return {"skor": min(skor, 60), "tanda": tanda, "offerSetelahHaka": len(oh), "diikutiTurun": turun, "ditarik": len(tarik),
+            "dimakan": sum(1 for e in ev if e["jenis"] == "dimakan"), "tembokMuncul": sum(1 for e in ev if e["jenis"] == "tembok_muncul")}

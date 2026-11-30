@@ -2349,7 +2349,8 @@ class AlgoTradeTest(unittest.TestCase):
         lv = AT.levels([{"price": "106", "volume": "5000"}, {"price": "107", "volume": "300"}, {"price": "108", "volume": "250"},
                         {"price": "109", "volume": "400"}, {"price": "110", "volume": "350"}])
         tb = AT.tembok(lv, 105)
-        self.assertEqual((tb["harga"], tb["lot"], tb["fraksiDariHarga"]), (106.0, 5000.0, 1))
+        self.assertEqual((tb["harga"], tb["lot"], tb["fraksiDariHarga"]), (106.0, 50.0, 1))   # volume lembar / 100
+        self.assertEqual(AT.levels([{"price": "170", "volume": "949400", "que_num": "33"}])[0]["lot"], 9494.0)
         self.assertIsNone(AT.tembok(lv[1:], 105))
         self.assertEqual(AT.fraksi(150), 1)
         self.assertEqual(AT.fraksi(1500), 5)
@@ -2394,6 +2395,70 @@ class AlgoTradeTest(unittest.TestCase):
                 server._req.public = False
         self.assertEqual(z["transaksi"], [])
         self.assertIn("publik", z["galat"])
+
+    def potret(self):
+        """Potret order book: tembok offer muncul setelah HAKA lalu harga turun (dua kali), satu tembok bid ditarik, satu
+        tembok bid dimakan."""
+        off = lambda x=None: [{"harga": 106, "lot": x or 300}, {"harga": 107, "lot": 250}, {"harga": 108, "lot": 400},
+                              {"harga": 109, "lot": 350}, {"harga": 110, "lot": 300}]
+        bid = lambda w102=200, w101=220: [{"harga": 105, "lot": 210}, {"harga": 104, "lot": 260}, {"harga": 103, "lot": 230},
+                                          {"harga": 102, "lot": w102}, {"harga": 101, "lot": w101}]
+        P = lambda d, h, o, b: {"detik": d, "harga": h, "offer": o, "bid": b}
+        ps = [P(100, 105, off(), bid(9000, 220)), P(125, 105, off(9000), bid(0, 9000)), P(150, 103, off(), bid(0, 0)),
+              P(300, 105, off(), bid()), P(325, 105, off(8000), bid()), P(350, 103, off(), bid())]
+        tr = [{"detik": 110, "harga": 106, "lot": 5, "aksi": "haka"}, {"detik": 140, "harga": 101, "lot": 8800, "aksi": "haki"},
+              {"detik": 310, "harga": 106, "lot": 5, "aksi": "haka"}]
+        return ps, tr
+
+    def test_peristiwa_tembok(self):
+        import algotrade as AT
+        ps, tr = self.potret()
+        ev = AT.peristiwa(ps, tr)
+        jenis = sorted((e["jenis"], e["sisi"], e["harga"]) for e in ev)
+        self.assertIn(("offer_haka", "offer", 106), jenis)
+        self.assertIn(("ditarik", "bid", 102), jenis)      # 9.000 lot hilang tanpa transaksi di Rp102
+        self.assertIn(("dimakan", "bid", 101), jenis)      # 9.000 lot habis karena 8.800 lot ditransaksikan
+        oh = [e for e in ev if e["jenis"] == "offer_haka"]
+        self.assertEqual((len(oh), all(e["turun"] for e in oh)), (2, True))
+        sr = AT.skor_rekam(ev)
+        # Tembok offer yang muncul setelah HAKA lalu hilang tanpa transaksi juga terhitung ditarik (2 offer + 1 bid).
+        self.assertEqual((sr["offerSetelahHaka"], sr["diikutiTurun"], sr["ditarik"], sr["dimakan"]), (2, 2, 3, 1))
+        self.assertEqual(sr["skor"], 53)
+        self.assertIn("tembok offer muncul tepat setelah HAKA", sr["tanda"][0])
+        # Tanpa HAKA sebelumnya: tembok biasa, bukan offer_haka.
+        self.assertTrue(all(e["jenis"] != "offer_haka" for e in AT.peristiwa(ps, [])))
+
+    def test_pantau_dan_rekam(self):
+        ps, tr = self.potret()
+        with tempfile.TemporaryDirectory() as d, \
+                unittest.mock.patch.object(server, "RT_PANTAU_PATH", Path(d) / ".rt-pantau.json"), \
+                unittest.mock.patch.object(server, "ALGO_PATH", Path(d) / ".algo-screen.json"):
+            (Path(d) / ".algo-screen.json").write_text(json.dumps({"rows": [{"t": "CCCC", "skor": 30}, {"t": "DDDD", "skor": 5}]}))
+            self.assertEqual(server.rt_pantau_ubah("AAAA", True), ["AAAA"])
+            server.rt_pantau_ubah("BBBB", True)
+            self.assertEqual(server.rt_pantau_ubah("AAAA", False), ["BBBB"])
+            self.assertEqual(server.rt_pantau_aktif(), ["BBBB", "CCCC", "DDDD"])
+            server._rt_potret.clear()
+            server._rt_buf.clear()
+            hari = datetime.now(server.WIB).strftime("%Y-%m-%d")
+            server._rt_potret["CCCC"] = {"tgl": hari, "p": ps}
+            server._rt_buf["CCCC"] = {"tgl": hari, "tr": {str(i): {**t, "waktu": "", "id": str(i)} for i, t in enumerate(tr)}}
+            with unittest.mock.patch.object(server, "rt_orderbook", return_value={"harga": 103, "bid": [], "offer": []}), \
+                    unittest.mock.patch.object(server, "rt_ambil", return_value=([], None, {})), \
+                    unittest.mock.patch.object(server, "sb_fetch", return_value={}), \
+                    unittest.mock.patch.object(server, "nama_semua", return_value={}):
+                server._req.public = True       # pengunjung publik membaca rekaman tanpa memicu panggilan
+                try:
+                    x = server.rt_api("CCCC")
+                finally:
+                    server._req.public = False
+            self.assertTrue(x["dipantau"])
+            self.assertEqual(x["rekam"]["offerSetelahHaka"], 2)
+            self.assertEqual(x["rekam"]["mulai"], "00:01:40")
+            api = server.rt_pantau_api()
+            self.assertEqual(api["potret"]["CCCC"], len(ps))
+        server._rt_potret.clear()
+        server._rt_buf.clear()
 
     def test_tradebook(self):
         import algotrade as AT

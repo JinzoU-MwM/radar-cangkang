@@ -5726,6 +5726,14 @@ _rt_buf: dict = {}
 _rt_buf_lock = threading.Lock()
 
 
+def rt_kumpul_baca(t: str) -> list[dict]:
+    """Kumpulan transaksi hari ini tanpa menambah (dipakai pengunjung publik)."""
+    hari = datetime.now(WIB).strftime("%Y-%m-%d")
+    with _rt_buf_lock:
+        b = _rt_buf.get(t)
+        return list(b["tr"].values()) if b and b["tgl"] == hari else []
+
+
 def rt_kumpul(t: str, baru: list[dict]) -> list[dict]:
     hari = datetime.now(WIB).strftime("%Y-%m-%d")
     with _rt_buf_lock:
@@ -5796,6 +5804,105 @@ def rt_ambil(t: str, fresh: bool, coba: bool = False) -> tuple[list[dict], str |
     return hasil[0], hasil[1], mentah
 
 
+# Perekam berkala untuk daftar pantau: order book dan running trade tiap RT_REKAM_JEDA detik saat jam bursa, supaya
+# terlihat tembok yang muncul tepat setelah HAKA, tembok yang ditarik, dan transaksi tidak terlewat. Daftar pantau =
+# pilihan tim (.rt-pantau.json, ditulis dari jaringan pribadi) lalu hasil screening teratas, paling banyak RT_REKAM_MAKS.
+RT_PANTAU_PATH = ROOT / ".rt-pantau.json"
+RT_REKAM_MAKS = 12
+RT_REKAM_JEDA = 25
+RT_POTRET_MAKS = 1100   # sekitar satu hari bursa pada jeda 25 detik
+_rt_potret: dict = {}
+_rt_rekam_info: dict = {"putaran": None, "durasi": None, "galat": ""}
+
+
+def rt_pantau_manual() -> list[str]:
+    try:
+        v = json.loads(RT_PANTAU_PATH.read_text(encoding="utf-8"))
+        return [t for t in v if isinstance(t, str) and TICKER_RE.match(t)][:RT_REKAM_MAKS]
+    except (OSError, ValueError):
+        return []
+
+
+def rt_pantau_ubah(t: str, tambah: bool) -> list[str]:
+    cur = [x for x in rt_pantau_manual() if x != t]
+    if tambah:
+        cur = [t] + cur
+    cur = cur[:RT_REKAM_MAKS]
+    tmp = RT_PANTAU_PATH.with_suffix(".tmp")
+    tmp.write_text(json.dumps(cur), encoding="utf-8")
+    tmp.replace(RT_PANTAU_PATH)
+    return cur
+
+
+def rt_pantau_aktif() -> list[str]:
+    """Pilihan tim dulu, lalu saham screening berskor >= 20 atau lima teratas."""
+    kode = rt_pantau_manual()
+    try:
+        rows = json.loads(ALGO_PATH.read_text(encoding="utf-8")).get("rows") or []
+        kode += [r["t"] for i, r in enumerate(rows) if (r.get("skor") or 0) >= 20 or i < 5]
+    except (OSError, ValueError):
+        pass
+    return list(dict.fromkeys(kode))[:RT_REKAM_MAKS]
+
+
+def rt_potret_simpan(t: str, ob: dict) -> None:
+    hari = datetime.now(WIB).strftime("%Y-%m-%d")
+    now = datetime.now(WIB)
+    with _rt_buf_lock:
+        b = _rt_potret.get(t)
+        if not b or b["tgl"] != hari:
+            b = _rt_potret[t] = {"tgl": hari, "p": []}
+        b["p"].append({"detik": now.hour * 3600 + now.minute * 60 + now.second, "harga": ob.get("harga"),
+                       "bid": ob.get("bid") or [], "offer": ob.get("offer") or []})
+        del b["p"][:-RT_POTRET_MAKS]
+
+
+def rt_potret(t: str) -> list[dict]:
+    hari = datetime.now(WIB).strftime("%Y-%m-%d")
+    with _rt_buf_lock:
+        b = _rt_potret.get(t)
+        return list(b["p"]) if b and b["tgl"] == hari else []
+
+
+def rt_rekam_satu(t: str) -> None:
+    ob = rt_orderbook(t, True)
+    if ob.get("harga"):
+        rt_potret_simpan(t, ob)
+    tr, _, _ = rt_ambil(t, True)
+    b0 = (ob.get("bid") or [{}])[0].get("harga")
+    o0 = (ob.get("offer") or [{}])[0].get("harga")
+    if tr:
+        rt_kumpul(t, AT.aksi_dari_harga(tr, b0, o0))
+
+
+def rt_rekam_loop() -> None:
+    time.sleep(60)
+    while True:
+        mulai = time.time()
+        try:
+            daftar = rt_pantau_aktif() if get_token() and ihsg_jam_bursa() else []
+            for t in daftar:
+                try:
+                    rt_rekam_satu(t)
+                except Exception as e:
+                    _rt_rekam_info["galat"] = f"{t}: {e}"[:160]
+                time.sleep(0.3)
+            if daftar:
+                _rt_rekam_info.update(putaran=datetime.now(WIB).strftime("%H:%M:%S"), durasi=round(time.time() - mulai, 1))
+        except Exception as e:
+            print(f"[rekam] gagal: {e}", file=sys.stderr)
+        time.sleep(max(5, RT_REKAM_JEDA - (time.time() - mulai)) if ihsg_jam_bursa() else 300)
+
+
+def rt_pantau_api() -> dict:
+    return {"manual": rt_pantau_manual(), "aktif": rt_pantau_aktif(), "maks": RT_REKAM_MAKS, "jeda": RT_REKAM_JEDA,
+            "potret": {t: len(rt_potret(t)) for t in rt_pantau_aktif()}, **_rt_rekam_info}
+
+
+def _jam(d: int | None) -> str:
+    return f"{d // 3600:02d}:{d // 60 % 60:02d}:{d % 60:02d}" if d is not None else ""
+
+
 def rt_api(t: str, coba: bool = False) -> dict:
     """Running trade + order book + analisa algo satu saham. Pengunjung publik hanya mendapat salinan cache."""
     pub = is_public_request()
@@ -5826,9 +5933,22 @@ def rt_api(t: str, coba: bool = False) -> dict:
     b0 = (ob.get("bid") or [{}])[0].get("harga")
     o0 = (ob.get("offer") or [{}])[0].get("harga")
     tr = AT.aksi_dari_harga(tr, b0, o0)
-    if tr and not pub:
-        tr = rt_kumpul(t, tr)
+    # Jaringan pribadi menambah kumpulan transaksi hari ini; publik (atau panggilan yang gagal) membaca kumpulan itu.
+    tr = rt_kumpul(t, tr) if tr and not pub else (rt_kumpul_baca(t) or tr)
     a = AT.analisa(tr)
+    # Rekaman berkala (saham di daftar pantau): peristiwa tembok menambah skor dan tanda.
+    pt = rt_potret(t)
+    if len(pt) >= 2:
+        ev = AT.peristiwa(pt, tr)
+        sr = AT.skor_rekam(ev)
+        a["skorTransaksi"] = a.get("skor")
+        if a.get("skor") is not None:
+            a["skor"] = min(100, a["skor"] + sr["skor"])
+        a["tanda"] = (a.get("tanda") or []) + sr["tanda"]
+        out["rekam"] = {**sr, "potret": len(pt), "mulai": _jam(pt[0]["detik"]), "terakhir": _jam(pt[-1]["detik"]),
+                        "peristiwa": [{**e, "waktu": _jam(e["detik"])} for e in sorted(ev, key=lambda e: -e["detik"])[:40]]}
+    out["dipantau"] = t in rt_pantau_aktif()
+    out["pantauTim"] = t in rt_pantau_manual()
     out.update({"sumber": sumber, "transaksi": sorted(tr, key=lambda x: -(x["detik"] or 0))[:150], "analisa": a, "dikumpulkan": len(tr),
                 "kesimpulan": AT.kesimpulan(a, ob.get("tembokOffer"), ob.get("tembokBid"))})
     if not tr and not out.get("galat"):
@@ -5868,6 +5988,7 @@ def algo_screen_build() -> dict:
                      "cukup": a.get("cukup"), "n": a.get("n"), "pctHaka": a.get("pctHaka"), "lotDominan": a.get("lotDominan"),
                      "porsiLotDominan": a.get("porsiLotDominan"), "pctDihajar": a.get("pctDihajar"), "tanda": a.get("tanda") or [],
                      "pctHakaTb": tb.get("pctHaka"),
+                     "rekam": {k: (x.get("rekam") or {}).get(k) for k in ("offerSetelahHaka", "diikutiTurun", "ditarik")} if x.get("rekam") else None,
                      "tembokOffer": ob.get("tembokOffer"), "tembokBid": ob.get("tembokBid"), "kesimpulan": x.get("kesimpulan")})
         time.sleep(0.3)
     rows.sort(key=lambda r: (-(r["skor"] or -1), r["t"]))
@@ -7309,6 +7430,9 @@ class Handler(BaseHTTPRequestHandler):
                 code, res = token_simpan(self.read_json())
                 self.reply_json(res, code)
                 return
+            if len(parts) == 3 and parts[:2] == ["api", "rt-pantau"] and TICKER_RE.match(parts[2]) and method in ("PUT", "DELETE"):
+                self.reply_json({"ok": True, "manual": rt_pantau_ubah(parts[2], method == "PUT"), "aktif": rt_pantau_aktif()})
+                return
             body = None if method == "DELETE" else self.read_json()
             if len(parts) == 3 and parts[:2] == ["api", "items"] and TICKER_RE.match(parts[2]):
                 t = parts[2]
@@ -7556,6 +7680,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply_json({"error": "Kode saham harus 4 huruf."})
             else:
                 self.reply_json(rt_api(t, self.qs("coba") == "1"))
+        elif path == "api/rt-pantau":
+            self.reply_json(rt_pantau_api())
         elif path == "api/algo-screen":
             self.reply_json(algo_screen_api(self.qs("segar") == "1"))
         elif path == "api/audit-monitor":
@@ -7893,6 +8019,7 @@ def main() -> int:
     threading.Thread(target=ihsg_loop, daemon=True).start()
     threading.Thread(target=live_loop, daemon=True).start()
     threading.Thread(target=algo_loop, daemon=True, name="algo").start()
+    threading.Thread(target=rt_rekam_loop, daemon=True, name="rekam").start()
     threading.Thread(target=broker_harian_loop, daemon=True).start()
     threading.Thread(target=ramalan_loop, daemon=True).start()
     threading.Thread(target=lk_loop, daemon=True).start()

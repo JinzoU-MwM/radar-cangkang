@@ -5,7 +5,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api.js'
-import { bukuOrder, jedaSegar, labelSkor, lot, porsiHaka, rp } from '../lib/runningTrade.js'
+import { bacaOrderbook, bacaTradebook, bukuOrder, jedaSegar, kelasPeristiwa, ketPeristiwa, labelSkor, lot, porsiHaka, rp } from '../lib/runningTrade.js'
 
 const route = useRoute(), router = useRouter()
 const kode = ref(String(route.query.t || '').toUpperCase())
@@ -13,6 +13,20 @@ const masukan = ref(kode.value)
 const d = ref(null), err = ref(''), muat = ref(false)
 const scr = ref(null), scrMuat = ref(false)
 let timer = null
+// Daftar pantau perekam berkala (/api/rt-pantau): pilihan tim + hasil screening teratas.
+const pantau = ref(null), pantauBusy = ref(false)
+let timerPantau = null
+async function ambilPantau() {
+  try { pantau.value = await api.get('/api/rt-pantau') } catch { /* biarkan */ }
+}
+async function ubahPantau(t, tambah) {
+  pantauBusy.value = true
+  try {
+    await (tambah ? api.put('/api/rt-pantau/' + t, {}) : api.del('/api/rt-pantau/' + t))
+    await ambilPantau()
+    await ambil()
+  } catch (e) { err.value = e.message || String(e) } finally { pantauBusy.value = false }
+}
 
 async function ambil() {
   if (!/^[A-Z]{4}$/.test(kode.value)) return
@@ -41,11 +55,13 @@ async function ambilScreen(segar = false) {
   try { scr.value = await api.get('/api/algo-screen', segar ? { segar: 1 } : {}) } catch { /* biarkan kosong */ } finally { scrMuat.value = false }
 }
 onMounted(async () => {
+  ambilPantau()
+  timerPantau = setInterval(ambilPantau, 60_000)
   await ambilScreen()
   if (!kode.value && scr.value?.rows?.length) pilih(scr.value.rows[0].t)
   else ambil()
 })
-onUnmounted(() => clearTimeout(timer))
+onUnmounted(() => { clearTimeout(timer); clearInterval(timerPantau) })
 
 const a = computed(() => d.value?.analisa || {})
 const skor = computed(() => labelSkor(a.value.skor, a.value.cukup))
@@ -68,6 +84,14 @@ const maksTb = computed(() => Math.max(1, ...(tb.value?.harga || []).map(x => x.
       </form>
     </header>
 
+    <section v-if="pantau" class="pantau" aria-label="Daftar pantau">
+      <span class="lbl">Daftar pantau perekam</span>
+      <button v-for="t in pantau.aktif" :key="t" type="button" class="chip" :class="{ on: t === kode, tim: pantau.manual.includes(t) }" :title="pantau.manual.includes(t) ? 'pilihan tim' : 'dari screening'" @click="pilih(t)">
+        {{ t }}<small v-if="pantau.potret?.[t]"> {{ pantau.potret[t] }}</small></button>
+      <span v-if="!pantau.aktif.length" class="small muted">kosong</span>
+      <span class="small muted">· order book dan running trade direkam tiap {{ pantau.jeda }} detik saat jam bursa, paling banyak {{ pantau.maks }} saham<template v-if="pantau.putaran"> · putaran terakhir {{ pantau.putaran }} ({{ pantau.durasi }} detik)</template>. Angka kecil = jumlah potret hari ini; tebal = pilihan tim.</span>
+    </section>
+
     <p v-if="err" class="err" role="alert">{{ err }}</p>
     <p v-else-if="!d && kode" class="small muted">Mengambil running trade {{ kode }}…</p>
     <p v-else-if="!kode" class="small muted">Masukkan kode saham, atau pilih dari hasil screening di bawah.</p>
@@ -78,6 +102,10 @@ const maksTb = computed(() => Math.max(1, ...(tb.value?.harga || []).map(x => x.
         <span class="small muted">{{ d.nama }}</span>
         <b v-if="d.orderbook?.harga" class="harga">{{ rp(d.orderbook.harga) }}</b>
         <span v-if="d.orderbook?.ubahPct != null" class="small" :class="d.orderbook.ubahPct >= 0 ? 'up' : 'dn'">{{ d.orderbook.ubahPct >= 0 ? '+' : '' }}{{ d.orderbook.ubahPct.toLocaleString('id-ID', { maximumFractionDigits: 2 }) }}%</span>
+        <template v-if="!d.publik">
+          <button v-if="!d.pantauTim" type="button" class="btn kecil" :disabled="pantauBusy" @click="ubahPantau(d.ticker, true)">+ Pantau saham ini</button>
+          <button v-else type="button" class="btn kecil" :disabled="pantauBusy" @click="ubahPantau(d.ticker, false)">Hapus dari pantauan</button>
+        </template>
         <span class="small muted status">{{ d.jamBursa ? (d.publik ? 'versi publik: data cache, disegarkan tiap menit' : 'langsung, disegarkan tiap 5 detik') : 'bursa tutup' }} · {{ d.waktu }}<template v-if="muat"> · memperbarui…</template></span>
       </div>
       <p v-if="d.galat" class="small muted">{{ d.galat }}</p>
@@ -107,6 +135,16 @@ const maksTb = computed(() => Math.max(1, ...(tb.value?.harga || []).map(x => x.
             </tr>
           </table>
           <p v-else class="small muted">Order book belum tersedia{{ d.galatOrderbook ? ': ' + d.galatOrderbook : '' }}.</p>
+          <div v-if="buku.length" class="baca">
+            <p class="lbl">Cara membaca</p>
+            <ul>
+              <li>Merah di atas garis = <b>offer</b>, antrean jual. Hijau di bawah = <b>bid</b>, antrean beli. Angka = lot yang mengantre, batang = tebal antreannya.</li>
+              <li>Harga terdekat dengan garis adalah harga terbaik. Selisih satu fraksi berarti pasar ramai; selisih lebar berarti sepi dan mudah digeser.</li>
+              <li>Antrean hanya niat dan bisa ditarik kapan saja. Yang lebih bisa dipercaya adalah transaksi yang benar-benar terjadi (trade book dan running trade).</li>
+            </ul>
+            <p class="lbl">Saat ini</p>
+            <ul class="kini"><li v-for="(x, i) in bacaOrderbook(d.orderbook)" :key="i">{{ x }}</li></ul>
+          </div>
         </div>
 
         <div class="kol">
@@ -124,6 +162,16 @@ const maksTb = computed(() => Math.max(1, ...(tb.value?.harga || []).map(x => x.
               </table>
             </div>
             <p v-if="tb.dominanHaki.length" class="small muted">Harga yang ditebalkan: HAKI minimal 2 kali HAKA, tempat bid paling sering dihajar hari ini.</p>
+            <div class="baca">
+              <p class="lbl">Cara membaca</p>
+              <ul>
+                <li>Hijau = <b>HAKA</b>: lot yang dibeli dengan menyambar offer (pembeli tidak sabar). Merah = <b>HAKI</b>: lot yang dijual dengan menghajar bid (penjual tidak sabar).</li>
+                <li>Ini transaksi yang sudah terjadi hari ini, bukan antrean, jadi tidak bisa ditarik.</li>
+                <li>HAKA dominan saat harga naik = kenaikan didorong pembeli. HAKI dominan di harga bawah = penjual rela melepas murah. Bila HAKA besar tetapi harga tidak naik, ada penjual besar yang menampung di offer.</li>
+              </ul>
+              <p class="lbl">Saat ini</p>
+              <ul class="kini"><li v-for="(x, i) in bacaTradebook(tb)" :key="i">{{ x }}</li></ul>
+            </div>
           </template>
           <p v-else class="small muted">Trade book belum tersedia{{ d.galatTradebook ? ': ' + d.galatTradebook : '' }}.</p>
         </div>
@@ -147,6 +195,23 @@ const maksTb = computed(() => Math.max(1, ...(tb.value?.harga || []).map(x => x.
           </div>
         </div>
       </div>
+
+      <div class="rekam">
+        <p class="lbl">Peristiwa order book hari ini
+          <span v-if="d.rekam" class="muted"> · {{ d.rekam.potret }} potret, {{ d.rekam.mulai }}–{{ d.rekam.terakhir }}</span></p>
+        <template v-if="d.rekam">
+          <p class="small">
+            <b class="dn">{{ d.rekam.offerSetelahHaka }}</b> tembok offer setelah HAKA ({{ d.rekam.diikutiTurun }} diikuti turun) ·
+            <b class="dn">{{ d.rekam.ditarik }}</b> tembok ditarik · <b class="up">{{ d.rekam.dimakan }}</b> tembok dimakan ·
+            {{ d.rekam.tembokMuncul }} tembok baru lainnya</p>
+          <ul v-if="d.rekam.peristiwa.length" class="ev">
+            <li v-for="(e, i) in d.rekam.peristiwa" :key="i" :class="kelasPeristiwa(e)"><span class="w">{{ e.waktu }}</span> {{ ketPeristiwa(e) }}</li>
+          </ul>
+          <p v-else class="small muted">Belum ada tembok yang muncul, ditarik, atau dimakan sejak perekaman dimulai.</p>
+        </template>
+        <p v-else-if="d.dipantau" class="small muted">Saham ini di daftar pantau; peristiwa muncul setelah minimal dua potret order book (sekitar satu menit saat jam bursa).</p>
+        <p v-else class="small muted">Pola "HAKA lalu tembok offer muncul lalu HAKI" dan tembok yang ditarik hanya terlihat dari order book yang direkam berkala. Tambahkan saham ini ke daftar pantau{{ d.publik ? ' (dari jaringan pribadi)' : '' }}.</p>
+      </div>
     </section>
 
     <section class="screen" aria-labelledby="scrJudul">
@@ -157,7 +222,7 @@ const maksTb = computed(() => Math.max(1, ...(tb.value?.harga || []).map(x => x.
       </div>
       <div v-if="scr?.rows?.length" class="tabel">
         <table class="ledger">
-          <thead><tr><th>Saham</th><th class="n">Harga</th><th>Skor algo</th><th class="n">HAKA</th><th class="n">Lot terbanyak</th><th class="n">HAKA dihajar</th><th>Tanda dan tembok</th></tr></thead>
+          <thead><tr><th>Saham</th><th class="n">Harga</th><th>Skor algo</th><th class="n">HAKA</th><th class="n">Lot terbanyak</th><th class="n">HAKA dihajar</th><th class="n">Rekaman</th><th>Tanda dan tembok</th></tr></thead>
           <tbody>
             <tr v-for="r in scr.rows" :key="r.t" class="klik" @click="pilih(r.t)">
               <td><b class="ticker">{{ r.t }}</b><span class="small muted nm">{{ r.nama }}</span></td>
@@ -166,11 +231,13 @@ const maksTb = computed(() => Math.max(1, ...(tb.value?.harga || []).map(x => x.
               <td class="n">{{ r.pctHaka != null ? r.pctHaka + '%' : r.pctHakaTb != null ? r.pctHakaTb + '%' : '–' }}</td>
               <td class="n">{{ r.lotDominan != null ? lot(r.lotDominan) + ' (' + r.porsiLotDominan + '%)' : '–' }}</td>
               <td class="n">{{ r.pctDihajar != null ? r.pctDihajar + '%' : '–' }}</td>
+              <td class="n small">{{ r.rekam ? `${r.rekam.offerSetelahHaka} / ${r.rekam.ditarik}` : '–' }}</td>
               <td class="small">{{ r.tanda[0] || '' }}<template v-if="r.tembokOffer"> Tembok offer {{ lot(r.tembokOffer.lot) }} lot di {{ rp(r.tembokOffer.harga) }}.</template></td>
             </tr>
           </tbody>
         </table>
       </div>
+      <p v-if="scr?.rows?.length" class="small muted">Rekaman = tembok offer setelah HAKA / tembok ditarik, hanya untuk saham di daftar pantau.</p>
       <p v-else class="small muted">Screening berjalan otomatis saat jam bursa. Hasil pertama muncul setelah putaran pertama selesai.</p>
     </section>
     <p class="small muted">Bahan belajar, bukan saran beli atau jual. Antrean bisa ditarik kapan saja; yang lebih bisa dipercaya adalah transaksi yang benar-benar terjadi.</p>
@@ -235,5 +302,23 @@ const maksTb = computed(() => Math.max(1, ...(tb.value?.harga || []).map(x => x.
 .tabel .n{text-align:right;font-family:var(--f-data);white-space:nowrap}
 .tabel th.n{text-align:right}
 .klik{cursor:pointer}
+.pantau{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.pantau .lbl{margin:0 4px 0 0}
+.chip{border:1px solid var(--rule);background:var(--sheet);color:var(--ink-2);border-radius:14px;padding:3px 10px;cursor:pointer;font:600 12px var(--f-data)}
+.chip.tim{color:var(--ink);border-color:var(--ink-2);font-weight:700}
+.chip.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.chip small{font-weight:400;opacity:.75}
+.btn.kecil{font-size:12px;padding:3px 10px}
+.rekam{border-top:1px dashed var(--rule);margin-top:12px;padding-top:10px}
+.rekam p{margin:0 0 6px}
+.ev{list-style:none;margin:0;padding:0;display:grid;gap:3px;font-size:13px;max-height:260px;overflow:auto;columns:2 460px}
+.ev li{border-left:3px solid var(--rule);padding-left:8px;break-inside:avoid;margin-bottom:3px}
+.ev li.neg{border-left-color:var(--strong)}.ev li.pos{border-left-color:var(--good)}.ev li.net{border-left-color:var(--warn)}
+.baca{margin-top:10px;border-top:1px dashed var(--rule-2);padding-top:8px}
+.baca .lbl{margin:6px 0 2px}
+.baca ul{margin:0;padding-left:18px;font-size:12.5px;line-height:1.5;display:grid;gap:3px;color:var(--ink-2)}
+.baca ul.kini{color:var(--ink)}
+.baca b{color:var(--ink)}
+.ev .w{font-family:var(--f-data);color:var(--ink-2);margin-right:4px}
 .nm{display:block;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 </style>
