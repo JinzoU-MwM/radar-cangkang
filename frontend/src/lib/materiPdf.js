@@ -83,10 +83,10 @@ export function materiPdf({ slide, bagian, meta = META_HARMONIK }, jsPDF) {
         s.pilihan.opsi.forEach((o, i) => teks(`${'ABCD'[i]}. ${o.teks}${o.benar ? ' (paling tepat)' : ''}`, { size: 9.5, indent: 18, lebar: 176, font: o.benar ? 'bold' : 'normal', jarak: 0.5 }))
         teks(`Pembahasan: ${s.pilihan.opsi.find(o => o.benar)?.alasan || ''}`, { size: 9.2, warna: MUTED, jarak: 1.5 })
       }
-      // Gambar analogi (PNG hasil rasterisasi, versi bergambar Wawasan) di kiri, perumpamaannya di sampingnya.
+      // Gambar analogi (JPEG/PNG hasil rasterisasi, versi bergambar Wawasan) di kiri, perumpamaannya di sampingnya.
       if (s.gambarPng) {
         ruang(50)
-        doc.addImage(s.gambarPng, 'PNG', 14, y, 80, 45)
+        doc.addImage(s.gambarPng, s.gambarPng.startsWith('data:image/jpeg') ? 'JPEG' : 'PNG', 14, y, 80, 45)
         const yAwal = y
         if (s.analogi) {
           doc.setFont('helvetica', 'italic'); doc.setFontSize(9.5); doc.setTextColor(PRIMER)

@@ -2210,6 +2210,18 @@ class KodeBeritaTest(unittest.TestCase):
         baru = {u["id"]: u["ticker"] for u in disimpan}
         self.assertEqual(baru, {"sb-news-1": "PACK", "sb-news-2": ""})   # keterbukaan, judul campuran, dan MORA tidak disentuh
 
+    def test_kode_salah_berita_emiten_lain(self):
+        with unittest.mock.patch.object(server, "bei_kode_load", return_value={k: "x" for k in ["INET", "PADA"] + [f"K{i:03d}" for i in range(400)]}):
+            inet = {"id": "sb-news-9", "ticker": "PADA", "title": "Ditinggal direktur dan komisaris, INET angkat bicara",
+                    "summary": "JAKARTA - PT Sinergi Inti Andalan Prima Tbk (INET) mengungkap alasan direksi mundur."}
+            self.assertTrue(server.kode_salah(inet, "Personel Alih Daya Tbk."))
+            self.assertEqual(server.emiten_judul(inet, "PADA"), ["INET"])
+            daftar = {"id": "sb-news-8", "ticker": "PADA", "title": "Intip 10 Saham Merugi Sepekan, VKTR Pimpin Top Losers",
+                      "summary": "Indeks Harga Saham Gabungan (IHSG) melemah."}
+            self.assertFalse(server.kode_salah(daftar, "Personel Alih Daya Tbk."))   # isi lengkap tidak disimpan: dibiarkan
+            media = {"id": "news-1", "ticker": "PADA", "title": "Kepemilikan Individu BBCA Melonjak 992 Juta Saham pada Oktober 2026", "summary": ""}
+            self.assertTrue(server.kode_salah(media, "Personel Alih Daya Tbk."))
+
     def test_market_reports_saring_kode(self):
         hari = datetime.now().strftime("%Y-%m-%d")
         pos = [{"stream_id": 1, "created_at": hari, "title": "Pengendali Beli 5,84% Saham ENRG Jelang MSCI", "content": "", "topics": ["ENRG", "MSCI"]},

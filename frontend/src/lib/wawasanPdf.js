@@ -45,14 +45,15 @@ export async function wawasanPdfBergambar(k, menu, jsPDF, rasterisasi) {
   return wawasanPdf(k, menu, jsPDF, slide)
 }
 
-// Rasterisasi SVG ke PNG lewat canvas (hanya di browser).
+// Rasterisasi SVG ke gambar JPEG lewat canvas (hanya di browser). JPEG dipilih karena PNG membuat PDF 19 slide
+// sekitar 4,7 MB. Nama fungsi dipertahankan agar pemanggil lama tidak berubah.
 export function svgKePng(svg, lebar = 640, tinggi = 360) {
   return new Promise((ok, gagal) => {
     const img = new Image()
     img.onload = () => {
       const c = document.createElement('canvas'); c.width = lebar; c.height = tinggi
       c.getContext('2d').drawImage(img, 0, 0, lebar, tinggi)
-      ok(c.toDataURL('image/png'))
+      ok(c.toDataURL('image/jpeg', 0.85))
     }
     img.onerror = gagal
     img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
