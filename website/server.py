@@ -39,6 +39,7 @@ from pathlib import Path
 import brokerpola as BP
 import rekomendasi as RK
 import rekodalam as RD
+import algotrade as AT
 import auditdata as AD
 import povdalam as PD
 import povarah as PA
@@ -456,6 +457,8 @@ def cache_ttl(url: str) -> int:
     if "timeframe=3y" in url:
         # Deret 3 tahun untuk siklus/benchmark: candle hari ini tidak mengubah polanya.
         return 12 * 3600
+    if RT_URL.search(url):
+        return 60 if market_open() else 12 * 3600
     if re.search(r"stockbit\.com/symbol/|chartbit|/charts/|prices|orderbook|running|marketdetector", url):
         return 10 * 60 if market_open() else 12 * 3600
     return 60 * 60
@@ -466,6 +469,9 @@ FRESH_MIN_AGE = 5 * 60  # fresh=1 tidak memanggil ulang salinan yang umurnya < 5
 # Pengecualian tab Live: grafik IHSG intraday boleh diambil ulang bila salinan > 15 detik (hanya oleh live_loop).
 LIVE_URL = re.compile(r"/charts/IHSG/daily\?timeframe=(today|1d)$|/company-price-feed/v2/orderbook/companies/\w+$")
 LIVE_FRESH_AGE = 15
+# Running trade dan trade book: halaman Running Trade (jaringan pribadi) menyegarkan tiap beberapa detik.
+RT_URL = re.compile(r"/order-trade/(running-trade|trade-book)")
+RT_FRESH_AGE = 5
 FAIL_BACKOFF = 5 * 60   # jeda setelah panggilan gagal sebelum mencoba Stockbit lagi
 _fail_until: dict[str, int] = {}
 _stats_lock = threading.Lock()
@@ -809,7 +815,7 @@ def cached_text(url: str, fetch, fresh: bool = False) -> str:
         return hit
     # fresh=1 (tombol "Perbarui") tetap memakai salinan yang baru diambil < 5 menit lalu,
     # supaya klik berulang atau beberapa perangkat sekaligus tidak memanggil Stockbit lagi.
-    umur = (LIVE_FRESH_AGE if LIVE_URL.search(url) else FRESH_MIN_AGE) if fresh else cache_ttl(url)
+    umur = (RT_FRESH_AGE if RT_URL.search(url) else LIVE_FRESH_AGE if LIVE_URL.search(url) else FRESH_MIN_AGE) if fresh else cache_ttl(url)
     hit = cache_read(url, now - umur)
     if hit is None and _fail_until.get(url, 0) > now:
         # Baru saja gagal (mis. token kedaluwarsa): jangan ulangi selama jeda, pakai salinan lama.
@@ -5704,6 +5710,158 @@ def rekomendasi_api() -> dict:
         return rekomendasi_build()
 
 
+# ---- Running trade dan screening algo ----------------------------------------------------------------------------
+# Alamat running trade Stockbit belum terdokumentasi; beberapa kemungkinan dicoba berurutan dan yang berhasil diingat.
+# /api/running-trade?ticker=X&coba=1 (jaringan pribadi) menampilkan potongan jawaban mentah tiap alamat untuk diagnosa.
+RT_ALAMAT = [
+    "/order-trade/running-trade?sort=DESC&limit=100&order_by=RUNNING_TRADE_ORDER_BY_TIME&symbols[]={t}",
+    "/order-trade/running-trade?symbols[]={t}&limit=100",
+    "/order-trade/running-trade/{t}?limit=100",
+    "/order-trade/trade-book?symbol={t}&group_by=GROUP_BY_TIME",
+]
+_rt_pakai: dict = {"i": None}
+ALGO_PATH = ROOT / ".algo-screen.json"
+ALGO_MAKS = 40          # saham per putaran screening
+ALGO_JEDA = 10 * 60     # detik antar putaran saat jam bursa
+_algo_lock = threading.Lock()
+
+
+def rt_orderbook(t: str, fresh: bool) -> dict:
+    """Order book Stockbit lengkap: harga, bid/offer per harga ({harga, lot}), dan tembok antrean."""
+    d = sb_fetch(f"/company-price-feed/v2/orderbook/companies/{t}", fresh).get("data") or {}
+    h = _f(d.get("lastprice")) or None
+    bid, off = AT.levels(d.get("bid")), AT.levels(d.get("offer"))
+    return {"harga": h, "prev": _f(d.get("previous")) or None, "ubahPct": _f(d.get("percentage_change")),
+            "bid": bid[:10], "offer": off[:10], "tembokBid": AT.tembok(bid, h), "tembokOffer": AT.tembok(off, h)}
+
+
+def rt_ambil(t: str, fresh: bool, coba: bool = False) -> tuple[list[dict], str | None, dict]:
+    """Transaksi berjalan satu saham dari alamat Stockbit pertama yang memberi daftar transaksi. coba=True mencoba
+    semua alamat dan mengembalikan potongan jawaban mentahnya (diagnosa format)."""
+    urut = list(range(len(RT_ALAMAT)))
+    if _rt_pakai["i"] is not None:
+        urut.remove(_rt_pakai["i"])
+        urut.insert(0, _rt_pakai["i"])
+    mentah: dict = {}
+    hasil: tuple = ([], None)
+    for i in urut:
+        jalur = RT_ALAMAT[i].format(t=t)
+        try:
+            j = sb_fetch(jalur, fresh)
+        except PublicNoCache:
+            raise
+        except Exception as e:
+            mentah[jalur] = f"galat: {e}"[:200]
+            continue
+        mentah[jalur] = json.dumps(j, ensure_ascii=False)[:1500] if coba else "ok"
+        tr = [x for x in AT.cari_daftar(j) if not x["kode"] or x["kode"] == t]
+        if tr and not hasil[0]:
+            _rt_pakai["i"] = i
+            hasil = (tr, jalur.split("?")[0])
+            if not coba:
+                break
+    return hasil[0], hasil[1], mentah
+
+
+def rt_api(t: str, coba: bool = False) -> dict:
+    """Running trade + order book + analisa algo satu saham. Pengunjung publik hanya mendapat salinan cache."""
+    pub = is_public_request()
+    fresh = not pub
+    coba = coba and not pub
+    out: dict = {"ticker": t, "nama": nama_semua().get(t, ""), "waktu": datetime.now(WIB).strftime("%H:%M:%S"),
+                 "jamBursa": ihsg_jam_bursa(), "publik": pub}
+    try:
+        out["orderbook"] = rt_orderbook(t, fresh)
+    except PublicNoCache:
+        out["orderbook"] = None
+    except Exception as e:
+        out["orderbook"] = None
+        out["galatOrderbook"] = str(e)[:160]
+    try:
+        tr, sumber, mentah = rt_ambil(t, fresh, coba)
+    except PublicNoCache as e:
+        tr, sumber, mentah = [], None, {}
+        out["galat"] = str(e) or "Running trade belum tersedia di versi publik."
+    ob = out.get("orderbook") or {}
+    b0 = (ob.get("bid") or [{}])[0].get("harga")
+    o0 = (ob.get("offer") or [{}])[0].get("harga")
+    tr = AT.aksi_dari_harga(tr, b0, o0)
+    a = AT.analisa(tr)
+    out.update({"sumber": sumber, "transaksi": sorted(tr, key=lambda x: -(x["detik"] or 0))[:150], "analisa": a,
+                "kesimpulan": AT.kesimpulan(a, ob.get("tembokOffer"), ob.get("tembokBid"))})
+    if not tr and not out.get("galat"):
+        out["galat"] = "Running trade belum bisa diambil dari Stockbit." + (" Di luar jam bursa data bisa kosong." if not out["jamBursa"] else "")
+    if coba:
+        out["mentah"] = mentah
+    return out
+
+
+def algo_daftar() -> list[str]:
+    """Saham yang discreening: rekomendasi hari ini (utama, HSC, pantauan) lalu emiten di radar Monitor."""
+    kode: list[str] = []
+    try:
+        d = json.loads(REKO_PATH.read_text(encoding="utf-8"))
+        kode += [r["t"] for r in (d.get("rows") or []) + (d.get("hsc") or []) + (d.get("pantauan") or [])]
+    except (OSError, ValueError):
+        pass
+    kode += sorted(i["ticker"] for i in items_all() if i.get("ticker"))
+    return list(dict.fromkeys(k for k in kode if TICKER_RE.match(k)))[:ALGO_MAKS]
+
+
+def algo_screen_build() -> dict:
+    """Satu putaran screening algo: running trade + order book tiap saham, diurutkan dari skor algo tertinggi."""
+    rows = []
+    for t in algo_daftar():
+        try:
+            x = rt_api(t)
+        except Exception as e:
+            print(f"[algo] {t} dilewati: {e}", file=sys.stderr)
+            continue
+        a = x.get("analisa") or {}
+        if not a.get("n"):
+            continue
+        ob = x.get("orderbook") or {}
+        rows.append({"t": t, "nama": x.get("nama"), "harga": ob.get("harga"), "ubahPct": ob.get("ubahPct"), "skor": a.get("skor"),
+                     "cukup": a.get("cukup"), "n": a.get("n"), "pctHaka": a.get("pctHaka"), "lotDominan": a.get("lotDominan"),
+                     "porsiLotDominan": a.get("porsiLotDominan"), "pctDihajar": a.get("pctDihajar"), "tanda": a.get("tanda") or [],
+                     "tembokOffer": ob.get("tembokOffer"), "tembokBid": ob.get("tembokBid"), "kesimpulan": x.get("kesimpulan")})
+        time.sleep(0.3)
+    rows.sort(key=lambda r: (-(r["skor"] or -1), r["t"]))
+    res = {"updated": datetime.now(WIB).strftime("%Y-%m-%d %H:%M"), "rows": rows, "dinilai": len(rows), "maks": ALGO_MAKS}
+    tmp = ALGO_PATH.with_suffix(".tmp")
+    tmp.write_text(json.dumps(res, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(ALGO_PATH)
+    return res
+
+
+def algo_screen_api(segar: bool = False) -> dict:
+    """Hasil screening terakhir; segar=1 (jaringan pribadi) menjalankan putaran baru bila belum ada yang berjalan."""
+    if segar and not is_public_request() and _algo_lock.acquire(blocking=False):
+        try:
+            return algo_screen_build()
+        finally:
+            _algo_lock.release()
+    try:
+        return json.loads(ALGO_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"updated": None, "rows": [], "dinilai": 0, "maks": ALGO_MAKS}
+
+
+def algo_loop() -> None:
+    """Screening algo tiap ALGO_JEDA selama jam bursa (data running trade hanya ada saat bursa buka)."""
+    time.sleep(90)
+    while True:
+        try:
+            if get_token() and ihsg_jam_bursa() and _algo_lock.acquire(blocking=False):
+                try:
+                    algo_screen_build()
+                finally:
+                    _algo_lock.release()
+        except Exception as e:
+            print(f"[algo] gagal: {e}", file=sys.stderr)
+        time.sleep(ALGO_JEDA if ihsg_jam_bursa() else 600)
+
+
 AUDIT_PATH = ROOT / ".audit-monitor.json"
 
 
@@ -7348,6 +7506,14 @@ class Handler(BaseHTTPRequestHandler):
             self.reply_json(ah_screen())
         elif path == "api/rekomendasi":
             self.reply_json(rekomendasi_api())
+        elif path == "api/running-trade":
+            t = self.qs("ticker").upper()
+            if not TICKER_RE.match(t):
+                self.reply_json({"error": "Kode saham harus 4 huruf."})
+            else:
+                self.reply_json(rt_api(t, self.qs("coba") == "1"))
+        elif path == "api/algo-screen":
+            self.reply_json(algo_screen_api(self.qs("segar") == "1"))
         elif path == "api/audit-monitor":
             self.reply_json(audit_monitor_api())
         elif path == "api/harmonik":
@@ -7682,6 +7848,7 @@ def main() -> int:
     threading.Thread(target=season_loop, daemon=True).start()
     threading.Thread(target=ihsg_loop, daemon=True).start()
     threading.Thread(target=live_loop, daemon=True).start()
+    threading.Thread(target=algo_loop, daemon=True, name="algo").start()
     threading.Thread(target=broker_harian_loop, daemon=True).start()
     threading.Thread(target=ramalan_loop, daemon=True).start()
     threading.Thread(target=lk_loop, daemon=True).start()
