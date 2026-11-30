@@ -219,7 +219,7 @@ watch(() => props.ticker, t => loadStories([t]).catch(() => {}))
 
 <style scoped>
 .viewsw{display:flex;gap:6px;justify-content:flex-end;margin:8px 0 0}
-.em{display:flex;flex-direction:column;gap:16px;max-width:1200px}
+.em{display:flex;flex-direction:column;gap:16px;max-width:1800px}
 .back{font-size:13px;text-decoration:none;align-self:flex-start}
 .back:hover{text-decoration:underline}
 .empty{display:grid;gap:8px;justify-items:start}

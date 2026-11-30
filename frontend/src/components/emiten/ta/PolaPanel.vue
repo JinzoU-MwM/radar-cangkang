@@ -177,7 +177,7 @@ h2 .small{font-family:var(--f-body);font-weight:400;letter-spacing:0;margin-left
 .struct li{display:flex;gap:8px;align-items:baseline}
 .struct svg{flex:none;width:9px;height:9px}
 svg.up{fill:var(--good)} svg.dn{fill:var(--strong)}
-.pts{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:12px 24px}
+.pts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:12px 24px}
 .pt{display:flex;flex-direction:column;gap:6px;padding:10px 0 12px;border-top:1px solid var(--rule)}
 .pt.sel{border-top:3px solid var(--ink)}
 .pt.done{opacity:.75}
