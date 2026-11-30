@@ -618,3 +618,62 @@ def potensi(ob: dict | None, ar: dict | None, an: dict | None) -> dict:
     skor = max(0, min(100, skor))
     label = "Tinggi" if skor >= 60 else "Sedang" if skor >= 40 else "Rendah"
     return {"skor": skor, "label": label, "alasan": alasan, "minus": minus, "naikPct": round(naik, 2), "diAra": bool(ara and h >= ara)}
+
+
+# ---- Movers (top gainer) Stockbit ------------------------------------------------------------------------------------
+def _kode(x: dict) -> str:
+    for k in ("symbol", "code", "stock_code", "company_code", "ticker", "stock", "symbol_2"):
+        v = x.get(k)
+        if isinstance(v, dict):
+            v = v.get("code") or v.get("symbol")
+        if isinstance(v, str) and re.fullmatch(r"[A-Z]{4}", v.strip().upper()):
+            return v.strip().upper()
+    for v in x.values():                      # kode di dalam objek bersarang (mis. stock_detail.code)
+        if isinstance(v, dict):
+            k = _kode(v)
+            if k:
+                return k
+    return ""
+
+
+def movers(j) -> list[dict]:
+    """Daftar movers Stockbit -> [{t, harga, pct}] dari daftar terpanjang yang berisi kode saham. Nama kolom harga dan
+    persen dicari dari beberapa kemungkinan karena format jawabannya belum terdokumentasi."""
+    terbaik: list = []
+
+    def nilai(x, kunci):
+        for k in kunci:
+            v = x.get(k)
+            if isinstance(v, dict):
+                v = v.get("raw", v.get("value"))
+            n = _angka(str(v).replace("%", "")) if v is not None else None
+            if n is not None:
+                return n
+        for v in x.values():
+            if isinstance(v, dict):
+                n = nilai(v, kunci)
+                if n is not None:
+                    return n
+        return None
+
+    def jalan(v, dalam=0):
+        nonlocal terbaik
+        if dalam > 6:
+            return
+        if isinstance(v, list) and v and isinstance(v[0], dict):
+            rows = []
+            for x in v[:200]:
+                t = _kode(x)
+                if t:
+                    rows.append({"t": t, "harga": nilai(x, ("price", "last", "lastprice", "close")),
+                                 "pct": nilai(x, ("percentage", "change_percentage", "percent", "change_percent", "pct", "percentage_change"))})
+            if len(rows) > len(terbaik):
+                terbaik = rows
+        if isinstance(v, dict):
+            for w in v.values():
+                jalan(w, dalam + 1)
+        elif isinstance(v, list):
+            for w in v[:3]:
+                jalan(w, dalam + 1)
+    jalan(j)
+    return terbaik

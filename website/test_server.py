@@ -2558,6 +2558,29 @@ class AlgoTradeTest(unittest.TestCase):
         self.assertEqual(len(lemah["minus"]), 4)
         self.assertIsNone(AT.potensi({}, {}, {})["skor"])
 
+    def test_movers(self):
+        import algotrade as AT
+        j = {"data": {"mover_list": [{"stock_detail": {"code": "KRAS", "name": "Krakatau"}, "price": 197, "change": {"percentage": 25.48}},
+                                     {"stock_detail": {"code": "KONI"}, "price": "2,030", "change": {"percentage": "24.92%"}}]}}
+        self.assertEqual(AT.movers(j), [{"t": "KRAS", "harga": 197.0, "pct": 25.48}, {"t": "KONI", "harga": 2030.0, "pct": 24.92}])
+        self.assertEqual(AT.movers({"data": [{"symbol": "TFCO", "lastprice": 1360, "percentage_change": 24.77}]}),
+                         [{"t": "TFCO", "harga": 1360.0, "pct": 24.77}])
+        self.assertEqual(AT.movers({}), [])
+
+        def sb(jalur, fresh=False):
+            if jalur == server.MOVER_ALAMAT[0]:
+                raise urllib.error.HTTPError(jalur, 400, "Bad Request", {}, None)
+            return j
+        server._mover_pakai["i"] = None
+        with unittest.mock.patch.object(server, "sb_fetch", side_effect=sb):
+            m = server.movers_api(coba=True)
+            self.assertEqual(([r["t"] for r in m["rows"]], m["sumber"]), (["KRAS", "KONI"], "/order-trade/market-mover"))
+            self.assertIn("galat", m["mentah"][server.MOVER_ALAMAT[0]])
+            with unittest.mock.patch.object(server, "items_all", return_value=[{"ticker": "BIKE"}]), \
+                    unittest.mock.patch.object(server, "REKO_PATH", Path(tempfile.gettempdir()) / "tidak-ada.json"):
+                self.assertEqual(server.algo_daftar()[:3], ["KRAS", "KONI", "BIKE"])
+        server._mover_pakai["i"] = None
+
     def test_tradebook(self):
         import algotrade as AT
         j = {"data": {"book": [{"price": "", "buy": {"lot": "-"}, "sell": {"lot": "-"}},

@@ -470,7 +470,7 @@ FRESH_MIN_AGE = 5 * 60  # fresh=1 tidak memanggil ulang salinan yang umurnya < 5
 LIVE_URL = re.compile(r"/charts/IHSG/daily\?timeframe=(today|1d)$|/company-price-feed/v2/orderbook/companies/\w+$")
 LIVE_FRESH_AGE = 15
 # Running trade dan trade book: halaman Running Trade (jaringan pribadi) menyegarkan tiap beberapa detik.
-RT_URL = re.compile(r"/order-trade/(running-trade|trade-book)")
+RT_URL = re.compile(r"/order-trade/(running-trade|trade-book|market-mover)|market-mover")
 RT_FRESH_AGE = 5
 FAIL_BACKOFF = 5 * 60   # jeda setelah panggilan gagal sebelum mencoba Stockbit lagi
 _fail_until: dict[str, int] = {}
@@ -5761,7 +5761,7 @@ TF_COBA = [
 TB_ALAMAT = "/order-trade/trade-book?symbol={t}&group_by=GROUP_BY_PRICE"
 _rt_pakai: dict = {"i": None}
 ALGO_PATH = ROOT / ".algo-screen.json"
-ALGO_MAKS = 40          # saham per putaran screening
+ALGO_MAKS = 60          # saham per putaran screening (top gainer + rekomendasi + radar)
 ALGO_JEDA = 10 * 60     # detik antar putaran saat jam bursa
 _algo_lock = threading.Lock()
 
@@ -6005,9 +6005,64 @@ def rt_api(t: str, coba: bool = False, lengkap: bool = True, grafik: bool = True
     return out
 
 
+# Movers Stockbit (top gainer): alamatnya belum terdokumentasi, beberapa kemungkinan dicoba berurutan dan yang berhasil
+# diingat. /api/rt-movers?coba=1 (jaringan pribadi) menampilkan potongan jawaban tiap alamat.
+_PAPAN = "&filter_stocks=FILTER_STOCKS_TYPE_MAIN_BOARD&filter_stocks=FILTER_STOCKS_TYPE_DEVELOPMENT_BOARD&filter_stocks=FILTER_STOCKS_TYPE_ACCELERATION_BOARD&filter_stocks=FILTER_STOCKS_TYPE_NEW_ECONOMY_BOARD"
+MOVER_ALAMAT = [
+    "/order-trade/market-mover?mover_type=MOVER_TYPE_TOP_GAINER" + _PAPAN,
+    "/order-trade/market-mover?mover_type=MOVER_TYPE_TOP_GAINER",
+    "/order-trade/market-mover?type=MOVER_TYPE_TOP_GAINER",
+    "/market-mover/v2?mover_type=MOVER_TYPE_TOP_GAINER" + _PAPAN,
+    "/order-trade/market-mover/top-gainer",
+]
+MOVER_MAKS = 25         # top gainer yang ikut discreening
+_mover_pakai: dict = {"i": None}
+
+
+def movers_api(coba: bool = False) -> dict:
+    """Top gainer hari ini dari Stockbit: [{t, harga, pct}] urut persen tertinggi."""
+    coba = coba and not is_public_request()
+    urut = list(range(len(MOVER_ALAMAT)))
+    if _mover_pakai["i"] is not None:
+        urut.remove(_mover_pakai["i"])
+        urut.insert(0, _mover_pakai["i"])
+    mentah, rows, sumber = {}, [], None
+    for i in urut:
+        jalur = MOVER_ALAMAT[i]
+        try:
+            j = sb_fetch(jalur, not is_public_request())
+        except PublicNoCache:
+            break
+        except Exception as e:
+            isi = ""
+            if isinstance(e, urllib.error.HTTPError):
+                try:
+                    isi = " " + e.read().decode("utf-8", "replace")[:300]
+                except Exception:
+                    pass
+            mentah[jalur] = f"galat: {e}{isi}"[:400]
+            continue
+        mentah[jalur] = json.dumps(j, ensure_ascii=False)[:2000] if coba else "ok"
+        hasil = AT.movers(j)
+        if hasil and not rows:
+            _mover_pakai["i"], rows, sumber = i, hasil, jalur.split("?")[0]
+            if not coba:
+                break
+    rows = sorted(rows, key=lambda r: -(r["pct"] or 0))
+    out = {"rows": rows, "sumber": sumber, "waktu": datetime.now(WIB).strftime("%H:%M:%S")}
+    if coba:
+        out["mentah"] = mentah
+    return out
+
+
 def algo_daftar() -> list[str]:
-    """Saham yang discreening: rekomendasi hari ini (utama, HSC, pantauan) lalu emiten di radar Monitor."""
+    """Saham yang discreening: top gainer hari ini (Stockbit), rekomendasi hari ini (utama, HSC, pantauan), lalu
+    emiten di radar Monitor."""
     kode: list[str] = []
+    try:
+        kode += [r["t"] for r in (movers_api().get("rows") or [])[:MOVER_MAKS]]
+    except Exception as e:
+        print(f"[algo] movers dilewati: {e}", file=sys.stderr)
     try:
         d = json.loads(REKO_PATH.read_text(encoding="utf-8"))
         kode += [r["t"] for r in (d.get("rows") or []) + (d.get("hsc") or []) + (d.get("pantauan") or [])]
@@ -6043,6 +6098,13 @@ def algo_screen_build() -> dict:
                      "tembokOffer": ob.get("tembokOffer"), "tembokBid": ob.get("tembokBid"), "kesimpulan": x.get("kesimpulan")})
         time.sleep(0.3)
     rows.sort(key=lambda r: (-(r["skor"] or -1), r["t"]))
+    try:
+        gainer = {m["t"]: m["pct"] for m in (movers_api().get("rows") or [])[:MOVER_MAKS]}
+    except Exception:
+        gainer = {}
+    for r_ in rows:
+        if r_["t"] in gainer:
+            r_["topGainer"] = gainer[r_["t"]]
     res = {"updated": datetime.now(WIB).strftime("%Y-%m-%d %H:%M"), "rows": rows, "dinilai": len(rows), "maks": ALGO_MAKS}
     tmp = ALGO_PATH.with_suffix(".tmp")
     tmp.write_text(json.dumps(res, ensure_ascii=False), encoding="utf-8")
@@ -7731,6 +7793,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply_json({"error": "Kode saham harus 4 huruf."})
             else:
                 self.reply_json(rt_api(t, self.qs("coba") == "1"))
+        elif path == "api/rt-movers":
+            self.reply_json(movers_api(self.qs("coba") == "1"))
         elif path == "api/rt-pantau":
             self.reply_json(rt_pantau_api())
         elif path == "api/algo-screen":
