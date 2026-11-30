@@ -9,6 +9,14 @@ import { GAMBAR_MENU } from './wawasanGambarMenu.js'
 const G = (m, teks, label = {}) => ({ m, teks, ...label })
 
 export const GAMBAR_SLIDE = {
+  // Masuk saham algo
+  'dunia-masuk-algo-1': G('jebakan', 'Seperti umpan di kail: gerakan hijau yang menggoda justru tempat pancingnya dipasang.', { a: 'HAKA lalu diturunkan' }),
+  'dunia-masuk-algo-d0': G('kaca', 'Seperti mengenali pengamen yang lewat jam yang sama setiap hari: polanya terlihat kalau diamati beberapa hari, bukan beberapa menit.', { a: 'lot sama, jeda teratur' }),
+  'dunia-masuk-algo-d2': G('peta', 'Seperti menentukan tujuan dan rute sebelum berangkat, bukan memilih jalan saat sudah terjebak macet.', { a: 'area beli dari rumah', b: 'bukan harga sekarang' }),
+  'dunia-masuk-algo-d4': G('timbangan', 'Antre bertahap seperti menawar di tiga lapak sekaligus: mana yang mau melepas di harga kita, di situ kita beli.', { a: 'antre bertahap', b: 'HAKA sekaligus', berat: 'a' }),
+  'dunia-masuk-algo-c': G('struk', 'Angkanya rekaan. Yang membedakan hasil A dan B hanya cara masuk, sahamnya sama.', { a: 'A: HAKA Rp105', b: 'B: rata-rata Rp101,5', c: 'selisih Rp3,5 per lembar' }),
+  'dunia-masuk-algo-k': G('rambu', 'Seperti mengejar bus yang sengaja jalan pelan lalu ngebut begitu kita hampir naik.', { a: 'jangan kejar harga' }),
+  'dunia-masuk-algo-p': G('catatan', 'Seperti latihan menawar di pasar: makin sering diamati, makin paham kapan pedagang hanya menggertak.', { a: 'running trade', b: 'antrean ditarik', c: 'order bertahap' }),
   // Valuasi
   'dunia-valuasi-1': G('kaca', 'Bungkus kecil Rp5.000 bisa lebih mahal per gram daripada bungkus besar Rp50.000. Yang dibandingkan isinya, bukan label harganya.', { a: 'harga per gram' }),
   'dunia-valuasi-d0': G('jamPasir', 'PER seperti menghitung berapa tahun uang sewa yang dibutuhkan sampai rumah yang dibeli balik modal. PBV seperti membandingkan harga jual rumah dengan nilai tanah dan bangunannya.', { a: '20 tahun balik modal' }),

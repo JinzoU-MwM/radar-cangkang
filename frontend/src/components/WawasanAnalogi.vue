@@ -398,6 +398,28 @@ const FASE = [['Pemulihan', 'bank, properti'], ['Ekspansi', 'siklikal, konsumsi'
         <g v-for="i in (b ? 2 : 8)" :key="i + '' + b" :transform="`translate(${100 + i * 24},108)`"><circle cx="0" cy="0" r="6" class="isi-accent" /><path d="M-8 22 Q0 5 8 22 Z" class="isi-accent" /></g>
         <text x="200" y="40" class="lb tengah" :class="{ bahaya: b }">{{ b ? 'Promosi selesai, antrean menyusut' : 'Antrean panjang minggu pertama' }}</text>
       </template>
+      <!-- Masuk saham algo: HAKA lalu diturunkan, atau antre bertahap di bid -->
+      <template v-else-if="nama === 'dunia-masuk-algo'">
+        <g v-for="(h, i) in [106, 105, 104, 103, 102, 101, 100]" :key="h">
+          <text x="40" :y="40 + i * 19" class="tb">Rp{{ h }}</text>
+          <line x1="76" :y1="36 + i * 19" x2="300" :y2="36 + i * 19" class="putus" />
+        </g>
+        <template v-if="!b">
+          <rect x="84" y="22" width="150" height="14" rx="3" class="isi-strong" /><text x="159" y="32" class="tb tengah putih">offer tebal muncul</text>
+          <circle cx="110" cy="55" r="6" class="isi-accent" /><text x="122" y="59" class="tb">HAKA di Rp105</text>
+          <polyline points="110,55 160,74 200,112 240,131" class="garis bahaya-garis" pathLength="1" />
+          <circle cx="240" cy="131" r="5" class="isi-strong" />
+          <text x="160" y="172" class="lb tengah bahaya">langsung minus 3,8%, lalu panik jual</text>
+        </template>
+        <template v-else>
+          <polyline points="100,55 160,93 200,112 240,150 280,55" class="garis" pathLength="1" />
+          <g v-for="(a, i) in [[160, 93, '15 lot'], [200, 112, '15 lot'], [240, 150, '20 lot']]" :key="i" class="muncul" :style="{ '--d': i * 0.25 + 's' }">
+            <rect :x="a[0] - 22" :y="a[1] - 7" width="44" height="14" rx="3" class="isi-good" /><text :x="a[0]" :y="a[1] + 3" class="tb tengah putih">{{ a[2] }}</text>
+          </g>
+          <text x="160" y="172" class="lb tengah aman">antrean terisi saat ditekan, rata-rata Rp101,5</text>
+        </template>
+        <text x="190" y="14" class="lb tengah">{{ b ? 'Antre bertahap di bid' : 'HAKA di saham algo' }}</text>
+      </template>
     </svg>
     <div v-if="tombol" class="tombol"><button type="button" class="on" @click="tekan">{{ BATAS[nama] ? (n === BATAS[nama] - 1 ? tombol[1] : tombol[0]) : b ? tombol[1] : tombol[0] }}</button></div>
   </div>

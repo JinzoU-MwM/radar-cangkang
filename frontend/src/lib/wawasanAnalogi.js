@@ -131,6 +131,10 @@ export const ANALOGI = {
     teks: 'Rumah makan baru yang antreannya panjang di minggu pertama karena promosi. Pengunjung yang sesungguhnya baru terlihat setelah promosinya selesai.',
     tombol: ['Sebulan kemudian', 'Minggu pertama'],
   },
+  'dunia-masuk-algo': {
+    teks: 'Pedagang di pasar pagi yang melihat pembeli buru-buru langsung menaikkan harga, lalu menurunkannya lagi begitu pembeli itu pergi. Pembeli yang sabar menawar di beberapa harga justru dapat barang lebih murah.',
+    tombol: ['Lihat cara antre bertahap', 'Lihat cara HAKA'],
+  },
 }
 
 // Semua topik sudah punya gambar analogi di WawasanAnalogi.vue (kunci = id topik).
