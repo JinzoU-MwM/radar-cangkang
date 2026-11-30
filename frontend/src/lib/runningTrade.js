@@ -104,9 +104,11 @@ export function infoQuote(ob) {
     ['Lot', vol != null ? vol / 100 : null, false], ['Val', pilihInfo(i, ['value', 'total_value']), false],
     ['Avg', pilihInfo(i, ['average', 'avg', 'average_price']), true],
   ]
-  return isi.filter(([, v]) => v != null).map(([label, v, harga]) => ({
+  const out = isi.filter(([, v]) => v != null).map(([label, v, harga]) => ({
     label, teks: harga ? Number(v).toLocaleString('id-ID') : ringkas(v), kelas: harga ? warnaHarga(v, prev) : '',
   }))
+  if (i.notasi) out.push({ label: 'Notasi', teks: String(i.notasi), kelas: 'turun' })
+  return out
 }
 
 // Order book berdampingan: baris ke-i berisi bid ke-i dan offer ke-i, plus total dan porsi bid.

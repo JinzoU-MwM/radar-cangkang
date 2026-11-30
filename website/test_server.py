@@ -2360,7 +2360,8 @@ class AlgoTradeTest(unittest.TestCase):
 
         def sb(jalur, fresh=False):
             if "orderbook" in jalur:
-                return {"data": {"lastprice": "104", "bid": [{"price": "103", "volume": "100"}], "offer": [{"price": "105", "volume": "9000"}]}}
+                return {"data": {"lastprice": "104", "bid": [{"price": "103", "volume": "100"}], "offer": [{"price": "105", "volume": "9000"}],
+                                 "ara": {"value": "6,650", "visible": True}, "arb": {"value": "5,175", "visible": True}, "notation": []}}
             if jalur == server.RT_ALAMAT[0].format(t="AAAA"):
                 raise urllib.error.HTTPError(jalur, 400, "Bad Request", {}, None)
             return {"data": {"running_trade": algo}}
@@ -2370,6 +2371,8 @@ class AlgoTradeTest(unittest.TestCase):
                 unittest.mock.patch.object(server, "nama_semua", return_value={"AAAA": "Contoh Tbk"}):
             x = server.rt_api("AAAA", coba=True)
             self.assertEqual(x["sumber"], "/order-trade/running-trade")
+            self.assertEqual((x["orderbook"]["info"]["ara"], x["orderbook"]["info"]["arb"]), ("6,650", "5,175"))
+            self.assertNotIn("notasi", x["orderbook"]["info"])
             self.assertGreaterEqual(x["analisa"]["skor"], 60)
             self.assertEqual(len(x["mentah"]), len(server.RT_ALAMAT))
             self.assertIn("galat", next(iter(x["mentah"].values())))
