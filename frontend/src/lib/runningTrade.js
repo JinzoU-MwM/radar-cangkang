@@ -82,3 +82,64 @@ export function bacaTradebook(tb) {
     : ramai.lotHaka > ramai.lotHaki * 1.3 ? 'HAKA lebih besar, pembeli mengejar' : 'HAKA dan HAKI seimbang'))
   return out
 }
+
+// ---- Tampilan gaya Stockbit: kotak ringkas, order book berdampingan, trade flow ---------------------------------
+const num = v => { const n = Number(String(v ?? '').replace(/,/g, '')); return Number.isFinite(n) && String(v ?? '') !== '' ? n : null }
+const pilihInfo = (info, kunci) => { for (const k of kunci) { const v = num(info?.[k]); if (v != null) return v } return null }
+export const ringkas = v => v == null ? '–' : Number(v).toLocaleString('id-ID', { notation: 'compact', maximumFractionDigits: 2 })
+
+// Warna harga terhadap penutupan kemarin: naik hijau, turun merah, sama kuning.
+export const warnaHarga = (h, prev) => !prev || h == null ? '' : h > prev ? 'naik' : h < prev ? 'turun' : 'sama'
+
+// Kotak ringkas dari info order book Stockbit. Nama kolom dicari dari beberapa kemungkinan; yang tidak ada dilewati.
+// Kolom volume Stockbit dalam lembar, jadi Lot = volume / 100.
+export function infoQuote(ob) {
+  const i = ob?.info || {}
+  const prev = ob?.prev ?? pilihInfo(i, ['previous', 'prev'])
+  const vol = pilihInfo(i, ['volume', 'total_volume'])
+  const isi = [
+    ['Open', pilihInfo(i, ['open', 'open_price']), true], ['Prev', prev, false],
+    ['High', pilihInfo(i, ['high', 'high_price']), true], ['ARA', pilihInfo(i, ['ara', 'auto_reject_up', 'upper_limit', 'up_limit', 'ara_price']), true],
+    ['Low', pilihInfo(i, ['low', 'low_price']), true], ['ARB', pilihInfo(i, ['arb', 'auto_reject_down', 'lower_limit', 'down_limit', 'arb_price']), true],
+    ['Lot', vol != null ? vol / 100 : null, false], ['Val', pilihInfo(i, ['value', 'total_value']), false],
+    ['Avg', pilihInfo(i, ['average', 'avg', 'average_price']), true],
+  ]
+  return isi.filter(([, v]) => v != null).map(([label, v, harga]) => ({
+    label, teks: harga ? Number(v).toLocaleString('id-ID') : ringkas(v), kelas: harga ? warnaHarga(v, prev) : '',
+  }))
+}
+
+// Order book berdampingan: baris ke-i berisi bid ke-i dan offer ke-i, plus total dan porsi bid.
+export function barisOrderbook(ob) {
+  const bid = (ob?.bid || []).slice(0, 10), off = (ob?.offer || []).slice(0, 10)
+  const n = Math.max(bid.length, off.length)
+  const maks = Math.max(1, ...bid.map(x => x.lot || 0), ...off.map(x => x.lot || 0))
+  const tb = ob?.tembokBid?.harga, to = ob?.tembokOffer?.harga
+  const baris = Array.from({ length: n }, (_, i) => ({
+    bid: bid[i] ? { ...bid[i], lebar: (bid[i].lot || 0) / maks * 100, tembok: bid[i].harga === tb } : null,
+    offer: off[i] ? { ...off[i], lebar: (off[i].lot || 0) / maks * 100, tembok: off[i].harga === to } : null,
+  }))
+  const jml = (a, k) => a.reduce((t, x) => t + (x[k] || 0), 0)
+  const lb = jml(bid, 'lot'), lo = jml(off, 'lot')
+  return { baris, total: { lotBid: lb, lotOffer: lo, frekBid: jml(bid, 'antrean'), frekOffer: jml(off, 'antrean'), pctBid: lb + lo ? Math.round(lb / (lb + lo) * 100) : 50 } }
+}
+
+// Penunjuk Net Dist - Net Acc: 0 = semua HAKI, 100 = semua HAKA.
+export function posisiAkum(tb) {
+  const a = Number(tb?.lotHaka) || 0, b = Number(tb?.lotHaki) || 0
+  return a + b ? Math.round(50 + 50 * (a - b) / (a + b)) : 50
+}
+
+// Trade flow per menit dari transaksi yang terkumpul: harga terakhir dan nilai bersih (HAKA - HAKI, rupiah).
+export function alurPerMenit(trades) {
+  const m = new Map()
+  for (const t of [...(trades || [])].filter(t => t.detik != null).sort((a, b) => a.detik - b.detik)) {
+    const k = Math.floor(t.detik / 60)
+    const o = m.get(k) || { menit: k, harga: t.harga, net: 0 }
+    o.harga = t.harga
+    o.net += (t.aksi === 'haka' ? 1 : t.aksi === 'haki' ? -1 : 0) * t.lot * 100 * t.harga
+    m.set(k, o)
+  }
+  return [...m.values()]
+}
+export const jamMenit = k => `${String(Math.floor(k / 60)).padStart(2, '0')}:${String(k % 60).padStart(2, '0')}`

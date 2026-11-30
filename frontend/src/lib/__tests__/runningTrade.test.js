@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bacaOrderbook, bacaTradebook, bukuOrder, jedaSegar, kelasPeristiwa, ketPeristiwa, labelSkor, porsiHaka } from '../runningTrade.js'
+import { alurPerMenit, bacaOrderbook, bacaTradebook, barisOrderbook, bukuOrder, infoQuote, jamMenit, jedaSegar, kelasPeristiwa, ketPeristiwa, labelSkor, porsiHaka, posisiAkum, warnaHarga } from '../runningTrade.js'
 
 describe('running trade', () => {
   it('label skor algo', () => {
@@ -37,5 +37,27 @@ describe('running trade', () => {
       { harga: 68, lotHaka: 57528, lotHaki: 1243027 }] }
     expect(bacaTradebook(tb)).toEqual(['HAKA 43% vs HAKI 57%: seimbang', 'Teramai di Rp69: HAKI lebih besar, penjual menekan'])
     expect(bacaTradebook({ harga: [] })).toEqual([])
+  })
+  it('gaya Stockbit: data asli SMKM 30 Nov 2026', () => {
+    // Angka dari layar Stockbit dan /api/running-trade pukul 14.53 (sama persis).
+    const ob = { prev: 74, bid: [{ harga: 75, lot: 490, antrean: 3 }, { harga: 74, lot: 20, antrean: 1 }],
+      offer: [{ harga: 76, lot: 1395, antrean: 6 }, { harga: 77, lot: 1555, antrean: 7 }, { harga: 81, lot: 48564, antrean: 24 }],
+      tembokOffer: { harga: 81 }, info: { open: '74', high: '78', low: '74', volume: '259000', value: '19430000', average: '75' } }
+    const b = barisOrderbook(ob)
+    expect(b.baris).toHaveLength(3)
+    expect(b.baris[2].bid).toBeNull()
+    expect(b.baris[2].offer.tembok).toBe(true)
+    expect(b.total).toEqual({ lotBid: 510, lotOffer: 51514, frekBid: 4, frekOffer: 37, pctBid: 1 })
+    const q = infoQuote(ob)
+    expect(q.map(x => x.label)).toEqual(['Open', 'Prev', 'High', 'Low', 'Lot', 'Val', 'Avg'])
+    expect(q.find(x => x.label === 'High')).toMatchObject({ teks: '78', kelas: 'naik' })
+    expect(q.find(x => x.label === 'Lot').teks).toMatch(/^2,59\s?rb$/)
+    expect(warnaHarga(74, 74)).toBe('sama')
+    expect(posisiAkum({ lotHaka: 1046, lotHaki: 1542 })).toBe(40)
+    expect(posisiAkum({})).toBe(50)
+    const a = alurPerMenit([{ detik: 32400, harga: 75, lot: 10, aksi: 'haka' }, { detik: 32410, harga: 74, lot: 4, aksi: 'haki' },
+      { detik: 32470, harga: 76, lot: 1, aksi: 'haka' }])
+    expect(a).toEqual([{ menit: 540, harga: 74, net: 75000 - 29600 }, { menit: 541, harga: 76, net: 7600 }])
+    expect(jamMenit(540)).toBe('09:00')
   })
 })
