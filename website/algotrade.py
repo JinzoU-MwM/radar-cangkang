@@ -345,6 +345,8 @@ def skor_rekam(ev: list[dict]) -> dict:
 
 # ---- Arus dana: big money vs ritel, delta kumulatif (CVD), dan penyerapan --------------------------------------------
 AMBANG_BIG = 100_000_000   # transaksi >= Rp100 juta dianggap big money
+AMBANG_DELTA = 0.05        # delta seharian >= 5% dari total volume (HAKA >= 52,5%) dihitung sebagai arah
+MIN_VOLUME_DELTA = 1000    # di bawah ini (lot seharian) delta tidak dinilai
 MIN_BIG = 3                # bila transaksi >= ambang kurang dari ini, big money = 10% transaksi bernilai terbesar
 
 
@@ -464,6 +466,16 @@ def arus(trades: list[dict], potret: list[dict] | None = None, cvd_hari: dict | 
     elif bm["arah"] == "distribusi":
         poin -= 2 if asli else 1
         tanda.append(f"{besar} net jual Rp{_ribu(-bm['big']['net'])} sementara {kecil} net beli Rp{_ribu(bm['ritel']['net'])}.")
+    # Arah delta seharian (trade flow Stockbit): HAKA jauh melebihi HAKI sepanjang hari, atau sebaliknya.
+    tot = cv.get("total") or 0
+    if cv.get("sumber") == "seharian" and tot >= MIN_VOLUME_DELTA and abs(cv["akhir"]) >= AMBANG_DELTA * tot:
+        porsi = abs(cv["akhir"]) / tot * 100
+        if cv["akhir"] > 0:
+            poin += 1
+            tanda.append(f"Delta seharian +{_ribu(cv['akhir'])} lot ({_koma(porsi)}% dari volume): HAKA lebih banyak sepanjang hari.")
+        else:
+            poin -= 1
+            tanda.append(f"Delta seharian −{_ribu(-cv['akhir'])} lot ({_koma(porsi)}% dari volume): HAKI lebih banyak sepanjang hari.")
     if cv["divergensi"] == "naik_tanpa_pembeli":
         poin -= 1
         tanda.append("Harga naik tetapi delta kumulatif turun: kenaikan tidak didukung pembeli agresif.")
@@ -532,7 +544,8 @@ def cvd_menit(tf: list[dict], harga: list[dict]) -> dict | None:
         return None
     langkah = max(1, len(seri) // 400)
     tipis = seri[::langkah] + ([seri[-1]] if (len(seri) - 1) % langkah else [])
-    return {"seri": tipis, "divergensi": _divergensi(seri), "akhir": seri[-1]["cvd"], "sumber": "seharian"}
+    return {"seri": tipis, "divergensi": _divergensi(seri), "akhir": seri[-1]["cvd"], "sumber": "seharian",
+            "total": tf[-1]["lotBeli"] + tf[-1]["lotJual"]}
 
 
 def tradebook_waktu(j) -> list[dict]:
