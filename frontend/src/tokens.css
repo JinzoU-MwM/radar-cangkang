@@ -128,6 +128,18 @@ a.ticker:hover{text-decoration:underline}
 .pill:disabled:hover{border-color:var(--rule)}
 .ledger a.ticker{display:inline-block;min-height:24px;line-height:24px}
 
+/* ---- pilihan tampilan (tombol di kaki menu kiri, lib/tampilan.js) ---- */
+/* Teks besar: area konten diperbesar 12%. Ukuran huruf komponen ditulis dalam px, jadi zoom satu-satunya cara yang
+   merata. Grafik candle (koordinat mouse), presentasi layar penuh, dan elemen melayang dikembalikan ke skala 1. */
+html[data-ukuran="besar"] main.content{zoom:1.12}
+html[data-ukuran="besar"] main.content :is(.pres,.ig,.flow-scrim,.fs,.cmp-tray,.chartbox,.tc){zoom:.893}
+/* Mode padat: baris tabel dan kartu dirapatkan supaya lebih banyak saham terlihat tanpa menggulir. */
+html[data-padat] .ledger th{padding:5px 8px}
+html[data-padat] .ledger td{padding:3px 8px;line-height:1.3}
+html[data-padat] .ledger a.ticker{min-height:20px;line-height:20px}
+html[data-padat] .clamp{-webkit-line-clamp:1;line-clamp:1}
+html[data-padat] .kartu{padding:8px 12px;gap:6px}
+
 /* Ikon urut di judul kolom (dipakai Monitor dan Intel Pasar). */
 .sortb::after{content:"";display:inline-block;width:8px;height:10px;margin-left:5px;background:currentColor;opacity:.35;-webkit-mask:var(--ic-sort) center/contain no-repeat;mask:var(--ic-sort) center/contain no-repeat}
 .sortb.asc,.sortb.desc{color:var(--ink)}
