@@ -87,6 +87,8 @@ a.ticker:hover{text-decoration:underline}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
 /* ---- tabel buku ---- */
+/* Wadah tabel lebar: digulir di dalam wadahnya sendiri, bukan menggeser seluruh halaman di ponsel. */
+.scroll{overflow-x:auto;max-width:100%}
 .ledger{border-collapse:separate;border-spacing:0;width:100%}
 .ledger th{position:sticky;top:0;z-index:1;background:var(--sheet-2);padding:9px 10px;border-bottom:1px solid var(--rule);text-align:left;white-space:nowrap}
 .ledger td{padding:7px 10px;border-bottom:1px solid var(--rule-2);vertical-align:middle}

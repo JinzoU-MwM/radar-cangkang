@@ -7,7 +7,8 @@ async function req(method, path, { params, body } = {}) {
   for (const [k, v] of Object.entries(params || {})) if (v !== undefined && v !== null && v !== '') q.set(k, v)
   if (method === 'GET' && path.startsWith('/api/') && path !== '/api/status' && Date.now() < freshUntil) q.set('fresh', '1')
   const url = path + (q.toString() ? '?' + q : '')
-  const opt = { method, cache: 'no-store' }
+  // GET memakai 'no-cache': browser bertanya ulang ke server (ETag) dan memakai salinannya bila server menjawab 304.
+  const opt = { method, cache: method === 'GET' ? 'no-cache' : 'no-store' }
   if (body !== undefined) {
     opt.headers = { 'Content-Type': 'application/json' }
     opt.body = JSON.stringify(body)
@@ -34,7 +35,7 @@ export const api = {
 // File data statis (story-verified.json, dll). Gagal = objek kosong, halaman tetap jalan.
 export async function loadJson(name) {
   try {
-    const r = await fetch(name, { cache: 'no-store' })
+    const r = await fetch(name, { cache: 'no-cache' })
     return r.ok ? await r.json() : {}
   } catch {
     return {}
