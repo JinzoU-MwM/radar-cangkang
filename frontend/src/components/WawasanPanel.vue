@@ -71,7 +71,7 @@ async function unduh(k, menu, bergambar = false) {
       </div>
     </div>
 
-    <template v-if="mode === 'menu'">
+    <div v-if="mode === 'menu'" class="menus">
       <article v-for="b in bagian" :key="b.id" class="menu">
         <header>
           <h2>{{ b.menu }}</h2>
@@ -114,7 +114,7 @@ async function unduh(k, menu, bergambar = false) {
           </section>
         </div>
       </article>
-    </template>
+    </div>
 
     <template v-else-if="mode === 'pasar'">
       <p v-if="muatPasar" class="small muted">Membaca kondisi IHSG…</p>
@@ -200,6 +200,9 @@ async function unduh(k, menu, bergambar = false) {
 .chips button{border:1px solid var(--rule);background:var(--sheet);color:var(--ink-2);border-radius:14px;padding:3px 11px;cursor:pointer;font:600 12px var(--f-body)}
 .chips button.on{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
 .chips b{font-family:var(--f-data);margin-left:2px}
+/* Layar lebar: menu disusun dua kolom yang mengalir (seperti koran) supaya menu pendek tidak menyisakan ruang kosong. */
+.menus{columns:2 700px;column-gap:14px}
+.menus .menu{break-inside:avoid;margin-bottom:14px}
 .menu{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 16px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:6px}
 .menu header{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
 .menu h2{margin:0;font-size:19px}
@@ -208,7 +211,7 @@ async function unduh(k, menu, bergambar = false) {
 .lbl{margin:8px 0 2px;font-size:12px;font-weight:700;color:var(--ink-2)}
 .sudah{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:6px}
 .sudah li{font-size:12px;padding:2px 9px;border-radius:12px;background:var(--calm-bg);color:var(--calm)}
-.topik{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:10px}
+.topik{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px}
 .kartu{border:1px solid var(--rule-2);border-radius:8px;padding:12px 14px;display:flex;flex-direction:column;gap:4px}
 .kepala{display:flex;flex-direction:column;gap:4px;align-items:flex-start}
 .kepala h3{margin:0;font-size:15px;line-height:1.35}
@@ -231,6 +234,7 @@ async function unduh(k, menu, bergambar = false) {
 .aksi + .aksi{margin-top:4px}
 .lbl-aksi{font-size:11px;font-weight:700;color:var(--ink-2);min-width:68px;align-self:center}
 .urut{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+@media (min-width: 1200px){.urut{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .urut li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;background:var(--sheet);border:1px solid var(--rule);border-radius:8px;padding:10px 14px}
 .urut p{margin:0}
 .baris{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline}
