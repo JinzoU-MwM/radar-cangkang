@@ -107,7 +107,7 @@ class DataApiTest(unittest.TestCase):
     def test_10_public_running_trade_any_bei_code(self):
         # Running Trade publik: boleh memicu ambil data untuk kode BEI mana pun (tetap lewat cache + jatah publik).
         seen = []
-        def fake(t, coba=False):
+        def fake(t, coba=False, lengkap=True):
             seen.append((t, getattr(server._req, "public_fetch", None), coba))
             return {"ticker": t}
         with unittest.mock.patch.object(server, "rt_api", fake), unittest.mock.patch.object(server, "bei_kode_load", lambda: {"BUMI"}):
@@ -2506,6 +2506,23 @@ class AlgoTradeTest(unittest.TestCase):
         self.assertEqual([(e["jenis"], e["harga"], e["transaksi"], e["sisa"]) for e in ev], [("serap_bid", 100, 700, 900)])
         self.assertEqual(AT.penyerapan(ps, []), [])
 
+    def test_data_seharian(self):
+        import algotrade as AT
+        j = {"data": {"prices": [{"formatted_date": "2026-11-30 08:58:00", "value": "74"}, {"formatted_date": "2026-11-30 09:00:00", "value": "75"},
+                                 {"formatted_date": "", "value": "76"}]}}
+        self.assertEqual(AT.intraday(j), [{"menit": 538, "harga": 74.0}, {"menit": 540, "harga": 75.0}])
+        tb = {"data": {"book": [{"time": "09:00", "buy": {"lot": "-"}, "sell": {"lot": "-"}},
+                                {"time": "09:30", "buy": {"lot": "1,200"}, "sell": {"lot": "3,400"}}]}}
+        self.assertEqual(AT.tradebook_waktu(tb), [{"menit": 570, "jam": "09:30", "lotHaka": 1200.0, "lotHaki": 3400.0}])
+        self.assertEqual(AT.intraday({}), [])
+        # Delta kumulatif seharian dari potongan 30 menit + harga intraday; harga naik 3 fraksi saat HAKI dominan.
+        tbw = [{"menit": 540 + 30 * i, "lotHaka": 100, "lotHaki": 300} for i in range(5)]
+        hg = [{"menit": 540 + m, "harga": 100 + min(m // 30, 3)} for m in range(0, 150)]
+        c = AT.cvd_seharian(tbw, hg)
+        self.assertEqual((c["akhir"], c["divergensi"], c["seri"][0]["menit"], c["seri"][-1]["menit"]), (-1000, "naik_tanpa_pembeli", 570, 689))
+        self.assertIsNone(AT.cvd_seharian(tbw[:1], hg))
+        self.assertEqual(AT.arus([], None, c)["cvd"]["sumber"], "seharian")
+
     def test_tradebook(self):
         import algotrade as AT
         j = {"data": {"book": [{"price": "", "buy": {"lot": "-"}, "sell": {"lot": "-"}},
@@ -2519,7 +2536,7 @@ class AlgoTradeTest(unittest.TestCase):
     def test_screening_dan_cache(self):
         hasil = {"AAAA": 80, "BBBB": 10}
 
-        def rt(t, coba=False):
+        def rt(t, coba=False, lengkap=True):
             return {"nama": t, "orderbook": {"harga": 100}, "analisa": {"n": 30, "cukup": True, "skor": hasil[t], "tanda": []}, "kesimpulan": "x"}
         with tempfile.TemporaryDirectory() as d, \
                 unittest.mock.patch.object(server, "ALGO_PATH", Path(d) / ".algo-screen.json"), \

@@ -1,33 +1,35 @@
 <script setup>
-// Trade flow gaya Stockbit. Grafik: harga per menit (garis) dan nilai bersih HAKA - HAKI per menit (batang hijau/merah)
-// dari transaksi yang terkumpul hari ini. Per harga: S.Freq | S.Lot | Price | B.Lot | B.Freq dari trade book Stockbit,
-// dengan penunjuk Net Dist - Net Acc (porsi lot HAKA vs HAKI).
+// Trade flow gaya Stockbit. Chart seharian: harga per menit dari grafik intraday Stockbit, batang lebar = HAKA - HAKI
+// per 30 menit (trade book per waktu Stockbit), batang tipis = per menit dari transaksi yang dikumpulkan server.
+// Price: S.Freq | S.Lot | Price | B.Lot | B.Freq dari trade book, dengan penunjuk Net Dist - Net Acc.
 import { computed, ref } from 'vue'
-import { alurPerMenit, bacaTradebook, jamMenit, lot, posisiAkum, ringkas, warnaHarga } from '../lib/runningTrade.js'
+import { bacaTradebook, dataChart, jamMenit, lot, posisiAkum, warnaHarga } from '../lib/runningTrade.js'
 
-const props = defineProps({ tb: { type: Object, default: null }, transaksi: { type: Array, default: () => [] }, prev: { type: Number, default: null } })
+const props = defineProps({ tb: { type: Object, default: null }, transaksi: { type: Array, default: () => [] }, prev: { type: Number, default: null },
+  intraday: { type: Array, default: () => [] }, tbWaktu: { type: Array, default: () => [] } })
 const tab = ref('chart')
-const alur = computed(() => alurPerMenit(props.transaksi))
 const pos = computed(() => posisiAkum(props.tb))
 const maksTb = computed(() => Math.max(1, ...(props.tb?.harga || []).map(x => Math.max(x.lotHaka, x.lotHaki))))
 const jml = k => (props.tb?.harga || []).reduce((t, x) => t + (x[k] || 0), 0)
 
-// Skala grafik: lebar 320, tinggi 150; batang di sekitar garis nol tengah, harga di sumbu kanan.
-const W = 320, H = 150, PAD = 8
+const W = 320, H = 150, PAD = 8, KANAN = 30
 const g = computed(() => {
-  const a = alur.value
-  if (a.length < 2) return null
-  const m0 = a[0].menit, m1 = a[a.length - 1].menit
-  const x = m => PAD + (m - m0) / Math.max(1, m1 - m0) * (W - 2 * PAD - 30)
-  const hs = a.map(o => o.harga), lo = Math.min(...hs), hi = Math.max(...hs)
+  const c = dataChart(props.intraday, props.tbWaktu, props.transaksi)
+  if (!c) return null
+  const lebarX = W - 2 * PAD - KANAN, span = Math.max(1, c.m1 - c.m0)
+  const x = m => PAD + (m - c.m0) / span * lebarX
+  const hs = c.harga.map(o => o.harga), lo = Math.min(...hs), hi = Math.max(...hs)
   const y = h => hi === lo ? H / 2 : PAD + (hi - h) / (hi - lo) * (H - 2 * PAD)
-  const maksNet = Math.max(1, ...a.map(o => Math.abs(o.net)))
-  const lebar = Math.max(1.5, (W - 2 * PAD - 30) / Math.max(1, m1 - m0) * 0.7)
+  const tinggi = (v, maks) => Math.abs(v) / maks * (H / 2 - PAD)
+  const mL = Math.max(1, ...c.lebar.map(o => Math.abs(o.net))), mT = Math.max(1, ...c.tipis.map(o => Math.abs(o.net)))
+  const batang = (o, maks, w) => ({ x: x(o.menit) - (w > 3 ? 0 : w / 2), w, naik: o.net > 0, h: tinggi(o.net, maks), y: o.net > 0 ? H / 2 - tinggi(o.net, maks) : H / 2 })
+  const jamTengah = c.m0 + Math.round(span / 2)
   return {
-    garis: a.map(o => `${x(o.menit).toFixed(1)},${y(o.harga).toFixed(1)}`).join(' '),
-    batang: a.filter(o => o.net).map(o => ({ x: x(o.menit) - lebar / 2, w: lebar, naik: o.net > 0,
-      y: o.net > 0 ? H / 2 - Math.abs(o.net) / maksNet * (H / 2 - PAD) : H / 2, h: Math.abs(o.net) / maksNet * (H / 2 - PAD) })),
-    lo, hi, mulai: jamMenit(m0), akhir: jamMenit(m1), maksNet,
+    garis: c.harga.length > 1 ? c.harga.map(o => `${x(o.menit).toFixed(1)},${y(o.harga).toFixed(1)}`).join(' ') : '',
+    lebar: c.lebar.map(o => batang(o, mL, Math.max(2, 30 / span * lebarX - 2))),
+    tipis: c.tipis.map(o => batang(o, mT, Math.max(1.2, lebarX / span * 0.7))),
+    lo, hi, mulai: jamMenit(c.m0), tengah: jamMenit(jamTengah), xTengah: x(jamTengah), akhir: jamMenit(c.m1), sumberHarga: c.sumberHarga,
+    adaLebar: c.lebar.length > 0, adaTipis: c.tipis.length > 0,
   }
 })
 </script>
@@ -41,16 +43,19 @@ const g = computed(() => {
 
     <template v-if="tab === 'chart'">
       <svg v-if="g" :viewBox="`0 0 ${W} ${H + 18}`" class="gr" role="img" aria-label="Harga dan nilai bersih per menit">
-        <line :x1="PAD" :x2="W - 30" :y1="H / 2" :y2="H / 2" class="nol" />
-        <rect v-for="(r, i) in g.batang" :key="i" :x="r.x" :y="r.y" :width="r.w" :height="Math.max(0.8, r.h)" :class="r.naik ? 'nb' : 'ns'" />
-        <polyline :points="g.garis" class="harga" />
+        <line :x1="PAD" :x2="W - KANAN" :y1="H / 2" :y2="H / 2" class="nol" />
+        <rect v-for="(r, i) in g.lebar" :key="'l' + i" :x="r.x" :y="r.y" :width="r.w" :height="Math.max(0.8, r.h)" :class="['lebar', r.naik ? 'nb' : 'ns']" />
+        <rect v-for="(r, i) in g.tipis" :key="'t' + i" :x="r.x" :y="r.y" :width="r.w" :height="Math.max(0.8, r.h)" :class="r.naik ? 'nb' : 'ns'" />
+        <polyline v-if="g.garis" :points="g.garis" class="harga" />
         <text :x="W - 2" y="12" class="ax">{{ g.hi.toLocaleString('id-ID') }}</text>
         <text :x="W - 2" :y="H - 2" class="ax">{{ g.lo.toLocaleString('id-ID') }}</text>
         <text :x="PAD" :y="H + 14" class="ax kiri">{{ g.mulai }}</text>
-        <text :x="W - 30" :y="H + 14" class="ax">{{ g.akhir }}</text>
+        <text :x="g.xTengah" :y="H + 14" class="ax tengah">{{ g.tengah }}</text>
+        <text :x="W - KANAN" :y="H + 14" class="ax">{{ g.akhir }}</text>
       </svg>
-      <p v-if="g" class="ket"><span class="dot harga"></span>Harga <span class="dot nb"></span>Net Buy <span class="dot ns"></span>Net Sell · batang tertinggi Rp{{ ringkas(g.maksNet) }}; dari transaksi yang terkumpul sejak {{ g.mulai }}</p>
-      <p v-else class="ket">Grafik muncul setelah transaksi terkumpul lebih dari satu menit. Saham di daftar pantau terkumpul tiap 25 detik.</p>
+      <p v-if="g" class="ket"><span class="dot harga"></span>Harga{{ g.sumberHarga === 'stockbit' ? ' per menit (Stockbit)' : ' (transaksi terkumpul)' }}
+        <span class="dot nb"></span>Net Buy <span class="dot ns"></span>Net Sell (lot)<template v-if="g.adaLebar">; batang lebar = per 30 menit seharian</template><template v-if="g.adaTipis">, batang tipis = per menit dari transaksi yang terkumpul</template>.</p>
+      <p v-else class="ket">Data grafik belum tersedia.</p>
     </template>
 
     <template v-else>
@@ -98,7 +103,8 @@ const g = computed(() => {
 .nol{stroke:var(--rule);stroke-width:1}
 .harga{fill:none;stroke:var(--viz-a);stroke-width:1.6}
 .nb{fill:var(--good)}.ns{fill:var(--strong)}
-.ax{font:9.5px var(--f-data);fill:var(--ink-2);text-anchor:end}.ax.kiri{text-anchor:start}
+.ax{font:9.5px var(--f-data);fill:var(--ink-2);text-anchor:end}.ax.kiri{text-anchor:start}.ax.tengah{text-anchor:middle}
+.lebar{opacity:.35}
 .ket,.cara{margin:0;font-size:11.5px;color:var(--ink-2)}
 .dot{display:inline-block;width:8px;height:8px;border-radius:2px;margin:0 3px 0 6px;vertical-align:middle}
 .dot.harga{background:var(--viz-a)}.dot.nb{background:var(--good)}.dot.ns{background:var(--strong)}
