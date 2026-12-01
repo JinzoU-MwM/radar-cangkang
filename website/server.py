@@ -7202,6 +7202,21 @@ SINKRON_STATE = {"peer": None, "at": None, "ok": None, "ditarik": 0, "dikirim": 
 _sinkron_lock = threading.Lock()
 
 
+def sinkron_pasang(body) -> tuple[int, dict]:
+    """POST /api/sinkron/pasang (jaringan pribadi): pasang kunci sinkron sekali dari peer, supaya kunci tidak perlu disalin
+    lewat ssh/scp. Hanya bila server belum punya kunci; kunci yang sudah ada tidak bisa diganti lewat sini."""
+    k = str((body or {}).get("kunci") or "").strip() if isinstance(body, dict) else ""
+    if not re.fullmatch(r"[A-Za-z0-9_\-]{32,128}", k):
+        return 400, {"error": "Kunci harus 32-128 karakter huruf, angka, - atau _."}
+    lama = sinkron_kunci()
+    if lama:
+        if hmac.compare_digest(lama, k):
+            return 200, {"ok": True, "pesan": "Kunci sinkron sudah terpasang dan sama."}
+        return 409, {"error": "Server sudah punya kunci sinkron lain; ganti manual di website/.sinkron-kunci."}
+    tulis_rahasia(SINKRON_KUNCI_PATH, k)
+    return 200, {"ok": True, "pesan": "Kunci sinkron terpasang."}
+
+
 def sinkron_kunci() -> str | None:
     k = read_token(SINKRON_KUNCI_PATH)
     return k if k and len(k) >= 16 else None
@@ -7554,6 +7569,11 @@ class Handler(BaseHTTPRequestHandler):
                 return
             path = urllib.parse.urlparse(self.path).path.strip("/")
             parts = path.split("/")
+            if path == "api/sinkron/pasang" and method == "POST":
+                # Sudah dijamin bukan domain publik dan dari jaringan pribadi (pemeriksaan di atas).
+                code, res = sinkron_pasang(self.read_json())
+                self.reply_json(res, code)
+                return
             if path.startswith("api/sinkron/"):
                 if self.sinkron_tolak():
                     return
