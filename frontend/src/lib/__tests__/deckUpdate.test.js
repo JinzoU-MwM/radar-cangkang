@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import PptxGenJS from 'pptxgenjs'
 import { THEMES } from '../deckThemes.js'
-import { awalPeriode, dalamPeriode, hargaPeriode, susunUpdate, kalimatUpdate, buildUpdateDeck, updateFileName } from '../deckUpdate.js'
+import { tglWib, collectUpdate, awalPeriode, dalamPeriode, hargaPeriode, susunUpdate, kalimatUpdate, buildUpdateDeck, updateFileName } from '../deckUpdate.js'
 
 const NOW = Date.parse('2026-12-01T10:00:00Z')
 // Data contoh rekaan untuk uji (bukan emiten/angka sungguhan).
@@ -52,6 +52,25 @@ describe('update perkembangan', () => {
     const U = susunUpdate({ t: 'ABCD', rows: [], bars: BARS, hari: 7, now: NOW })
     expect(kalimatUpdate(U)).toMatch(/tidak ada berita/)
     expect(buildUpdateDeck(PptxGenJS, U, Object.values(THEMES).flat()[0]).slides.length).toBe(4)
+  })
+
+  it('tanggal mengikuti WIB, bukan UTC', () => {
+    expect(tglWib(Date.parse('2026-12-01T22:30:00Z'))).toBe('2026-12-02')   // 05.30 WIB 2 Des
+    expect(tglWib(Date.parse('2026-12-01T16:59:00Z'))).toBe('2026-12-01')   // 23.59 WIB 1 Des
+  })
+
+  it('emiten di luar radar memakai berita-saham, tanpa memanggil laporan radar', async () => {
+    const dipanggil = []
+    const api = { get: async (p, q) => { dipanggil.push(p)
+      if (p === '/api/berita-saham') return { nama: 'PT Abcd Tbk. ', items: ROWS.filter(u => u.id !== 'n-1') }
+      if (p === '/api/ohlc') return { bars: BARS }
+      throw new Error('tidak tersedia di versi publik') } }
+    const U = await collectUpdate('ABCD', 30, { store: { items: [], updates: [] }, api, now: NOW })
+    expect(dipanggil).not.toContain('/api/reports')
+    expect(U.name).toBe('PT Abcd Tbk.')
+    expect(U.nRep).toBe(2)
+    expect(U.harga.akhir).toBe(120)
+    expect(U.radar).toBe(false)
   })
 
   it('nama berkas', () => {

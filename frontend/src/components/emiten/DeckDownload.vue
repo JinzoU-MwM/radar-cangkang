@@ -17,6 +17,8 @@ const props = defineProps({
   // Paket presentasi tambahan dengan pemilih tema yang sama, mis. [{ k: 'u7', label: 'presentasi update 1 minggu' }].
   // Tiap paket mendapat tombol .pptx/.pdf (dan versi infografis bila infografis); build menerima paket: k.
   paket: { type: Array, default: () => [] },
+  // false: tombol presentasi utama disembunyikan, hanya paket (mis. emiten di luar radar).
+  utama: { type: Boolean, default: true },
 })
 const LAST_KEY = 'radar-cangkang.deckTheme.last'
 const readLast = () => { try { return localStorage.getItem(LAST_KEY) || '' } catch { return '' } }
@@ -85,6 +87,7 @@ async function download(kind = 'pptx', variant = '', paket = '') {
       </button>
     </div>
 
+    <template v-if="utama">
     <h3 v-if="judul" class="lbl sub">{{ judul }}</h3>
     <div class="gos">
       <button type="button" class="btn go" :disabled="!!busy" @click="download('pptx')">
@@ -102,6 +105,7 @@ async function download(kind = 'pptx', variant = '', paket = '') {
         </button>
       </template>
     </div>
+    </template>
     <template v-for="p in paket" :key="p.k">
       <h3 class="lbl sub">{{ p.judul || p.label }}</h3>
       <div class="gos">

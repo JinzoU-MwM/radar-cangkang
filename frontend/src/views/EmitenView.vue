@@ -58,8 +58,9 @@ const valid = computed(() => /^[A-Z]{4}$/.test(T.value))
 // Tab yang hanya berisi data radar/story; untuk kode bebas ditulis "belum ada".
 const RADAR_ONLY = ['ringkasan', 'story']
 
-// Saham di luar radar (hasil pencarian) hanya menampilkan berita terakhir dan analisanya.
-const TABS_TAMPIL = computed(() => known.value ? TABS : TABS.filter(t => t.id === 'berita'))
+// Saham di luar radar (hasil pencarian) menampilkan berita terakhir dan analisanya, plus unduhan presentasi update
+// perkembangan (presentasi lengkap butuh data radar: pengendali, aset, story).
+const TABS_TAMPIL = computed(() => known.value ? TABS : TABS.filter(t => t.id === 'berita' || t.id === 'download'))
 const tab = computed(() => TABS_TAMPIL.value.some(t => t.id === route.query.tab) ? route.query.tab : known.value ? 'ringkasan' : 'berita')
 function pick(id) { router.replace({ query: { ...route.query, tab: id } }) }
 
@@ -209,7 +210,7 @@ watch(() => props.ticker, t => loadStories([t]).catch(() => {}))
         <TabProfil v-else-if="tab === 'profil'" :ticker="T" />
         <TabIntel v-else-if="tab === 'intel'" :ticker="T" />
         <TabBerita v-else-if="tab === 'berita'" :ticker="T" />
-        <TabDownload v-else-if="tab === 'download'" :ticker="T" />
+        <TabDownload v-else-if="tab === 'download'" :ticker="T" :di-radar="known" />
       </div>
     </template>
 
