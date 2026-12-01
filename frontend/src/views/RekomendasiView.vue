@@ -19,7 +19,7 @@ const kel = ref('non')
 // Tab halaman: Rekomendasi (daftar harian) dan Wawasan (ilmu yang masih kurang di setiap menu Radar, lib/wawasan.js).
 // IHSG, Harmonic Pattern, dan Running Trade (dulu menu sendiri) kini tab di halaman ini; ?hal= menyimpan tab supaya
 // tautan dan muat ulang tetap. Rekomendasi tetap tab bawaan.
-const HALAMAN = [{ k: 'rek', nama: 'Rekomendasi' }, { k: 'ihsg', nama: 'IHSG' }, { k: 'harmonic', nama: 'Harmonic Pattern' },
+const HALAMAN = [{ k: 'rek', nama: 'Rekomendasi Harian' }, { k: 'ihsg', nama: 'IHSG' }, { k: 'harmonic', nama: 'Harmonic Pattern' },
   { k: 'rt', nama: 'Running Trade' }, { k: 'wawasan', nama: 'Wawasan' }]
 const route = useRoute(), router = useRouter()
 const hal = ref(HALAMAN.some(x => x.k === route.query.hal) ? route.query.hal : 'rek')
