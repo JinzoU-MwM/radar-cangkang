@@ -10,19 +10,21 @@ const big = v => v == null ? '–' : v >= 1e12 ? `Rp${n(v / 1e12, 2)} T` : `Rp${
 const tgl = s => s ? new Date(String(s).slice(0, 10) + 'T00:00:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : ''
 const KUAT = { Kuat: 't-strong', Sedang: 't-warn', Lemah: 't-calm' }
 const JENIS = [['goPrivate', 'Go private'], ['tender', 'Tender / buyback'], ['paksa', 'Pailit / delisting paksa'], ['tambah', 'Tambah saham publik'], ['sanksi', 'Suspensi']]
+// Lembar saham ringkas: "4,9 jt", "<0,1 jt", "1,2 M".
+const lembar = v => v == null ? '–' : v >= 1e9 ? `${n(v / 1e9, 2)} M` : v < 1e5 ? '<0,1 jt' : `${n(v / 1e6, 1)} jt`
 const premi = v => v == null ? '' : `${v >= 0 ? '+' : ''}${n(v * 100, 1)}% dari harga terakhir`
 const beritaDari = r => JENIS.flatMap(([k, l]) => (r.berita?.[k] || []).map(b => ({ ...b, jenis: l }))).slice(0, 3)
 </script>
 
 <template>
   <section class="dl" aria-label="Potensi delisting">
-    <p class="small ket">Calon delisting lewat <b>go private dan buyback</b> (pengendali membeli kembali saham publik lewat tender offer), bukan delisting paksa karena pailit. Saham dengan free float di bawah 15% yang pengendalinya tampak memilih keluar dari bursa daripada memenuhi aturan free float BEI. Polanya seperti IBST, EDGE, dan BTPN (SMBC Indonesia: go private, tender offer Rp4.500 per saham): pengendali hampir 100%, pemegang saham terus berkurang karena saham publik diserap, perusahaan masih laba, serta berita go private atau tender offer. Rencana menambah saham publik, rugi, dan berita pailit/PKPU mengurangi skor. Skor minimal 5; skor 10 ke atas ditandai kuat.</p>
-    <p v-if="d" class="small muted">{{ d.aturan }} Dinilai {{ d.dinilai }} saham; {{ d.ffKecil }} punya free float di bawah 15%.</p>
+    <p class="small ket">Calon delisting lewat <b>go private dan buyback</b> (pengendali membeli kembali saham publik lewat tender offer), bukan delisting paksa karena pailit. Kriteria: free float di bawah {{ d?.ffCalon ?? 10 }}% (jauh dari minimum 15%, pengendali tidak mau repot memenuhinya), pemegang saham sedikit dan terus berkurang, saham beredar dan saham publik sedikit (buyback murah), tidak ada transaksi berarti (tidak ada yang menjual), pengendali hampir 100% (lebih kuat bila pengendali asing), perusahaan masih laba, serta berita go private atau tender offer sukarela. Polanya seperti IBST, EDGE, SUPR, SCPI, dan BTPN (SMBC Indonesia: tender offer Rp4.500 per saham). Rugi, bantahan delisting, dan berita pailit/PKPU mengurangi skor. Free float kecil karena aksi korporasi baru yang mendilusi publik (rights issue, private placement, refloat, inbreng, konversi utang jadi saham, penerbitan saham baru, merger, tender wajib pengendali baru, lonjakan jumlah pemegang, seperti FORU) tidak dimasukkan. Skor minimal 5; skor 10 ke atas ditandai kuat.</p>
+    <p v-if="d" class="small muted">{{ d.aturan }} Dinilai {{ d.dinilai }} saham; {{ d.ffKecil }} punya free float di bawah {{ d.ffCalon ?? 15 }}%<template v-if="d.nDikecualikan">, {{ d.nDikecualikan }} di antaranya dikecualikan karena aksi korporasi</template>.</p>
     <p v-if="!d" class="small muted">Daftar potensi delisting belum dihitung; muncul pada perhitungan rekomendasi berikutnya (00.01 WIB).</p>
     <p v-else-if="!d.rows?.length" class="small muted">Belum ada saham yang memenuhi syarat hari ini.</p>
     <div v-else class="tabel">
       <table>
-        <thead><tr><th>Saham</th><th class="n">Skor</th><th class="n">Harga</th><th class="n">Free float</th><th class="n">Harga tender</th><th>Pengendali</th><th class="n">Pemegang saham</th><th>Alasan</th><th>Tenggat aturan</th></tr></thead>
+        <thead><tr><th>Saham</th><th class="n">Skor</th><th class="n">Harga</th><th class="n">Free float</th><th class="n">Saham publik</th><th class="n">Harga tender</th><th>Pengendali</th><th class="n">Pemegang saham</th><th>Alasan</th><th>Tenggat aturan</th></tr></thead>
         <tbody>
           <tr v-for="r in d.rows" :key="r.t">
             <td><RouterLink class="ticker" :to="'/emiten/' + r.t">{{ r.t }}</RouterLink><span class="small muted nm">{{ r.nama }}</span>
@@ -30,6 +32,7 @@ const beritaDari = r => JENIS.flatMap(([k, l]) => (r.berita?.[k] || []).map(b =>
             <td class="n"><b>{{ r.skor }}</b><span class="tag" :class="KUAT[r.kuat]">{{ r.kuat }}</span></td>
             <td class="n">{{ rp(r.harga) }}<span v-if="r.ubah1m != null" class="small muted nm">{{ r.ubah1m > 0 ? '+' : '' }}{{ n(r.ubah1m) }}% 1B</span></td>
             <td class="n">{{ n(r.ff, 2) }}%<span class="small muted nm">{{ r.ffSumber }}</span></td>
+            <td class="n">{{ lembar(r.sahamPublik) }}<span v-if="r.saham" class="small muted nm">dari {{ lembar(r.saham) }}</span></td>
             <td class="n">
               <template v-if="r.hargaTender"><b>{{ rp(r.hargaTender.harga) }}</b><span class="small nm" :class="r.hargaTender.premi >= 0 ? 'pos' : 'neg'">{{ premi(r.hargaTender.premi) }}</span>
                 <span class="small muted nm">disebut {{ tgl(r.hargaTender.date) }}</span></template>
@@ -50,6 +53,12 @@ const beritaDari = r => JENIS.flatMap(([k, l]) => (r.berita?.[k] || []).map(b =>
         </tbody>
       </table>
     </div>
+    <details v-if="d?.dikecualikan?.length" class="kec">
+      <summary class="small">Dikecualikan karena aksi korporasi ({{ d.nDikecualikan }})</summary>
+      <ul class="small muted">
+        <li v-for="x in d.dikecualikan" :key="x.t"><RouterLink :to="'/emiten/' + x.t"><b>{{ x.t }}</b></RouterLink> free float {{ n(x.ff, 2) }}%: {{ x.alasan }}</li>
+      </ul>
+    </details>
     <p class="small muted">Free float "perkiraan" = 100% dikurangi pemegang saham 5% ke atas (bila Stockbit tidak mencantumkan free float). Jumlah pemegang saham dari data bulanan KSEI di profil Stockbit. Emiten yang baru tercatat kurang dari setahun belum wajib memenuhi aturan ini. Harga tender diambil dari judul atau ringkasan berita; pastikan di keterbukaan resmi. Ini indikasi, bukan kepastian; keputusan go private ada di pengendali, RUPS, dan BEI. Saham calon go private bisa disuspensi selama proses, dan harga tender tidak selalu di atas harga beli Anda.</p>
   </section>
 </template>
@@ -70,5 +79,6 @@ th{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-
 .al li{margin:1px 0}
 .brt{margin-top:6px}
 .neg{color:var(--strong)}
+.kec ul{margin:6px 0 0;padding-left:18px}
 .pos{color:var(--good)}
 </style>
