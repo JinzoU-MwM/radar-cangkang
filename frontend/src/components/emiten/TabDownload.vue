@@ -8,6 +8,7 @@ import { collectDeck } from '../../lib/deckData.js'
 import { buildDeck, deckFileName } from '../../lib/deck.js'
 import { buildInfoDeck, infoFileName } from '../../lib/deckInfo.js'
 import { sectorOf, pickTheme } from '../../lib/deckThemes.js'
+import { collectUpdate, buildUpdateDeck, updateFileName } from '../../lib/deckUpdate.js'
 import DeckDownload from './DeckDownload.vue'
 import InfografisInteraktif from './InfografisInteraktif.vue'
 
@@ -47,8 +48,22 @@ const SECTIONS = [
 // Nomor slide berurutan lintas bagian (sampul tidak dihitung).
 const NUMBERED = SECTIONS.reduce((acc, [sec, items]) => { const start = acc.n; acc.list.push([sec, items.map((x, k) => [start + k + 1, ...x])]); acc.n += items.length; return acc }, { n: 0, list: [] }).list
 
+// Presentasi update perkembangan: hanya berita, keterbukaan, dan harga 1 minggu / 1 bulan terakhir (lib/deckUpdate.js).
+const PAKET = [
+  { k: 'u7', hari: 7, label: 'presentasi update perkembangan 1 minggu', judul: 'Update perkembangan 1 minggu' },
+  { k: 'u30', hari: 30, label: 'presentasi update perkembangan 1 bulan', judul: 'Update perkembangan 1 bulan' },
+]
+
 // variant 'info' = versi infografis: poster A4 portrait 2 halaman (lib/deckInfo.js), bukan slide 16:9.
-async function build({ PptxGenJS, choose, lastId, onStep, variant }) {
+async function build({ PptxGenJS, choose, lastId, onStep, variant, paket }) {
+  const pk = PAKET.find(x => x.k === paket)
+  if (pk) {
+    const U = await collectUpdate(props.ticker, pk.hari, { store, api, storyOf, onStep })
+    const theme = pickTheme(U.sector.id, { lastId, choose })
+    onStep('Menyusun slide')
+    const info = variant === 'info'
+    return { pres: buildUpdateDeck(PptxGenJS, U, theme, { info }), file: updateFileName(props.ticker, pk.hari, U.date, theme, info), theme, sector: U.sector.label }
+  }
   const d = await collectDeck(props.ticker, { store, api, storyOf, getBenchmark, onStep })
   const theme = pickTheme(d.sector.id, { lastId, choose })
   onStep('Menyusun slide')
@@ -69,7 +84,8 @@ async function build({ PptxGenJS, choose, lastId, onStep, variant }) {
         <button type="button" class="btn ig-btn" @click="interaktif = true">
           <b>Buka infografis interaktif</b><small>angka berjalan, analogi rumah, simulasi skenario, garis waktu yang bisa diklik</small>
         </button>
-        <DeckDownload :sector-id="guess.id" :build="build" :infografis="true" />
+        <DeckDownload :sector-id="guess.id" :build="build" :infografis="true" :paket="PAKET"
+          label="presentasi lengkap" judul="Presentasi lengkap (analisa penuh)" />
       </div>
 
       <div class="pane">
@@ -80,6 +96,9 @@ async function build({ PptxGenJS, choose, lastId, onStep, variant }) {
             <li v-for="[n, a, b] in items" :key="a"><span class="n">{{ n }}</span><b>{{ a }}</b><small>{{ b }}</small></li>
           </ol>
         </div>
+        <h4 class="sh">Update perkembangan (1 minggu / 1 bulan)</h4>
+        <p class="muted upd">Presentasi singkat berisi kabar terbaru saja: ringkasan angka, linimasa berita dan keterbukaan Stockbit Reports dalam periode,
+          pergerakan harga dibanding penutupan sebelum periode, hal yang perlu dipantau, dan kesimpulan. Analisa penuh tetap di presentasi lengkap.</p>
         <p class="muted note">Versi infografis: poster vertikal A4 dua halaman (angka kunci berikon, diagram transaksi, rekomendasi, aset dalam angka, garis waktu, katalis vs risiko, peta harga), hampir tanpa paragraf. Slide tanpa data dilewati otomatis. Data diambil saat tombol ditekan, sama dengan yang tampil di tab lain.</p>
       </div>
     </div>
@@ -100,6 +119,7 @@ async function build({ PptxGenJS, choose, lastId, onStep, variant }) {
 .slides b{font-size:13px}
 .slides small{font-size:11px;opacity:.7}
 .note{margin:12px 0 0;font-size:12px}
+.upd{margin:0 0 4px;font-size:12px}
 .ig-btn{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;margin-bottom:14px;padding:12px 14px;text-align:left;background:var(--accent);color:var(--accent-ink,#fff);border:0;border-radius:4px;cursor:pointer}
 .ig-btn b{font-size:15px}.ig-btn small{opacity:.85}
 @media (max-width:760px){
