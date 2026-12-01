@@ -4,7 +4,7 @@ import { judulHalaman } from '../judulHalaman.js'
 describe('judul tab per halaman', () => {
   it('menu dan halaman emiten', () => {
     expect(judulHalaman({ name: 'berita' })).toBe('Berita · Radar Backdoor')
-    expect(judulHalaman({ name: 'seasonality' })).toBe('IHSG · Radar Backdoor')
+    expect(judulHalaman({ name: 'rekomendasi' })).toBe('Rekomendasi · Radar Backdoor')
     expect(judulHalaman({ name: 'emiten', params: { ticker: 'pack' } })).toBe('PACK · Radar Backdoor')
   })
   it('rute tak dikenal atau kode tidak sah memakai nama situs saja', () => {

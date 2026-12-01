@@ -75,7 +75,7 @@ const MENU = [
     ],
   },
   {
-    id: 'kandidat', menu: 'Kandidat', rute: '/kandidat',
+    id: 'kandidat', menu: 'Kandidat', rute: null,
     inti: 'Kandidat menyaring emiten yang berciri cangkang. Ciri itu perlu dibaca bersama aturan bursa supaya tidak terjebak di saham yang sulit diperdagangkan.',
     sudah: ['Pemindaian ciri cangkang: saham beredar sedikit, porsi publik kecil, nilai pasar kecil', 'POV AH: emiten dengan ciri serupa', 'Saham HSC dan Saham 50 di menu IHSG'],
     kurang: [

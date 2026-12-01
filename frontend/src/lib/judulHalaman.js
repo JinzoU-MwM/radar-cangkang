@@ -3,8 +3,8 @@
 
 export const NAMA_SITUS = 'Radar Backdoor'
 const NAMA_RUTE = {
-  monitor: 'Monitor', kandidat: 'Kandidat', berita: 'Berita',
-  rekomendasi: 'Rekomendasi', seasonality: 'IHSG', bandingkan: 'Bandingkan',
+  monitor: 'Monitor', berita: 'Berita',
+  rekomendasi: 'Rekomendasi', bandingkan: 'Bandingkan',
 }
 
 export function judulHalaman(rute) {
