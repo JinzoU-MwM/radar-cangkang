@@ -123,7 +123,7 @@ async function unduh(k, menu, bergambar = false) {
         <div class="kondisi" :class="'f-' + kondisi.fase">
           <p class="fase"><span class="lbl-f">Kondisi pasar sekarang</span> <b>{{ kondisi.label }}</b></p>
           <ul><li v-for="(x, i) in kondisi.fakta" :key="i">{{ x }}</li></ul>
-          <p class="small muted">Urutan di bawah dipilih untuk fase ini dan ikut berubah saat fase IHSG berganti. <RouterLink to="/seasonality" class="buka">Lihat analisa IHSG</RouterLink></p>
+          <p class="small muted">Urutan di bawah dipilih untuk fase ini dan ikut berubah saat fase IHSG berganti. <RouterLink to="/rekomendasi?hal=ihsg" class="buka">Lihat analisa IHSG</RouterLink></p>
         </div>
         <p class="lbl judul-sek">Paling penting dipelajari sekarang</p>
         <ol class="urut">
