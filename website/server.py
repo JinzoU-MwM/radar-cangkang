@@ -7421,7 +7421,13 @@ def sinkron_loop() -> None:
     time.sleep(60)
     while True:
         if sinkron_peer() and sinkron_kunci():
-            sinkron_jalan()
+            hasil = sinkron_jalan()
+            # Mode ikut hanya sekali sehari: bila gagal (mis. berkas sedang dibuka di Windows), ulangi tiap 2 menit, maks. 3x.
+            for _ in range(3):
+                if hasil.get("ok") is not False or not sinkron_ikut():
+                    break
+                time.sleep(120)
+                hasil = sinkron_jalan()
         jam = sinkron_ikut()
         if jam:
             berikut = sinkron_berikut(datetime.now(WIB), jam)
