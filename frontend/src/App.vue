@@ -123,7 +123,7 @@ onBeforeUnmount(() => { clearInterval(timer); removeEventListener('keydown', onK
   <div class="shell" :class="{ penuh }">
     <nav v-show="!penuh" class="rail" aria-label="Menu utama">
       <div class="brand">
-        <img src="/favicon.svg" alt="" width="30" height="30" class="logo" />
+        <img src="/favicon.svg?v=20261201" alt="" width="30" height="30" class="logo" />
         <b>Radar Backdoor</b>
         <span>Pengambilalihan emiten · BEI</span>
       </div>
