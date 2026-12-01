@@ -11,6 +11,8 @@ import RtArus from '../components/RtArus.vue'
 import RtSinyal from '../components/RtSinyal.vue'
 import { jedaSegar, kelasArus, kelasPeristiwa, kelasSinyal, ketPeristiwa, labelSkor, lot, porsiHaka, ringkasSinyal, rp } from '../lib/runningTrade.js'
 
+// tertanam: tampil sebagai tab di halaman Rekomendasi (judul halaman disembunyikan).
+defineProps({ tertanam: { type: Boolean, default: false } })
 const route = useRoute(), router = useRouter()
 const kode = ref(String(route.query.t || '').toUpperCase())
 // Tiga tab: analisa satu saham, screening algo, dan potensi lanjut naik besok (?tab=).
@@ -87,7 +89,7 @@ const porsi = computed(() => porsiHaka(a.value))
 <template>
   <div class="rt">
     <header class="kepala">
-      <h1>Running Trade</h1>
+      <h1 v-if="!tertanam">Running Trade</h1>
       <p class="small muted ket">Transaksi berjalan satu saham, order book, dan tanda transaksi algoritma: lot yang sama berulang, jeda teratur, dan HAKA yang langsung disusul HAKI. Hanya tanda dari data transaksi, bukan bukti siapa pelakunya. Cara masuk di saham seperti ini ada di Rekomendasi › Wawasan › "Cara masuk saham yang digerakkan algo".</p>
     </header>
     <nav class="tabs" role="tablist" aria-label="Bagian Running Trade">
