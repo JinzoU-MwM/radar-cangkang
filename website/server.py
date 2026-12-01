@@ -7195,6 +7195,10 @@ def _kandidat(cfg: dict, fresh: bool = False) -> dict:
 # sama di kedua mesin. Cukup satu sisi yang punya .sinkron-peer (sisi itu menarik dan mengirim); sisi lain hanya perlu
 # kunci dan harus bisa dijangkau (server dijalankan dengan --lan). Aturan gabung ada di sinkron.py.
 SINKRON_PEER_PATH = ROOT / ".sinkron-peer"
+# .sinkron-ikut (cukup di laptop) berisi jam sinkron, mis. "16:00": mode ikut peer. Berkas hasil hitungan hanya ditarik
+# (semua yang berbeda dari peer), token hanya ditarik, data tim tetap digabung dua arah memakai waktu suntingan.
+# Jadwal Senin-Jumat pada jam itu, ditambah sekali saat server menyala. Tanpa berkas ini: dua arah tiap SINKRON_GAP.
+SINKRON_IKUT_PATH = ROOT / ".sinkron-ikut"
 SINKRON_KUNCI_PATH = ROOT / ".sinkron-kunci"
 SINKRON_GAP = 10 * 60
 SINKRON_MAKS_BODY = 64_000_000
@@ -7220,6 +7224,27 @@ def sinkron_pasang(body) -> tuple[int, dict]:
 def sinkron_kunci() -> str | None:
     k = read_token(SINKRON_KUNCI_PATH)
     return k if k and len(k) >= 16 else None
+
+
+def sinkron_ikut() -> list[tuple[int, int]]:
+    """Jam sinkron mode ikut dari .sinkron-ikut ("16:00", boleh beberapa dipisah koma/spasi); [] = mode biasa."""
+    try:
+        teks = SINKRON_IKUT_PATH.read_text(encoding="utf-8")
+    except OSError:
+        return []
+    jam = sorted({(int(h), int(m)) for h, m in re.findall(r"\b([01]?\d|2[0-3])[:.]([0-5]\d)\b", teks)})
+    return jam
+
+
+def sinkron_berikut(now: datetime, jam: list[tuple[int, int]]) -> datetime:
+    """Jadwal sinkron mode ikut berikutnya: jam pada .sinkron-ikut, Senin-Jumat."""
+    for hari in range(8):
+        d = now + timedelta(days=hari)
+        for h, m in jam:
+            t = d.replace(hour=h, minute=m, second=0, microsecond=0)
+            if t > now and t.weekday() < 5:
+                return t
+    return now + timedelta(days=1)
 
 
 def sinkron_peer() -> str | None:
@@ -7349,7 +7374,11 @@ def sinkron_sekali(awal: bool = False) -> dict:
     if not (peer and kunci):
         raise RuntimeError("Sinkron belum diatur (.sinkron-peer dan .sinkron-kunci).")
     m = _sinkron_http(peer, kunci, "api/sinkron/manifest")
-    tarik, kirim = SK.rencana(SK.manifest(ROOT), m.get("berkas") or {})
+    ikut = bool(sinkron_ikut())
+    if ikut:
+        tarik, kirim = SK.rencana_ikut(SK.manifest(ROOT), m.get("berkas") or {}), []
+    else:
+        tarik, kirim = SK.rencana(SK.manifest(ROOT), m.get("berkas") or {})
     for rel in tarik:
         r = _sinkron_http(peer, kunci, "api/sinkron/berkas?p=" + urllib.parse.quote(rel))
         if r.get("b64") is not None:
@@ -7366,9 +7395,10 @@ def sinkron_sekali(awal: bool = False) -> dict:
         t = (_sinkron_http(peer, kunci, "api/sinkron/token") or {}).get("token")
         if _exp_token(t) > _exp_token(read_token(TOKEN_PATH)):
             token_tulis(t)
-    elif arah == "kirim":
+    elif arah == "kirim" and not ikut:      # mode ikut: token tidak pernah dikirim ke peer
         _sinkron_http(peer, kunci, "api/sinkron/token", {"token": read_token(TOKEN_PATH)})
-    return {"ditarik": len(tarik), "dikirim": len(kirim), "data": n, "token": arah}
+    return {"ditarik": len(tarik), "dikirim": len(kirim), "data": n, "token": arah if arah != "kirim" or not ikut else "",
+            "mode": "ikut" if ikut else "dua arah"}
 
 
 def sinkron_jalan(awal: bool = False) -> dict:
@@ -7392,7 +7422,17 @@ def sinkron_loop() -> None:
     while True:
         if sinkron_peer() and sinkron_kunci():
             sinkron_jalan()
-        time.sleep(SINKRON_GAP)
+        jam = sinkron_ikut()
+        if jam:
+            berikut = sinkron_berikut(datetime.now(WIB), jam)
+            SINKRON_STATE["berikut"] = berikut.strftime("%Y-%m-%d %H:%M")
+            # Tidur bertahap (maks. 10 menit) supaya perubahan .sinkron-ikut ikut terbaca.
+            time.sleep(max(1.0, min(SINKRON_GAP, (berikut - datetime.now(WIB)).total_seconds())))
+            while sinkron_ikut() and datetime.now(WIB) < berikut:
+                time.sleep(max(1.0, min(SINKRON_GAP, (berikut - datetime.now(WIB)).total_seconds())))
+        else:
+            SINKRON_STATE["berikut"] = None
+            time.sleep(SINKRON_GAP)
 
 
 def tender_data(cfg: dict, fresh: bool = False) -> dict:

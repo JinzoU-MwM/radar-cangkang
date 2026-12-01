@@ -20,6 +20,8 @@ DAFTAR_BERKAS = (
     ".recovery.json", ".saham50.json", ".saham50-riwayat.json", ".lk-laporan.json", ".lk-kuartal.json",
     ".lk-keystats.json", ".bei-kode.json", ".sektor.json", ".profil-indeks.json", ".ihsg.json", ".pov.json",
     ".pindai.json", ".ramalan-log.json", ".kakdr-riwayat.json",
+    # Running Trade (screening, potensi, sinyal) dan rekomendasi harian, supaya laptop menampilkan hasil yang sama.
+    ".algo-screen.json", ".rekomendasi.json", ".audit-monitor.json",
 )
 DAFTAR_FOLDER = (".pov-dalam",)
 TOLERANSI = 2          # detik: selisih mtime lebih kecil dianggap sama
@@ -68,6 +70,12 @@ def rencana(lokal: dict, remote: dict, toleransi: int = TOLERANSI) -> tuple[list
         elif a and (not b or a[0] > b[0] + toleransi):
             kirim.append(rel)
     return tarik, kirim
+
+
+def rencana_ikut(lokal: dict, remote: dict) -> list[str]:
+    """Mode ikut peer (laptop mengikuti server live): semua berkas yang berbeda dari peer (waktu atau ukuran) ditarik,
+    termasuk bila salinan di sini lebih baru; tidak ada berkas yang dikirim. Berkas yang hanya ada di sini dibiarkan."""
+    return [rel for rel in sorted(remote) if berkas_sah(rel) and lokal.get(rel) != remote[rel]]
 
 
 def tulis_atomik(f: Path, isi: bytes, mtime: int | None = None) -> None:

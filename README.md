@@ -126,7 +126,11 @@ Pasang sekali:
 4. Laptop: isi `website/.sinkron-peer` dengan `http://100.x.y.z:8765` (IP Tailscale jni-server).
 5. Sinkron pertama dari laptop (data tim laptop yang berbeda mengikuti jni-server):
    `curl "http://localhost:8765/api/sinkron/sekarang?awal=peer"`. Selanjutnya otomatis; status di `/api/status` → `sinkron`.
-6. Kode laptop otomatis (tiap 10 menit):
+6. Laptop cukup mengikuti live sekali sehari (opsional): isi `website/.sinkron-ikut` dengan jam, mis. `16:00`.
+   Senin-Jumat pada jam itu (dan sekali saat server menyala) berkas hasil hitungan yang berbeda dari jni-server ditarik
+   semua, token hanya ditarik, tidak ada berkas yang dikirim; data tim tetap digabung dua arah. Tanpa berkas ini
+   sinkron berjalan dua arah tiap 10 menit.
+7. Kode laptop otomatis (tiap 10 menit):
    `schtasks /Create /SC MINUTE /MO 10 /TN "Radar Sinkron Kode" /TR "powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File D:\radar-cangkang-baru\deploy\laptop-sinkron.ps1"`.
    Hanya berjalan bila laptop di cabang `main` tanpa perubahan lokal; riwayat di `website/.laptop-sinkron.log`.
 
