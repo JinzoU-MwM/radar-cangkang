@@ -2882,12 +2882,15 @@ class PotensiDelistingTest(unittest.TestCase):
     def test_saham_publik_sepi_dan_pengendali_asing(self):
         ks = {"freeFloat": 0.5, "saham": 800e6, "mcap": 4e11}
         pr = {"pemegang": [["INDUK ASING", 99.5, "JAPAN", "Corporate"]], "jumlah": [["2026-04-30", 600], ["2026-10-31", 590]]}
-        tek = {"ret": {"1M": 0.0, "3M": 0.0}, "volRasio": None}
+        tek = {"ret": {"1M": 0.5, "3M": -1.0}, "volRasio": 0.2}
         r = self.DL.nilai_satu("ZZZB", ks, pr, None, tek)
         teks = " ".join(r["alasan"])
         self.assertEqual(r["sahamPublik"], 4e6)
-        for kata in ("Saham publik hanya", "Saham beredar sedikit", "Tidak ada transaksi", "Pengendali asing"):
+        for kata in ("Saham publik hanya", "Saham beredar sedikit", "sangat sepi", "Pengendali asing"):
             self.assertIn(kata, teks)
+        self.assertEqual(r["suspen"], "")
+        diam = self.DL.nilai_satu("ZZZB", ks, pr, None, {"ret": {"1M": 0.0, "3M": 0.0}, "volRasio": None})
+        self.assertIn("kemungkinan disuspensi", diam["suspen"])               # harga diam 3 bulan tanpa volume
         self.assertIsNone(self.DL.nilai_satu("ZZZC", {"freeFloat": 12.0}, pr))      # free float >= 10%: bukan calon
 
     def test_aksi_korporasi_dan_bantahan(self):
@@ -2914,6 +2917,25 @@ class PotensiDelistingTest(unittest.TestCase):
         self.assertEqual(len(sb["bantah"]), 1)
         out = self.DL.nilai({"FORX": {"freeFloat": 2.6}}, {"FORX": pr}, hari_ini="2026-12-01", skor_min=0)
         self.assertEqual((out["rows"], out["dikecualikan"][0]["t"]), ([], "FORX"))
+
+    def test_acuan_suspensi_dan_kemiripan(self):
+        pr = lambda pct, n: {"pemegang": [["INDUK", pct, "JAPAN", ""]], "jumlah": [["2026-10-31", n]]}
+        ks = {"GOPR": {"freeFloat": 1.0, "saham": 1e9}, "MIRP": {"freeFloat": 1.5, "saham": 1e9},
+              "SUSP": {"freeFloat": 1.2, "saham": 1e9}, "BEDA": {"freeFloat": 9.5, "saham": 2e10}}
+        prs = {"GOPR": pr(99.0, 300), "MIRP": pr(98.5, 350), "SUSP": pr(98.8, 320), "BEDA": {"pemegang": [["PT L", 60.0, "INDONESIA", ""]], "jumlah": [["2026-10-31", 40000]]}}
+        berita = {"GOPR": [{"date": "2026-11-20", "title": "GOPR Siapkan Go Private, Tender Offer Rp900 per Saham"}],
+                  "SUSP": [{"date": "2026-11-02", "title": "Penghentian Sementara Perdagangan Efek"}],
+                  "MIRP": [{"date": "2026-10-01", "title": "Penghentian Sementara Perdagangan Efek"},
+                           {"date": "2026-10-03", "title": "Pencabutan Penghentian Sementara Perdagangan Efek"}]}
+        out = self.DL.nilai(ks, prs, berita_fn=lambda t: berita.get(t, []), hari_ini="2026-12-01", skor_min=0)
+        self.assertEqual([a["t"] for a in out["acuan"]], ["GOPR"])               # sudah go private: acuan, bukan calon
+        self.assertNotIn("GOPR", [r["t"] for r in out["rows"]])
+        self.assertIn("SUSP", [x["t"] for x in out["dikecualikan"]])            # disuspensi: bukan calon
+        mirip = {r["t"]: r["mirip"] for r in out["rows"]}
+        self.assertEqual(mirip["MIRP"]["t"], "GOPR")                             # suspensi sudah dicabut: tetap calon
+        self.assertGreater(mirip["MIRP"]["persen"], mirip["BEDA"]["persen"])
+        nego = self.DL.sinyal_berita([{"date": "2026-11-02", "title": "Pencabutan Penghentian Sementara Perdagangan Efek Hanya di Pasar Negosiasi"}])
+        self.assertTrue(self.DL.status_suspen(nego, None))
 
     def test_free_float_cukup_dilewati_dan_daftar(self):
         ks = {"AAAA": {"freeFloat": 30.0}, "BBBB": {"freeFloat": 0.5, "mcap": 1e11}, "XAAA": {"freeFloat": 0.1}}
