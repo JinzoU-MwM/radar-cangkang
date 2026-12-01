@@ -100,7 +100,7 @@ const yk = k => /terverifikasi/i.test(k || '') ? 'ok' : /indikasi/i.test(k || ''
 const YK_LABEL = { ok: 'terverifikasi', ind: 'indikasi', media: 'disebut media' }
 
 // Perangkat gambar bersama (presentasi + helper slide) untuk semua jenis presentasi unduhan.
-function makeKit(PptxGenJS, d, th, title) {
+export function makeKit(PptxGenJS, d, th, title) {
   const pres = new PptxGenJS()
   pres.layout = 'LAYOUT_16x9'
   pres.author = 'Radar Backdoor'

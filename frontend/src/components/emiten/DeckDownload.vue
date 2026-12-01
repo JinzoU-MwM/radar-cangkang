@@ -10,8 +10,13 @@ const props = defineProps({
   sectorId: { type: String, default: 'umum' },
   build: { type: Function, required: true },
   label: { type: String, default: 'presentasi' },
+  // Judul kecil di atas tombol utama (dipakai bila ada paket lain, mis. 'Presentasi lengkap').
+  judul: { type: String, default: '' },
   // true: tampilkan juga tombol unduh versi infografis (build menerima variant: 'info').
   infografis: { type: Boolean, default: false },
+  // Paket presentasi tambahan dengan pemilih tema yang sama, mis. [{ k: 'u7', label: 'presentasi update 1 minggu' }].
+  // Tiap paket mendapat tombol .pptx/.pdf (dan versi infografis bila infografis); build menerima paket: k.
+  paket: { type: Array, default: () => [] },
 })
 const LAST_KEY = 'radar-cangkang.deckTheme.last'
 const readLast = () => { try { return localStorage.getItem(LAST_KEY) || '' } catch { return '' } }
@@ -26,16 +31,16 @@ const step = ref('')
 const done = ref(null)          // { file, theme, slides, sector }
 
 // kind: 'pptx' atau 'pdf'. PDF digambar ulang dari slide yang sama (jsPDF), jadi isi dan temanya identik.
-async function download(kind = 'pptx', variant = '') {
+async function download(kind = 'pptx', variant = '', paket = '') {
   if (busy.value) return
-  busy.value = kind + variant; done.value = null
+  busy.value = paket + kind + variant; done.value = null
   try {
     step.value = 'Memuat pustaka presentasi'
     const [{ default: PptxGenJS }, pdfLib] = await Promise.all([
       import('pptxgenjs'),
       kind === 'pdf' ? Promise.all([import('jspdf'), import('../../lib/deckPdf.js')]) : null,
     ])
-    const { pres, file: pptxFile, theme, sector } = await props.build({ PptxGenJS, choose: choice.value, lastId: readLast(), onStep: s => { step.value = s }, variant })
+    const { pres, file: pptxFile, theme, sector } = await props.build({ PptxGenJS, choose: choice.value, lastId: readLast(), onStep: s => { step.value = s }, variant, paket })
     let file = pptxFile
     if (kind === 'pdf') {
       const [{ jsPDF }, { deckToPdf, pdfFileName }] = pdfLib
@@ -46,7 +51,7 @@ async function download(kind = 'pptx', variant = '') {
     saveLast(theme.id)
     done.value = { file, theme, slides: pres.slides.length, sector }
   } catch (e) {
-    toast(`Unduhan ${props.label} gagal dibuat: ` + (e?.message || e), true)
+    toast(`Unduhan ${(props.paket.find(x => x.k === paket) || props).label} gagal dibuat: ` + (e?.message || e), true)
   } finally {
     busy.value = false; step.value = ''
   }
@@ -80,6 +85,7 @@ async function download(kind = 'pptx', variant = '') {
       </button>
     </div>
 
+    <h3 v-if="judul" class="lbl sub">{{ judul }}</h3>
     <div class="gos">
       <button type="button" class="btn go" :disabled="!!busy" @click="download('pptx')">
         {{ busy === 'pptx' ? (step || 'Menyiapkan') + '…' : `Unduh ${label} (.pptx)` }}
@@ -96,6 +102,15 @@ async function download(kind = 'pptx', variant = '') {
         </button>
       </template>
     </div>
+    <template v-for="p in paket" :key="p.k">
+      <h3 class="lbl sub">{{ p.judul || p.label }}</h3>
+      <div class="gos">
+        <button v-for="[kind, v] in (infografis ? [['pptx', ''], ['pptx', 'info'], ['pdf', ''], ['pdf', 'info']] : [['pptx', ''], ['pdf', '']])" :key="kind + v"
+          type="button" class="btn go" :class="{ info: v }" :disabled="!!busy" @click="download(kind, v, p.k)">
+          {{ busy === p.k + kind + v ? (step || 'Menyiapkan') + '…' : `Unduh ${p.label}${v ? ' versi infografis' : ''} (.${kind})` }}
+        </button>
+      </div>
+    </template>
     <p v-if="done" class="ok" role="status">
       Tersimpan: <b>{{ done.file }}</b> · {{ done.slides }} {{ /\.pdf$/.test(done.file) ? 'halaman' : 'slide' }} · tema {{ done.theme.name }}<template v-if="done.sector"> ({{ done.sector }})</template>.
       Unduhan berikutnya otomatis memakai varian lain.
@@ -119,5 +134,6 @@ async function download(kind = 'pptx', variant = '') {
 .gos{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .go{width:100%;padding:10px;font-weight:600}
 .ok{margin:10px 0 0;font-size:13px}
+.sub{margin-top:16px}
 @media (max-width:760px){ .gos{grid-template-columns:1fr} }
 </style>
