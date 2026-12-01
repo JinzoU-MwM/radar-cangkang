@@ -3,7 +3,7 @@
 // Recovery, Seasonality, Pola Broker, laporan keuangan, Saham 50, KakdrWay) dan sinyal backdoor. Dihitung server sekali
 // sehari (/api/rekomendasi, website/rekomendasi.py); halaman ini hanya menampilkan peringkat, alasan, risiko, dan rencana.
 // Analisa mendalam per saham (kondisi pasar, katalis berita, prospek bisnis, target fundamental) dari website/rekodalam.py.
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { api } from '../api.js'
 import { useRoute, useRouter } from 'vue-router'
 import WawasanPanel from '../components/WawasanPanel.vue'
@@ -25,6 +25,8 @@ const route = useRoute(), router = useRouter()
 const hal = ref(HALAMAN.some(x => x.k === route.query.hal) ? route.query.hal : 'rek')
 // Ganti tab: kode saham dan sub-tab tab sebelumnya tidak dibawa (Harmonic dan Running Trade memakai nama yang sama).
 function gantiHal(k) { hal.value = k; router.replace({ query: { hal: k } }) }
+// Tautan ke tab lain dari dalam halaman ini (mis. "Lihat analisa IHSG" di Wawasan) hanya mengubah ?hal=; tab ikut pindah.
+watch(() => route.query.hal, v => { if (HALAMAN.some(x => x.k === v)) hal.value = v })
 const daftarKel = k => (k === 'hsc' ? data.value?.hsc : data.value?.rows) || []
 const rows = computed(() => daftarKel(kel.value))
 // Pantauan: saham berpotensi di luar daftar utama (cadangan yang lolos syarat, atau sinyal kuat yang belum punya rencana).
