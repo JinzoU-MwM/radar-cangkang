@@ -12,7 +12,8 @@ import { collectUpdate, buildUpdateDeck, updateFileName } from '../../lib/deckUp
 import DeckDownload from './DeckDownload.vue'
 import InfografisInteraktif from './InfografisInteraktif.vue'
 
-const props = defineProps({ ticker: { type: String, required: true } })
+// diRadar false (kode hasil pencarian di luar radar): hanya presentasi update perkembangan.
+const props = defineProps({ ticker: { type: String, required: true }, diRadar: { type: Boolean, default: true } })
 // Infografis interaktif (layar penuh di situs) dengan data yang sama dengan presentasi unduhan.
 const interaktif = ref(false)
 
@@ -81,25 +82,29 @@ async function build({ PptxGenJS, choose, lastId, onStep, variant, paket }) {
 
     <div class="grid">
       <div class="pane">
-        <button type="button" class="btn ig-btn" @click="interaktif = true">
+        <button v-if="diRadar" type="button" class="btn ig-btn" @click="interaktif = true">
           <b>Buka infografis interaktif</b><small>angka berjalan, analogi rumah, simulasi skenario, garis waktu yang bisa diklik</small>
         </button>
-        <DeckDownload :sector-id="guess.id" :build="build" :infografis="true" :paket="PAKET"
+        <DeckDownload :sector-id="guess.id" :build="build" :infografis="true" :paket="PAKET" :utama="diRadar"
           label="presentasi lengkap" judul="Presentasi lengkap (analisa penuh)" />
       </div>
 
       <div class="pane">
         <h3 class="lbl">Isi presentasi</h3>
+        <p v-if="!diRadar" class="muted upd">{{ ticker }} di luar radar backdoor, jadi yang tersedia presentasi update perkembangan: berita dan
+          keterbukaan terbaru dari Stockbit serta harga harian. Presentasi lengkap (pengendali, aset, valuasi, skenario) hanya untuk emiten radar.</p>
+        <template v-if="diRadar">
         <div v-for="[sec, items] in NUMBERED" :key="sec" class="sec">
           <h4 class="sh">{{ sec }}</h4>
           <ol class="slides">
             <li v-for="[n, a, b] in items" :key="a"><span class="n">{{ n }}</span><b>{{ a }}</b><small>{{ b }}</small></li>
           </ol>
         </div>
+        </template>
         <h4 class="sh">Update perkembangan (1 minggu / 1 bulan)</h4>
         <p class="muted upd">Presentasi singkat berisi kabar terbaru saja: ringkasan angka, linimasa berita dan keterbukaan Stockbit Reports dalam periode,
           pergerakan harga dibanding penutupan sebelum periode, hal yang perlu dipantau, dan kesimpulan. Analisa penuh tetap di presentasi lengkap.</p>
-        <p class="muted note">Versi infografis: poster vertikal A4 dua halaman (angka kunci berikon, diagram transaksi, rekomendasi, aset dalam angka, garis waktu, katalis vs risiko, peta harga), hampir tanpa paragraf. Slide tanpa data dilewati otomatis. Data diambil saat tombol ditekan, sama dengan yang tampil di tab lain.</p>
+        <p v-if="diRadar" class="muted note">Versi infografis: poster vertikal A4 dua halaman (angka kunci berikon, diagram transaksi, rekomendasi, aset dalam angka, garis waktu, katalis vs risiko, peta harga), hampir tanpa paragraf. Slide tanpa data dilewati otomatis. Data diambil saat tombol ditekan, sama dengan yang tampil di tab lain.</p>
       </div>
     </div>
     <InfografisInteraktif v-if="interaktif" :ticker="ticker" @close="interaktif = false" />

@@ -12,6 +12,7 @@ import { recommend } from './recommend.js'
 import { laporanBaru } from './pembaruan.js'
 import { newsTake } from './news.js'
 import { newsConclusion } from './newsConclusion.js'
+import { tglWib } from './deckUpdate.js'
 
 const safe = p => p.catch(() => null)
 
@@ -78,7 +79,7 @@ export async function collectDeck(t, { store, api, storyOf, getBenchmark, onStep
   const sector = sectorOf({ baru: story?.baru || verified[t]?.baru, aset: [aset?.aset?.sektor, aset?.aset?.nama].filter(Boolean).join(' '),
     sektor: profile?.sector, industri: profile?.industry, nama: item?.name || profile?.name })
   const out = {
-    t, name: item?.name || profile?.name || A.p?.name || '', sector, date: new Date().toISOString().slice(0, 10),
+    t, name: item?.name || profile?.name || A.p?.name || '', sector, date: tglWib(),
     A, item, profile, reports, aset, profil, pv: store.pengendali?.[t] || null, pa: A.pa,
     pc: analysisProsCons(A, extra), deep: deepView(A, extra), cyc: cycleOf(A, extra),
     prog, pos: item && prog ? posisiOf(item, prog, { verified }) : null, deal: item && prog ? dealOf(item, prog, { verified }) : null,

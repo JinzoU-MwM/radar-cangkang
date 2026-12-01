@@ -13,7 +13,9 @@ const id = (v, d = 0) => v == null || isNaN(v) ? '–' : (+v).toLocaleString('id
 const pctS = v => v == null || isNaN(v) ? '–' : `${v > 0 ? '+' : ''}${id(v * 100, 1)}%`
 const day = u => String(u?.date || u?.d || '').slice(0, 10)
 const isReport = u => /^sb-report-/.test(String(u?.id || ''))
-const iso = ms => new Date(ms).toISOString().slice(0, 10)
+// Tanggal kalender WIB (UTC+7, tanpa musim panas): unduhan pukul 00.00–07.00 WIB tidak terbaca sebagai hari kemarin.
+export const tglWib = (ms = Date.now()) => new Date(ms + 7 * 3600e3).toISOString().slice(0, 10)
+const iso = tglWib
 
 export const PERIODE = { 7: '1 Minggu', 30: '1 Bulan' }
 
@@ -46,7 +48,7 @@ export function hargaPeriode(bars, hari, now = Date.now()) {
 }
 
 // Isi presentasi update dari data mentah (murni, dipakai juga oleh uji).
-export function susunUpdate({ t, name = '', rows = [], bars = [], hari = 7, now = Date.now(), items = [], pandangan = {}, sector = null }) {
+export function susunUpdate({ t, name = '', rows = [], bars = [], hari = 7, now = Date.now(), items = [], pandangan = {}, sector = null, radar = true }) {
   const list = dalamPeriode(rows, hari, now)
   const harga = hargaPeriode(bars, hari, now)
   const nRep = list.filter(isReport).length
@@ -57,7 +59,7 @@ export function susunUpdate({ t, name = '', rows = [], bars = [], hari = 7, now 
   const pantau = [...new Set(baris.map(x => x.take.detail?.watch).filter(Boolean))].slice(0, 3)
   const arah = baris.reduce((a, x) => (a[x.take.arah.cls] = (a[x.take.arah.cls] || 0) + 1, a), {})
   return { t, name, hari, label: PERIODE[hari] || `${hari} Hari`, dari: awalPeriode(hari, now), sampai: iso(now), date: iso(now),
-    list, baris, material, nRep, nNews: list.length - nRep, harga, sum, pantau, arah, sector: sector || sectorOf({ nama: name }) }
+    radar, list, baris, material, nRep, nNews: list.length - nRep, harga, sum, pantau, arah, sector: sector || sectorOf({ nama: name }) }
 }
 
 // Ringkasan satu kalimat untuk pita kesimpulan.
@@ -70,23 +72,29 @@ export function kalimatUpdate(U) {
 
 // Ambil data (berita & keterbukaan di store, laporan Stockbit per emiten, candle harian) lalu susun isinya.
 export async function collectUpdate(t, hari, { store, api, storyOf, onStep = () => {}, now = Date.now() }) {
+  // Tanpa paket profil (mis. pengunjung publik untuk kode di luar radar) nama & sektor diambil dari berita.
   const safe = p => p.catch(() => null)
   onStep('Mengambil berita, keterbukaan, dan harga')
   const item = (store.items || []).find(x => x.ticker === t) || null
-  const [profile, rep, ohlc] = await Promise.all([
+  const dariStore = (store.updates || []).filter(u => u.ticker === t && u.title)
+  // Emiten radar: feed radar + laporan Stockbit. Di luar radar: berita & keterbukaan yang diambil saat dicari
+  // (/api/berita-saham, sama dengan tab Berita; boleh dipicu pengunjung publik untuk semua kode BEI).
+  const radar = !!item || dariStore.length > 0
+  const [profile, rep, luar, ohlc] = await Promise.all([
     safe(api.get('/api/profile', { ticker: t })),
-    safe(api.get('/api/reports', { ticker: t })),
+    radar ? safe(api.get('/api/reports', { ticker: t })) : null,
+    radar ? null : safe(api.get('/api/berita-saham', { ticker: t })),
     safe(api.get('/api/ohlc', { ticker: t, tf: '1y' })),
   ])
-  const dariStore = (store.updates || []).filter(u => u.ticker === t && u.title)
   // Laporan dari /api/reports belum ber-id: diberi id laporan Stockbit agar dihitung sebagai keterbukaan.
   const dariApi = (rep?.items || []).map(r => ({ ...r, ticker: t, id: r.id || `sb-report-${r.url || day(r) + r.title}` }))
   const aset = store.aset?.[t]?.aset
   const sector = sectorOf({ baru: (item && storyOf ? storyOf(t)?.baru : '') || store.verified?.[t]?.baru, aset: [aset?.sektor, aset?.nama].filter(Boolean).join(' '),
-    sektor: profile?.sector, industri: profile?.industry, nama: item?.name || profile?.name })
+    sektor: profile?.sector, industri: profile?.industry, nama: item?.name || profile?.name || luar?.nama })
   onStep('Merangkum perkembangan')
-  return susunUpdate({ t, name: item?.name || profile?.name || '', rows: [...dariStore, ...dariApi], bars: ohlc?.bars || [], hari, now,
-    items: store.items || [], pandangan: store.pandangan || {}, sector })
+  const dariLuar = (luar?.items || []).map(u => ({ ...u, ticker: t }))
+  return susunUpdate({ t, name: item?.name || profile?.name || String(luar?.nama || '').trim(), rows: [...dariStore, ...dariApi, ...dariLuar], bars: ohlc?.bars || [], hari, now,
+    items: store.items || [], pandangan: store.pandangan || {}, sector, radar })
 }
 
 // opt.info = true: versi infografis (angka besar, garis waktu bertitik, grafik; tanpa paragraf panjang).
@@ -209,7 +217,8 @@ export function buildUpdateDeck(PptxGenJS, U, th, opt = {}) {
     T(s, 'KESIMPULAN', { x: 0.7, y: 1.0, w: 6, h: 0.3, fontSize: 10, bold: true, color: th.accent2, charSpacing: 5 })
     T(s, take1, { x: 0.7, y: 1.4, w: 8.6, h: 1.1, fontFace: th.head, fontSize: 20, bold: true, color: 'FFFFFF', fit: 'shrink' })
     T(s, U.sum?.verdict || 'Tanpa kabar baru, arah harga mengikuti pasar dan kondisi teknikal; pantau keterbukaan berikutnya.', { x: 0.7, y: 2.7, w: 8.6, h: 0.9, fontSize: 13, color: 'EAF2FA', fit: 'shrink' })
-    T(s, 'Analisa lengkap (pengendali, valuasi, teknikal, skenario) ada di presentasi lengkap pada tab Download.', { x: 0.7, y: 4.6, w: 8.6, h: 0.3, fontSize: 10, color: 'DCE7F3' })
+    T(s, U.radar ? 'Analisa lengkap (pengendali, valuasi, teknikal, skenario) ada di presentasi lengkap pada tab Download.'
+      : `${U.t} di luar radar backdoor; presentasi ini hanya merangkum kabar dan harga terbaru dari Stockbit.`, { x: 0.7, y: 4.6, w: 8.6, h: 0.3, fontSize: 10, color: 'DCE7F3' })
     T(s, `${U.t} | Update Perkembangan Radar Backdoor | Periode ${periode}`, { x: 0.7, y: 5.0, w: 8.6, h: 0.25, fontSize: 9, color: 'DCE7F3' })
   }
   return pres
