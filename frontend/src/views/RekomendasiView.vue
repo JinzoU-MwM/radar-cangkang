@@ -5,7 +5,9 @@
 // Analisa mendalam per saham (kondisi pasar, katalis berita, prospek bisnis, target fundamental) dari website/rekodalam.py.
 import { computed, onMounted, ref } from 'vue'
 import { api } from '../api.js'
+import { useRoute, useRouter } from 'vue-router'
 import WawasanPanel from '../components/WawasanPanel.vue'
+import RunningTradeView from './RunningTradeView.vue'
 
 const data = ref(null), err = ref('')
 onMounted(() => api.get('/api/rekomendasi').then(v => { data.value = v }, e => { err.value = e.message || String(e) }))
@@ -13,8 +15,11 @@ onMounted(() => api.get('/api/rekomendasi').then(v => { data.value = v }, e => {
 const KELOMPOK = [{ k: 'non', nama: 'Non HSC' }, { k: 'hsc', nama: 'HSC' }]
 const kel = ref('non')
 // Tab halaman: Rekomendasi (daftar harian) dan Wawasan (ilmu yang masih kurang di setiap menu Radar, lib/wawasan.js).
-const HALAMAN = [{ k: 'rek', nama: 'Rekomendasi' }, { k: 'wawasan', nama: 'Wawasan' }]
-const hal = ref('rek')
+// Running Trade (dulu menu sendiri) kini tab di halaman ini; ?hal= menyimpan tab supaya tautan dan muat ulang tetap.
+const HALAMAN = [{ k: 'rek', nama: 'Rekomendasi' }, { k: 'rt', nama: 'Running Trade' }, { k: 'wawasan', nama: 'Wawasan' }]
+const route = useRoute(), router = useRouter()
+const hal = ref(HALAMAN.some(x => x.k === route.query.hal) ? route.query.hal : 'rek')
+function gantiHal(k) { hal.value = k; router.replace({ query: { ...route.query, hal: k } }) }
 const daftarKel = k => (k === 'hsc' ? data.value?.hsc : data.value?.rows) || []
 const rows = computed(() => daftarKel(kel.value))
 // Pantauan: saham berpotensi di luar daftar utama (cadangan yang lolos syarat, atau sinyal kuat yang belum punya rencana).
@@ -31,9 +36,10 @@ const pct = (a, b) => a && b ? `${a >= b ? '+' : ''}${n1((a / b - 1) * 100)}%` :
 <template>
   <div class="rk">
     <nav class="hal" role="tablist" aria-label="Bagian halaman">
-      <button v-for="x in HALAMAN" :key="x.k" type="button" role="tab" :aria-selected="String(hal === x.k)" :class="{ on: hal === x.k }" @click="hal = x.k">{{ x.nama }}</button>
+      <button v-for="x in HALAMAN" :key="x.k" type="button" role="tab" :aria-selected="String(hal === x.k)" :class="{ on: hal === x.k }" @click="gantiHal(x.k)">{{ x.nama }}</button>
     </nav>
     <WawasanPanel v-if="hal === 'wawasan'" />
+    <RunningTradeView v-else-if="hal === 'rt'" tertanam />
     <template v-else>
     <header>
       <p class="small ket">Paling banyak 5 saham terbaik per kelompok hari ini dengan harga di bawah {{ rp(data?.batasHarga || 2000) }}, dipisah antara saham Non HSC dan HSC, dipilih dari gabungan semua screening Radar dan sinyal backdoor. Hanya saham dengan target 1 naik 10–20% dan target 2 naik 25–100% dari entry, R:R minimal 1, dan stop paling jauh 15%. Diperbarui setiap hari pukul 00.01 WIB.</p>

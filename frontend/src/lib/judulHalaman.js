@@ -4,7 +4,7 @@
 export const NAMA_SITUS = 'Radar Backdoor'
 const NAMA_RUTE = {
   monitor: 'Monitor', kandidat: 'Kandidat', berita: 'Berita', harmonic: 'Harmonic Pattern',
-  rekomendasi: 'Rekomendasi', runningtrade: 'Running Trade', seasonality: 'IHSG', bandingkan: 'Bandingkan',
+  rekomendasi: 'Rekomendasi', seasonality: 'IHSG', bandingkan: 'Bandingkan',
 }
 
 export function judulHalaman(rute) {

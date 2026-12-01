@@ -13,7 +13,8 @@ export const router = createRouter({
     { path: '/pov', redirect: { path: '/seasonality', query: { tab: 'pov' } } },
     { path: '/harmonic', name: 'harmonic', component: () => import('./views/HarmonicView.vue') },
     { path: '/rekomendasi', name: 'rekomendasi', component: () => import('./views/RekomendasiView.vue') },
-    { path: '/running-trade', name: 'runningtrade', component: () => import('./views/RunningTradeView.vue') },
+    // Running Trade kini tab di halaman Rekomendasi; tautan lama diarahkan ke sana (kode saham dan tab ikut).
+    { path: '/running-trade', redirect: to => ({ path: '/rekomendasi', query: { ...to.query, hal: 'rt' } }) },
     { path: '/seasonality', name: 'seasonality', component: () => import('./views/SeasonalityView.vue') },
     { path: '/bandingkan', name: 'bandingkan', component: () => import('./views/CompareView.vue') },
     { path: '/emiten/:ticker', name: 'emiten', component: () => import('./views/EmitenView.vue'), props: true },
