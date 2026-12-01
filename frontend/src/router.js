@@ -11,7 +11,8 @@ export const router = createRouter({
     { path: '/intel', redirect: '/' },
     // POV kini tab di halaman IHSG; tautan lama diarahkan ke sana.
     { path: '/pov', redirect: { path: '/seasonality', query: { tab: 'pov' } } },
-    { path: '/harmonic', name: 'harmonic', component: () => import('./views/HarmonicView.vue') },
+    // Harmonic Pattern kini tab di halaman Rekomendasi; tautan lama diarahkan ke sana (kode, timeframe, tab ikut).
+    { path: '/harmonic', redirect: to => ({ path: '/rekomendasi', query: { ...to.query, hal: 'harmonic' } }) },
     { path: '/rekomendasi', name: 'rekomendasi', component: () => import('./views/RekomendasiView.vue') },
     // Running Trade kini tab di halaman Rekomendasi; tautan lama diarahkan ke sana (kode saham dan tab ikut).
     { path: '/running-trade', redirect: to => ({ path: '/rekomendasi', query: { ...to.query, hal: 'rt' } }) },

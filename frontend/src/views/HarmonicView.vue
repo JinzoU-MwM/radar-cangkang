@@ -21,6 +21,8 @@ import HarmonicQuiz from '../components/HarmonicQuiz.vue'
 import { JUMLAH, MASA_DEPAN, PETUNJUK, bangunManual, cekManual, dBebas, proyeksiXabcd, tempel } from '../lib/harmonikTutorial.js'
 import { kekuatanPola, skenarioLain, titikTutorial } from '../lib/harmonikCekSilang.js'
 
+// tertanam: tampil sebagai tab di halaman Rekomendasi; penanda tab (?hal=harmonic) ikut dijaga di URL.
+const props = defineProps({ tertanam: { type: Boolean, default: false } })
 const route = useRoute(), router = useRouter()
 
 // Tab halaman: Materi (presentasi), Saham (chart), Screening (daftar pola), Tutorial (chart yang sama, semua alat
@@ -73,7 +75,8 @@ watch(kode, () => { aktif.value = []; manual.value = {} })
 watch(tf, () => { manual.value = {} })
 watch([kode, tf], ([t, f]) => muat(t, f), { immediate: true })
 // URL dibangun dari state (bukan dari route.query lama) supaya tab, kode, dan timeframe selalu sinkron.
-watch([tab, kode, tf], ([v, t, f]) => router.replace({ query: { t, tf: f === 'D' ? undefined : f, tab: v === 'saham' ? undefined : v } }), { immediate: true })
+watch([tab, kode, tf], ([v, t, f]) => router.replace({ query: { hal: props.tertanam ? 'harmonic' : undefined, t, tf: f === 'D' ? undefined : f,
+  tab: v === 'saham' ? undefined : v } }), { immediate: true })
 const bars = computed(() => kelompokBar(mentah.value, tf.value === 'M' ? 'M' : 'D'))
 const skala = computed(() => SKALA[tf.value])
 const skalaPola = computed(() => SKALA_POLA[tf.value])
