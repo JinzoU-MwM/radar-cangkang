@@ -7196,7 +7196,8 @@ def _kandidat(cfg: dict, fresh: bool = False) -> dict:
 # kunci dan harus bisa dijangkau (server dijalankan dengan --lan). Aturan gabung ada di sinkron.py.
 SINKRON_PEER_PATH = ROOT / ".sinkron-peer"
 # .sinkron-ikut (cukup di laptop) berisi jam sinkron, mis. "16:00": mode ikut peer. Berkas hasil hitungan hanya ditarik
-# (semua yang berbeda dari peer), token hanya ditarik, data tim tetap digabung dua arah memakai waktu suntingan.
+# (semua yang berbeda dari peer), token tidak disinkron sama sekali (laptop tidak memanggil Stockbit), data tim tetap
+# digabung dua arah memakai waktu suntingan.
 # Jadwal Senin-Jumat pada jam itu, ditambah sekali saat server menyala. Tanpa berkas ini: dua arah tiap SINKRON_GAP.
 SINKRON_IKUT_PATH = ROOT / ".sinkron-ikut"
 SINKRON_KUNCI_PATH = ROOT / ".sinkron-kunci"
@@ -7390,15 +7391,17 @@ def sinkron_sekali(awal: bool = False) -> dict:
                       {"p": rel, "mtime": int(f.stat().st_mtime), "b64": base64.b64encode(f.read_bytes()).decode()})
     n = sinkron_terapkan(SK.gabung(sinkron_ekspor(), _sinkron_http(peer, kunci, "api/sinkron/data"), awal=awal))
     n += int((_sinkron_http(peer, kunci, "api/sinkron/data", sinkron_ekspor()) or {}).get("diterapkan") or 0)
-    arah = SK.arah_token(_exp_token(read_token(TOKEN_PATH)), m.get("tokenExp"))
+    # Mode ikut: token tidak ditarik maupun dikirim. Uji 1 Des 2026: laptop yang memakai token live ikut memanggil
+    # Stockbit ±2.100 kali/jam di samping server (±600), lalu token di kedua mesin ditolak 401. Laptop cukup menampilkan
+    # data hasil sinkron; semua panggilan Stockbit hanya dari server live.
+    arah = "" if ikut else SK.arah_token(_exp_token(read_token(TOKEN_PATH)), m.get("tokenExp"))
     if arah == "tarik":
         t = (_sinkron_http(peer, kunci, "api/sinkron/token") or {}).get("token")
         if _exp_token(t) > _exp_token(read_token(TOKEN_PATH)):
             token_tulis(t)
-    elif arah == "kirim" and not ikut:      # mode ikut: token tidak pernah dikirim ke peer
+    elif arah == "kirim":
         _sinkron_http(peer, kunci, "api/sinkron/token", {"token": read_token(TOKEN_PATH)})
-    return {"ditarik": len(tarik), "dikirim": len(kirim), "data": n, "token": arah if arah != "kirim" or not ikut else "",
-            "mode": "ikut" if ikut else "dua arah"}
+    return {"ditarik": len(tarik), "dikirim": len(kirim), "data": n, "token": arah, "mode": "ikut" if ikut else "dua arah"}
 
 
 def sinkron_jalan(awal: bool = False) -> dict:
