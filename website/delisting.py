@@ -26,7 +26,7 @@ import math
 import re
 from datetime import date, timedelta
 
-VERSI = 7
+VERSI = 8
 FF_BATAS = 15.0          # free float minimum aturan baru (%)
 FF_CALON = 10.0          # calon: free float di bawah 10% (masih jauh dari 15%, perlu menjual banyak saham untuk memenuhi)
 PUBLIK_KECIL = 50e6      # saham publik < 50 juta lembar (batas jumlah saham free float aturan lama)
@@ -44,6 +44,12 @@ RX_TENDER = re.compile(r"penawaran tender|tender offer|\bPTW\b|pembelian kembali
 # Delisting paksa / masalah keuangan: bukan pola go private + buyback.
 RX_PAKSA = re.compile(r"pailit|bangkrut|\bPKPU\b|penundaan kewajiban|going concern|delisting paksa|forced delisting|"
                       r"dihapus paksa|suspensi.{0,20}(24|dua puluh empat) bulan|gagal bayar", re.I)
+# Acuan (sudah/sedang go private) hanya bila rencana go private disebut di JUDUL, atau ada tender SUKARELA (tender wajib
+# = pengendali baru setelah akuisisi, bukan go private).
+# Pengumuman delisting resmi ("Delisting Saham", "Penghapusan Pencatatan"): go private bila perusahaan masih laba,
+# delisting paksa bila rugi.
+RX_DELIST_JUDUL = re.compile(r"^\s*(pengumuman\s+)?delisting\s+saham\s*$|penghapusan pencatatan", re.I)
+RX_SUKARELA = re.compile(r"tender (offer )?sukarela|penawaran tender sukarela|voluntary tender", re.I)
 RX_HARGA_TENDER = re.compile(r"Rp\s?([\d.,]+)\s*(?:per|/)\s*saham", re.I)
 RX_TAMBAH = re.compile(r"rights? issue|\bHMETD\b|\bPMTHMETD\b|private placement|penambahan modal|penawaran umum terbatas|"
                        r"pelepasan saham|divestasi saham|memenuhi (ketentuan )?free float|menambah free float|re-?float", re.I)
@@ -130,7 +136,7 @@ def sinyal_berita(berita: list, hari_ini: str | None = None) -> dict:
     """Berita/keterbukaan yang menyinggung go private, tender, tambah saham publik, atau sanksi bursa; "aksi" = aksi
     korporasi AKSI_HARI hari terakhir yang membuat free float kecil untuk sementara."""
     out = {"goPrivate": [], "tender": [], "tambah": [], "sanksi": [], "paksa": [], "bantah": [], "aksi": [], "peringatan": [], "hargaTender": None,
-           "suspen": None, "buka": None}
+           "suspen": None, "buka": None, "goPrivateJudul": False, "sukarela": False, "delisting": None}
     batas = ((date.fromisoformat(hari_ini) if hari_ini else date.today()) - timedelta(days=AKSI_HARI)).isoformat()
     for u in berita or []:
         teks = f"{u.get('title') or ''} {u.get('summary') or ''}"
@@ -139,6 +145,12 @@ def sinyal_berita(berita: list, hari_ini: str | None = None) -> dict:
         bantah = bool(RX_BANTAH.search(teks) and re.search(r"delisting|go[- ]?private", teks, re.I))
         if bantah and len(out["bantah"]) < 3:
             out["bantah"].append(ringkas)
+        if not bantah and RX_GO_PRIVATE.search(judul):
+            out["goPrivateJudul"] = True
+        if RX_DELIST_JUDUL.search(judul) and not out["delisting"]:
+            out["delisting"] = ringkas
+        if RX_SUKARELA.search(teks):
+            out["sukarela"] = True
         if RX_PERINGATAN.search(teks) and len(out["peringatan"]) < 3:
             out["peringatan"].append(ringkas)
         # Kejadian suspensi/pencabutan terbaru (dari judul): dipakai menentukan status perdagangan kini.
@@ -210,8 +222,40 @@ def lonjakan(jumlah: list) -> tuple[str, float] | None:
     return best if best and best[1] >= LONJAK_LAMA else None
 
 
-def kecuali(tr: dict | None, sb: dict, jumlah: list | None = None) -> str:
+PENGENDALI_BARU = 50.0   # pemegang yang naik dari < 5% ke >= 50% dalam AKSI_HARI: pengendali baru setelah akuisisi
+
+
+def insider_sinyal(holders: list | None, hari_ini: str | None = None) -> dict:
+    """Dari pergerakan pemegang saham 5%+ (InsiderNews Stockbit, `holders` hasil get_insider): pengendali baru dalam
+    AKSI_HARI (mis. ANJT: First Resources 0% -> 95,92% sejak Mei 2025) dan apakah pengendali pernah menjual."""
+    out = {"baru": None, "tidakJual": None, "jual": None}
+    if not holders:
+        return out
+    batas = ((date.fromisoformat(hari_ini) if hari_ini else date.today()) - timedelta(days=AKSI_HARI)).isoformat()
+    kata1 = lambda n: (re.sub(r"[^A-Z0-9 ]", " ", str(n).upper()).split() or [""])[0]
+    # Pengendali lama yang melepas (dari >= 50% ke < 5%): bila namanya segrup dengan pemegang baru (kata pertama sama,
+    # mis. IRON MOUNTAIN HONG KONG -> IRON MOUNTAIN ASIA), itu pengalihan internal grup, bukan pengendali baru.
+    lepas = {kata1(h.get("name")) for h in holders if (_f(h.get("from")) or 0) >= PENGENDALI_BARU and (_f(h.get("to")) or 0) < 5}
+    for h in holders:
+        if ((_f(h.get("from")) or 0) < 5 and (_f(h.get("to")) or 0) >= PENGENDALI_BARU and str(h.get("firstDate") or "") >= batas
+                and kata1(h.get("name")) not in lepas):
+            out["baru"] = h
+            break
+    top = max(holders, key=lambda h: _f(h.get("to")) or 0)
+    if (_f(top.get("to")) or 0) >= PENGENDALI_BARU:
+        if top.get("sells"):
+            out["jual"] = top
+        elif top.get("buys"):
+            out["tidakJual"] = top
+    return out
+
+
+def kecuali(tr: dict | None, sb: dict, jumlah: list | None = None, ins: dict | None = None) -> str:
     """Alasan dikecualikan: free float kecil karena aksi korporasi, bukan kecil sejak lama."""
+    if ins and ins.get("baru"):
+        h = ins["baru"]
+        return (f"Pengendali baru: {h['name']} {_id(_f(h.get('from')) or 0, 2)}% → {_id(_f(h.get('to')) or 0, 2)}% sejak "
+                f"{h.get('firstDate')} (akuisisi; pengendali baru biasanya wajib refloat)")
     if tr and tr.get("ubah") is not None and tr["ubah"] >= LONJAK:
         return f"Jumlah pemegang saham melonjak {_id(tr['ubah'] * 100, 0)}% sejak {tr['awalTgl']}: free float kecil karena aksi korporasi"
     lj = lonjakan(jumlah)
@@ -224,7 +268,7 @@ def kecuali(tr: dict | None, sb: dict, jumlah: list | None = None) -> str:
 
 
 def nilai_satu(t: str, ks: dict | None, profil: dict | None, berita: list | None = None, tek: dict | None = None,
-               hari_ini: str | None = None) -> dict | None:
+               hari_ini: str | None = None, insider: list | None = None) -> dict | None:
     """Skor potensi delisting satu saham; None bila free float sudah >= FF_CALON atau data tidak cukup. Bila free float
     kecil karena aksi korporasi baru, hasil membawa "kecuali" (alasan) dan tidak masuk daftar."""
     pem = [p for p in (profil or {}).get("pemegang") or [] if p and p[0]]
@@ -305,6 +349,13 @@ def nilai_satu(t: str, ks: dict | None, profil: dict | None, berita: list | None
     if sb["bantah"]:
         skor -= 2
         alasan.append("Pengendali/emiten membantah rencana delisting")
+    ins = insider_sinyal(insider, hari_ini)
+    if ins["tidakJual"]:
+        skor += 1
+        alasan.append(f"Pengendali {ins['tidakJual']['name']} hanya menambah saham, tidak pernah menjual (2 tahun)")
+    elif ins["jual"]:
+        skor -= 1
+        alasan.append(f"Pengendali {ins['jual']['name']} pernah menjual saham (2 tahun): bisa mengarah ke refloat")
     if berita is not None and not sb["aksi"]:
         skor += 1
         alasan.append("Free float kecil sejak lama: tidak ada aksi korporasi (rights issue, placement, merger) 2 tahun terakhir")
@@ -312,8 +363,9 @@ def nilai_satu(t: str, ks: dict | None, profil: dict | None, berita: list | None
             "pengendali": [top, top_pct] if top else None,
             "pemegang": [[p[0], _f(p[1])] for p in sorted(pem, key=lambda p: -(_f(p[1]) or 0))[:4]],
             "jumlahPemegang": tr, "tenggat": tenggat(mcap, ff), "alasan": alasan, "berita": sb, "laba4q": laba,
-            "hargaTender": sb["hargaTender"], "kecuali": kecuali(tr, sb, (profil or {}).get("jumlah")),
-            "suspen": status_suspen(sb, tek), "proses": bool(sb["goPrivate"] or (sb["tender"] and sb["hargaTender"])),
+            "hargaTender": sb["hargaTender"], "kecuali": (f"Sudah diumumkan delisting {sb['delisting']['date']} saat perusahaan rugi: delisting paksa, bukan go private"
+                        if sb["delisting"] and laba is not None and laba <= 0 else kecuali(tr, sb, (profil or {}).get("jumlah"), ins)),
+            "suspen": status_suspen(sb, tek), "proses": bool(sb["goPrivateJudul"] or sb["sukarela"] or (sb["delisting"] and (laba is None or laba > 0))),
             "asing": asing,
             "kuat": "Kuat" if skor >= 10 else "Sedang" if skor >= 7 else "Lemah"}
 
@@ -339,7 +391,7 @@ def mirip(r: dict, acuan: list[dict]) -> dict | None:
 
 def nilai(ks_semua: dict, profil_semua: dict, harga: dict | None = None, nama: dict | None = None,
           kode_aktif: dict | set | None = None, berita_fn=None, jumlah: int = JUMLAH, skor_min: int = SKOR_MIN,
-          tek_semua: dict | None = None, hari_ini: str | None = None) -> dict:
+          tek_semua: dict | None = None, hari_ini: str | None = None, insider_fn=None) -> dict:
     """Daftar potensi delisting. Saham yang sudah/sedang go private (berita rencana go private atau tender sukarela
     berharga) menjadi ACUAN, bukan calon; calon adalah saham lain yang masih diperdagangkan (tidak disuspensi), tanpa
     aksi korporasi, dengan profil mirip acuan. berita_fn(t) -> list berita (hanya untuk calon yang lolos tahap data)."""
@@ -358,10 +410,18 @@ def nilai(ks_semua: dict, profil_semua: dict, harga: dict | None = None, nama: d
     for r in calon:
         if berita_fn and r["skor"] >= skor_min - 3:
             try:
-                r = nilai_satu(r["t"], (ks_semua or {}).get(r["t"]), (profil_semua or {}).get(r["t"]), berita_fn(r["t"]), tek_semua.get(r["t"]), hari_ini) or r
+                ins = None
+                if insider_fn:
+                    try:
+                        ins = insider_fn(r["t"])
+                    except Exception:
+                        ins = None
+                r = nilai_satu(r["t"], (ks_semua or {}).get(r["t"]), (profil_semua or {}).get(r["t"]), berita_fn(r["t"]), tek_semua.get(r["t"]),
+                               hari_ini, ins) or r
             except Exception:
                 pass
-            if r["kecuali"]:
+            # Yang sudah berproses go private tetap acuan walau pengendalinya baru (mis. IPAC: APAC akuisisi lalu tender sukarela).
+            if r["kecuali"] and not r["proses"]:
                 dikecualikan.append(r)
                 continue
         h = harga.get(r["t"]) or {}
