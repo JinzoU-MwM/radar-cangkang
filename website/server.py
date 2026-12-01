@@ -38,6 +38,7 @@ from pathlib import Path
 
 import brokerpola as BP
 import rekomendasi as RK
+import delisting as DL
 import rekodalam as RD
 import algotrade as AT
 import auditdata as AD
@@ -5673,6 +5674,12 @@ def rekomendasi_build() -> dict:
         rekomendasi_dalam(res, src)
     except Exception as e:      # analisa mendalam pelengkap: gagal tidak membatalkan rekomendasi
         print(f"[rekomendasi] analisa mendalam dilewati: {e}", file=sys.stderr)
+    # Tab Potensi Delisting: free float kecil yang tampak tidak berusaha memenuhi aturan free float 15% (delisting.py).
+    try:
+        res["delisting"] = DL.nilai(lks_load(), profil_indeks(), src.get("harga"), src.get("nama"), bei_kode_load(),
+                                    berita_fn=rekomendasi_berita)
+    except Exception as e:
+        print(f"[rekomendasi] potensi delisting dilewati: {e}", file=sys.stderr)
     now = datetime.now(WIB)
     res.update({"tanggal": now.strftime("%Y-%m-%d"), "updated": now.strftime("%Y-%m-%d %H:%M"), "sumber": n,
                 "harmonikUpdated": harmonik_load().get("updated")})

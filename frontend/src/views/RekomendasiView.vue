@@ -10,11 +10,13 @@ import WawasanPanel from '../components/WawasanPanel.vue'
 import RunningTradeView from './RunningTradeView.vue'
 import HarmonicView from './HarmonicView.vue'
 import SeasonalityView from './SeasonalityView.vue'
+import PotensiDelisting from '../components/PotensiDelisting.vue'
 
 const data = ref(null), err = ref('')
 onMounted(() => api.get('/api/rekomendasi').then(v => { data.value = v }, e => { err.value = e.message || String(e) }))
 // Kelompok: Non HSC (masuk IHSG) dan HSC (konsentrasi kepemilikan tinggi, dikeluarkan dari IHSG), peringkat terpisah.
-const KELOMPOK = [{ k: 'non', nama: 'Non HSC' }, { k: 'hsc', nama: 'HSC' }]
+// Potensi Delisting: free float di bawah 15% yang tampak tidak berusaha memenuhi aturan BEI (website/delisting.py).
+const KELOMPOK = [{ k: 'non', nama: 'Non HSC' }, { k: 'hsc', nama: 'HSC' }, { k: 'delisting', nama: 'Potensi Delisting' }]
 const kel = ref('non')
 // Tab halaman: Rekomendasi (daftar harian) dan Wawasan (ilmu yang masih kurang di setiap menu Radar, lib/wawasan.js).
 // IHSG, Harmonic Pattern, dan Running Trade (dulu menu sendiri) kini tab di halaman ini; ?hal= menyimpan tab supaya
@@ -27,10 +29,10 @@ const hal = ref(HALAMAN.some(x => x.k === route.query.hal) ? route.query.hal : '
 function gantiHal(k) { hal.value = k; router.replace({ query: { hal: k } }) }
 // Tautan ke tab lain dari dalam halaman ini (mis. "Lihat analisa IHSG" di Wawasan) hanya mengubah ?hal=; tab ikut pindah.
 watch(() => route.query.hal, v => { if (HALAMAN.some(x => x.k === v)) hal.value = v })
-const daftarKel = k => (k === 'hsc' ? data.value?.hsc : data.value?.rows) || []
+const daftarKel = k => (k === 'delisting' ? data.value?.delisting?.rows : k === 'hsc' ? data.value?.hsc : data.value?.rows) || []
 const rows = computed(() => daftarKel(kel.value))
 // Pantauan: saham berpotensi di luar daftar utama (cadangan yang lolos syarat, atau sinyal kuat yang belum punya rencana).
-const pantau = computed(() => (data.value?.pantauan || []).filter(r => !!r.hsc === (kel.value === 'hsc')))
+const pantau = computed(() => kel.value === 'delisting' ? [] : (data.value?.pantauan || []).filter(r => !!r.hsc === (kel.value === 'hsc')))
 const maks = computed(() => Math.max(1, ...rows.value.map(r => r.skor)))
 const rp = v => v == null ? '–' : 'Rp' + Number(v).toLocaleString('id-ID', { maximumFractionDigits: v < 200 ? 1 : 0 })
 const n1 = v => Number(v).toLocaleString('id-ID', { maximumFractionDigits: 1 })
@@ -58,10 +60,10 @@ const pct = (a, b) => a && b ? `${a >= b ? '+' : ''}${n1((a / b - 1) * 100)}%` :
       <button v-for="x in KELOMPOK" :key="x.k" type="button" role="tab" :aria-selected="String(kel === x.k)" :class="{ on: kel === x.k }" @click="kel = x.k">
         {{ x.nama }} <b>{{ daftarKel(x.k).length }}</b></button>
     </div>
-    <p v-if="data" class="small muted kelket">{{ kel === 'hsc'
+    <p v-if="data && kel !== 'delisting'" class="small muted kelket">{{ kel === 'hsc'
       ? 'Saham HSC: konsentrasi kepemilikan tinggi dan dikeluarkan dari perhitungan IHSG. Biasanya lebih tidak likuid dan mudah digerakkan, jadi pakai posisi lebih kecil.'
       : 'Saham Non HSC: masih masuk perhitungan IHSG, kepemilikan publik lebih tersebar.' }}</p>
-    <section v-if="data?.pasar" class="pasar" :class="'f-' + data.pasar.fase" aria-label="Kondisi pasar">
+    <section v-if="data?.pasar && kel !== 'delisting'" class="pasar" :class="'f-' + data.pasar.fase" aria-label="Kondisi pasar">
       <p class="fase"><span class="lbl">Kondisi pasar</span> <b>{{ data.pasar.label }}</b></p>
       <div class="pasar-isi">
         <ul class="small"><li v-for="(x, i) in data.pasar.fakta" :key="i">{{ x }}</li></ul>
@@ -73,6 +75,7 @@ const pct = (a, b) => a && b ? `${a >= b ? '+' : ''}${n1((a / b - 1) * 100)}%` :
     </section>
     <p v-if="err" class="err" role="alert">{{ err }}</p>
     <p v-else-if="!data" class="small muted">Menghitung rekomendasi…</p>
+    <PotensiDelisting v-else-if="kel === 'delisting'" :d="data.delisting" />
     <p v-else-if="!rows.length" class="small muted">Belum ada saham {{ kel === 'hsc' ? 'HSC' : 'Non HSC' }} yang memenuhi syarat hari ini.</p>
     <ol v-else class="daftar">
       <li v-for="r in rows" :key="r.t" class="kartu">
@@ -169,7 +172,7 @@ const pct = (a, b) => a && b ? `${a >= b ? '+' : ''}${n1((a / b - 1) * 100)}%` :
         </table>
       </div>
     </section>
-    <details v-if="data" class="cara">
+    <details v-if="data && kel !== 'delisting'" class="cara">
       <summary>Cara menghitung</summary>
       <p class="small">Setiap sumber memberi poin sampai batas bobotnya. Skor adalah jumlah poin dikurangi poin risiko (distribusi bandar bulanan, broksum harian distribusi bersih 5 hari terakhir, harga menembus terendah 20 hari, laba turun atau rugi, pandangan analis "hindari"). Momentum memberi poin untuk volume minimal 2 kali rata-rata 20 hari dan harga menembus tertinggi 20 hari dalam 5 hari bursa terakhir; Broksum harian memberi poin untuk akumulasi bersih 5 hari terakhir. Saham hanya masuk bila harganya di bawah batas, didukung minimal dua sumber, skornya minimal 20, tidak sedang ada pola harmonik bearish yang aktif, dan punya rencana dengan target 1 naik 10–20% serta target 2 naik 25–100% dari entry (R:R minimal 1, stop paling jauh 15%). Entry dan stop diambil dari satu sumber (urutan Harmonic, Recovery, Momentum, Seasonality, lalu support-resistance chart: entry di harga terakhir, stop di terendah 5 hari atau 20 hari); target diambil dari sumber itu dulu, lalu dari level sumber lain termasuk puncak-puncak sebelumnya di chart (resistance), dengan keterangan asalnya.</p>
       <table class="bobot">

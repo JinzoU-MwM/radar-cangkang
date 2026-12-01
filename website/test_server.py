@@ -2847,5 +2847,45 @@ class KodeBeritaTest(unittest.TestCase):
         self.assertEqual(singkatan, set(server.KODE_SINGKATAN))
 
 
+class PotensiDelistingTest(unittest.TestCase):
+    """Potensi delisting lewat go private + buyback (delisting.py). Data contoh rekaan kecuali pola yang disebut."""
+    DL = server.DL
+
+    def profil(self, pemegang, jumlah):
+        return {"pemegang": [[n, p, "", ""] for n, p in pemegang], "jumlah": jumlah}
+
+    def test_pola_go_private_dan_harga_tender(self):
+        ks = {"freeFloat": 7.87, "mcap": 30e12, "kuartal": {"Net Income": {"Q425": 2e11, "Q126": 2e11, "Q226": 2e11, "Q326": 3e11}}}
+        pr = self.profil([("SUMITOMO MITSUI BANKING", 91.05)], [["2026-04-30", 2372], ["2026-10-31", 1997]])
+        berita = [{"date": "2026-12-01", "title": "Bakal Delisting, SMBC Indonesia Siapkan Tender Offer Rp4500 per Saham"},
+                  {"date": "2026-11-23", "title": "Go Private, Bank SMBC Indonesia (BTPN) Siap Hengkang dari Bursa"}]
+        r = self.DL.nilai_satu("BTPN", ks, pr, berita)
+        self.assertGreaterEqual(r["skor"], 10)
+        self.assertEqual(r["hargaTender"]["harga"], 4500)
+        self.assertIn("12,5%", r["tenggat"])                       # kapitalisasi >= Rp5 T: tenggat bertahap
+
+    def test_pailit_dan_rugi_bukan_buyback(self):
+        ks = {"freeFloat": 3.0, "mcap": 1e11, "kuartal": {"Net Income": {"Q425": -1e9, "Q126": -1e9, "Q226": -1e9, "Q326": -1e9}}}
+        pr = self.profil([("PT INDUK", 97.0)], [["2026-04-30", 400], ["2026-10-31", 390]])
+        bersih = self.DL.nilai_satu("ZZZA", ks, pr)
+        pailit = self.DL.nilai_satu("ZZZA", ks, pr, [{"date": "2026-11-01", "title": "ZZZA diputus pailit, terancam delisting"}])
+        self.assertLess(pailit["skor"], bersih["skor"])
+        self.assertEqual(pailit["berita"]["goPrivate"], [])          # "terancam delisting" karena pailit bukan go private
+        self.assertTrue(any("Rugi" in a for a in bersih["alasan"]))
+
+    def test_afiliasi_digabung_dan_free_float_perkiraan(self):
+        pr = self.profil([("DIGITAL EDGE", 59.48), ("DIGITAL EDGE (HK) SPVI", 33.0), ("UOB KAY HIAN", 7.5)], [])
+        self.assertEqual(self.DL.kelompok(pr["pemegang"])[1], 92.48)
+        ff, sumber = self.DL.free_float(None, [["IFORTE SOLUSI INFOTEK", 99.99, "", ""]])
+        self.assertEqual((ff, sumber), (0.01, "perkiraan"))
+
+    def test_free_float_cukup_dilewati_dan_daftar(self):
+        ks = {"AAAA": {"freeFloat": 30.0}, "BBBB": {"freeFloat": 0.5, "mcap": 1e11}, "XAAA": {"freeFloat": 0.1}}
+        pr = {"BBBB": self.profil([("PT B", 99.5)], [["2026-04-30", 500], ["2026-10-31", 200]])}
+        out = self.DL.nilai(ks, pr, {"BBBB": {"h": 100}}, {"BBBB": "Bbbb Tbk"})
+        self.assertEqual([r["t"] for r in out["rows"]], ["BBBB"])   # AAAA free float cukup, XAAA ETF
+        self.assertEqual(out["rows"][0]["harga"], 100)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
