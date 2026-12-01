@@ -2936,6 +2936,34 @@ class PotensiDelistingTest(unittest.TestCase):
         self.assertGreater(mirip["MIRP"]["persen"], mirip["BEDA"]["persen"])
         nego = self.DL.sinyal_berita([{"date": "2026-11-02", "title": "Pencabutan Penghentian Sementara Perdagangan Efek Hanya di Pasar Negosiasi"}])
         self.assertTrue(self.DL.status_suspen(nego, None))
+        wajib = self.DL.nilai({"PTWJ": {"freeFloat": 0.5}}, {"PTWJ": pr(99.4, 900)}, hari_ini="2026-12-01", skor_min=0,
+                              berita_fn=lambda t: [{"date": "2024-08-28", "title": "Laporan Hasil Penawaran Tender Wajib, harga Rp3.584 per saham"}])
+        self.assertEqual(wajib["acuan"], [])                                     # tender wajib bukan go private
+        rugi = {"freeFloat": 1.4, "kuartal": {"Net Income": {"Q425": -1e9, "Q126": -1e9, "Q226": -1e9, "Q326": -1e9}}}
+        laba = {"freeFloat": 1.4, "kuartal": {"Net Income": {"Q425": 1e9, "Q126": 1e9, "Q226": 1e9, "Q326": 1e9}}}
+        dl = [{"date": "2026-07-31", "title": "Delisting saham"}]
+        self.assertIn("delisting paksa", self.DL.nilai_satu("CNTX", rugi, pr(34.6, 261), dl, None, "2026-12-01")["kecuali"])
+        self.assertTrue(self.DL.nilai_satu("LABA", laba, pr(95.0, 261), dl, None, "2026-12-01")["proses"])
+
+    def test_pengendali_baru_dari_insider(self):
+        pr = {"pemegang": [["FIRST RESOURCES", 95.92, "SINGAPORE", ""]], "jumlah": [["2026-04-30", 3992], ["2026-10-31", 3484]]}
+        ins = [{"name": "FIRST RESOURCES LIMITED", "from": 0, "to": 95.92, "buys": 4, "sells": 0, "firstDate": "2025-05-06"},
+               {"name": "AUSTINDO KENCANA JAYA", "from": 40.85, "to": 0, "buys": 1, "sells": 2, "firstDate": "2025-01-16"}]
+        r = self.DL.nilai_satu("ANJT", {"freeFloat": 1.62}, pr, [], None, "2026-12-01", ins)
+        self.assertIn("Pengendali baru", r["kecuali"])                         # pola ANJT: akuisisi Mei 2025
+        lama = [{"name": "INDUK", "from": 90.0, "to": 96.0, "buys": 3, "sells": 0, "firstDate": "2025-02-01"}]
+        r2 = self.DL.nilai_satu("LAMA", {"freeFloat": 4.0}, pr, [], None, "2026-12-01", lama)
+        self.assertEqual(r2["kecuali"], "")
+        self.assertTrue(any("tidak pernah menjual" in a for a in r2["alasan"]))
+        grup = [{"name": "IRON MOUNTAIN ASIA", "from": 0, "to": 99.35, "buys": 1, "sells": 0, "firstDate": "2026-11-18"},
+                {"name": "IRON MOUNTAIN HONG KONG", "from": 99.35, "to": 0, "buys": 0, "sells": 1, "firstDate": "2026-11-18"}]
+        self.assertIsNone(self.DL.insider_sinyal(grup, "2026-12-01")["baru"])     # pengalihan internal grup
+        ipac = self.DL.nilai({"IPAX": {"freeFloat": 9.4}}, {"IPAX": pr},
+                             berita_fn=lambda t: [{"date": "2026-10-23", "title": "Penawaran Tender Sukarela Rp250 per saham, rencana go private"}],
+                             insider_fn=lambda t: ins, hari_ini="2026-12-01", skor_min=0)
+        self.assertEqual([a["t"] for a in ipac["acuan"]], ["IPAX"])                # proses go private: tetap acuan
+        jual = [{"name": "INDUK", "from": 98.0, "to": 96.0, "buys": 0, "sells": 2, "firstDate": "2025-02-01"}]
+        self.assertTrue(any("pernah menjual" in a for a in self.DL.nilai_satu("JUAL", {"freeFloat": 4.0}, pr, [], None, "2026-12-01", jual)["alasan"]))
 
     def test_free_float_cukup_dilewati_dan_daftar(self):
         ks = {"AAAA": {"freeFloat": 30.0}, "BBBB": {"freeFloat": 0.5, "mcap": 1e11}, "XAAA": {"freeFloat": 0.1}}

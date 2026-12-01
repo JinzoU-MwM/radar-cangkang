@@ -5678,6 +5678,8 @@ def rekomendasi_build() -> dict:
     try:
         res["delisting"] = DL.nilai(lks_load(), profil_indeks(), src.get("harga"), src.get("nama"), bei_kode_load(),
                                     berita_fn=rekomendasi_berita, tek_semua=RC.load(RECOVERY_PATH).get("tek") or {},
+                                    # Pergerakan pemegang 5%+ 2 tahun (pengendali baru, pengendali pernah menjual); lewat cache.
+                                    insider_fn=lambda t: get_insider(t, DL.AKSI_HARI).get("holders"),
                                     hari_ini=datetime.now(WIB).strftime("%Y-%m-%d"))
     except Exception as e:
         print(f"[rekomendasi] potensi delisting dilewati: {e}", file=sys.stderr)
