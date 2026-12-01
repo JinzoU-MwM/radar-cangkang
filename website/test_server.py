@@ -526,6 +526,23 @@ class SinkronTest(unittest.TestCase):
         self.assertEqual(b(2026, 12, 1, 16, 0), "Wed 02 16:00")
         self.assertEqual(b(2026, 12, 4, 17, 0), "Mon 07 16:00")      # Jumat sore -> Senin
 
+    def test_tulis_atomik_coba_ulang(self):
+        """Penggantian berkas yang sedang dibuka (PermissionError di Windows) dicoba ulang."""
+        import sinkron
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / ".bei-kode.json"
+            f.write_text("lama")
+            asli, n = Path.replace, []
+
+            def ganti(self, target):
+                n.append(1)
+                if len(n) < 3:
+                    raise PermissionError(5, "Access is denied")
+                return asli(self, target)
+            with unittest.mock.patch.object(Path, "replace", ganti), unittest.mock.patch.object(sinkron.time, "sleep"):
+                sinkron.tulis_atomik(f, b"baru", 1790000000)
+            self.assertEqual((f.read_text(), len(n), int(f.stat().st_mtime)), ("baru", 3, 1790000000))
+
     def test_sinkron_sekali_mode_ikut(self):
         """Mode ikut: berkas laptop yang lebih baru tidak dikirim, token laptop tidak dikirim."""
         dipanggil = []

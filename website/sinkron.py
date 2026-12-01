@@ -11,6 +11,7 @@ Rahasia (token, kunci) tidak pernah masuk daftar berkas; endpoint sinkron hanya 
 from __future__ import annotations
 
 import os
+import time
 from pathlib import Path
 
 # Data runtime hasil hitungan yang aman dipindahkan (bukan rahasia). Cache HTTP (.cache.sqlite) tidak ikut: besar,
@@ -85,7 +86,17 @@ def tulis_atomik(f: Path, isi: bytes, mtime: int | None = None) -> None:
     tmp.write_bytes(isi)
     if mtime:
         os.utime(tmp, (mtime, mtime))
-    tmp.replace(f)
+    # Windows menolak mengganti berkas yang sedang dibuka proses lain (WinError 5, uji laptop 1 Des 2026 saat server
+    # baru menyala): coba ulang sebentar sebelum menyerah.
+    for coba in range(10):
+        try:
+            tmp.replace(f)
+            return
+        except PermissionError:
+            if coba == 9:
+                tmp.unlink(missing_ok=True)
+                raise
+            time.sleep(0.2)
 
 
 def _jejak_peta(rows) -> dict:
