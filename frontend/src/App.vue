@@ -123,6 +123,7 @@ onBeforeUnmount(() => { clearInterval(timer); removeEventListener('keydown', onK
   <div class="shell" :class="{ penuh }">
     <nav v-show="!penuh" class="rail" aria-label="Menu utama">
       <div class="brand">
+        <img src="/favicon.svg" alt="" width="30" height="30" class="logo" />
         <b>Radar Backdoor</b>
         <span>Pengambilalihan emiten · BEI</span>
       </div>
@@ -184,9 +185,11 @@ onBeforeUnmount(() => { clearInterval(timer); removeEventListener('keydown', onK
 
 <style scoped>
 .shell{display:flex;flex-wrap:wrap;align-content:flex-start;min-height:100vh}
-.rail{flex:1 1 216px;max-width:232px;background:var(--rail);color:var(--rail-ink);padding:22px 12px;display:flex;flex-direction:column;gap:2px;position:sticky;top:0;height:100vh;box-sizing:border-box}
-.brand{padding:0 12px 18px;display:grid;gap:2px}
-.brand b{font-family:var(--f-display);font-size:24px;line-height:1;color:#fff}
+.rail{flex:1 1 216px;max-width:232px;background:var(--rail-grid),var(--rail);color:var(--rail-ink);padding:22px 12px;display:flex;flex-direction:column;gap:2px;position:sticky;top:0;height:100vh;box-sizing:border-box}
+.brand{padding:0 12px 18px;display:grid;grid-template-columns:auto 1fr;column-gap:8px;row-gap:4px;align-items:center}
+.brand .logo{width:26px;height:26px;border-radius:6px;box-shadow:0 0 0 1px var(--rail-rule)}
+.brand span{grid-column:1 / -1}
+.brand b{font-family:var(--f-display);font-size:23px;line-height:1;color:#fff;white-space:nowrap}
 .brand span{font-size:12px;color:var(--rail-mute)}
 .nav{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:10px 12px;border-radius:3px;color:var(--rail-mute);text-decoration:none;font-weight:600;min-height:24px;box-shadow:inset 3px 0 0 transparent}
 .nav:hover{color:var(--rail-ink);background:var(--rail-2)}
@@ -231,7 +234,7 @@ onBeforeUnmount(() => { clearInterval(timer); removeEventListener('keydown', onK
 .toast.warn{background:var(--strong)}
 @media (max-width:760px){
   .rail{position:sticky;top:0;z-index:20;height:auto;max-width:none;flex-basis:100%;flex-direction:row;flex-wrap:nowrap;align-items:center;gap:2px;padding:6px 8px;overflow-x:auto;scrollbar-width:none}
-  .brand{flex:none;padding:0 8px 0 4px}.brand span{display:none}.brand b{font-size:19px}
+  .brand{flex:none;padding:0 8px 0 4px;column-gap:8px}.brand span{display:none}.brand b{font-size:19px}.brand .logo{grid-row:auto;width:24px;height:24px}
   .nav{flex:none;padding:9px 10px;box-shadow:inset 0 -3px 0 transparent}.nav.on{box-shadow:inset 0 -3px 0 var(--now)}
   .jump{order:0;flex:none;margin:0 4px 0 0;padding:7px 9px}.jump kbd,.jump .jl{display:none}.jump .ji{display:block}
   .foot{display:none}
