@@ -506,6 +506,60 @@ class SinkronTest(unittest.TestCase):
         self.assertEqual(sinkron.arah_token(5000, 1000), "kirim")
         self.assertEqual(sinkron.arah_token(1000, 1030), "")
 
+    def test_mode_ikut(self):
+        import sinkron
+        lokal = {".harmonik.json": [500, 10], ".pov.json": [100, 5], ".pov-dalam/AAAA.json": [300, 1], ".algo-screen.json": [900, 2]}
+        remote = {".harmonik.json": [200, 10], ".pov.json": [100, 5], ".pov-dalam/BBBB.json": [50, 1], ".algo-screen.json": [800, 3],
+                  ".stockbit-token": [999, 1]}
+        # Salinan laptop yang lebih baru (.harmonik, .algo-screen) tetap ditarik; yang sama dilewati; yang hanya di laptop dibiarkan.
+        self.assertEqual(sinkron.rencana_ikut(lokal, remote), [".algo-screen.json", ".harmonik.json", ".pov-dalam/BBBB.json"])
+        self.assertTrue(sinkron.berkas_sah(".rekomendasi.json"))
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / ".sinkron-ikut"
+            with unittest.mock.patch.object(server, "SINKRON_IKUT_PATH", f):
+                self.assertEqual(server.sinkron_ikut(), [])
+                f.write_text("16:00\n")
+                self.assertEqual(server.sinkron_ikut(), [(16, 0)])
+        W = server.WIB
+        b = lambda *a: server.sinkron_berikut(datetime(*a, tzinfo=W), [(16, 0)]).strftime("%a %d %H:%M")
+        self.assertEqual(b(2026, 12, 1, 9, 0), "Tue 01 16:00")
+        self.assertEqual(b(2026, 12, 1, 16, 0), "Wed 02 16:00")
+        self.assertEqual(b(2026, 12, 4, 17, 0), "Mon 07 16:00")      # Jumat sore -> Senin
+
+    def test_sinkron_sekali_mode_ikut(self):
+        """Mode ikut: berkas laptop yang lebih baru tidak dikirim, token laptop tidak dikirim."""
+        dipanggil = []
+
+        def http(peer, kunci, jalur, body=None):
+            dipanggil.append((jalur.split("?")[0], body is not None))
+            if jalur == "api/sinkron/manifest":
+                return {"berkas": {".harmonik.json": [100, 1]}, "tokenExp": 1}
+            if jalur.startswith("api/sinkron/berkas"):
+                return {"b64": "e30=", "mtime": 100}
+            if jalur == "api/sinkron/data":
+                return {} if body is None else {"diterapkan": 0}
+            return {}
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / ".harmonik.json").write_text('{"basi": 1}')
+            (root / ".pov.json").write_text("{}")
+            (root / ".sinkron-ikut").write_text("16:00")
+            with unittest.mock.patch.object(server, "ROOT", root), \
+                    unittest.mock.patch.object(server, "SINKRON_IKUT_PATH", root / ".sinkron-ikut"), \
+                    unittest.mock.patch.object(server, "sinkron_peer", return_value="http://peer"), \
+                    unittest.mock.patch.object(server, "sinkron_kunci", return_value="k" * 40), \
+                    unittest.mock.patch.object(server, "_sinkron_http", side_effect=http), \
+                    unittest.mock.patch.object(server, "_sinkron_segarkan"), \
+                    unittest.mock.patch.object(server, "sinkron_ekspor", return_value={}), \
+                    unittest.mock.patch.object(server, "sinkron_terapkan", return_value=0), \
+                    unittest.mock.patch.object(server.SK, "gabung", return_value=[]), \
+                    unittest.mock.patch.object(server, "read_token", return_value="x.eyJleHAiOjk5OTk5OTk5OTl9.y"):
+                hasil = server.sinkron_sekali()
+            self.assertEqual((hasil["ditarik"], hasil["dikirim"], hasil["mode"], hasil["token"]), (1, 0, "ikut", ""))
+            self.assertEqual((root / ".harmonik.json").read_text(), "{}")          # salinan basi laptop diganti versi peer
+        self.assertNotIn(("api/sinkron/berkas", True), dipanggil)                    # tidak ada berkas dikirim
+        self.assertNotIn(("api/sinkron/token", True), dipanggil)                     # token laptop tidak dikirim
+
     def test_pasang_kunci(self):
         """Kunci sinkron bisa dipasang sekali dari jaringan pribadi; tidak bisa diganti, tidak bisa dari domain publik."""
         tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)

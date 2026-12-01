@@ -85,6 +85,7 @@ website/tsa-*.json
 
 # sinkron antarserver lewat Tailscale (rahasia: alamat peer dan kunci bersama)
 **/.sinkron-peer
+**/.sinkron-ikut
 **/.sinkron-kunci
 **/*.sinkron-tmp
 **/.laptop-sinkron.log
