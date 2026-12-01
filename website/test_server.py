@@ -2879,6 +2879,32 @@ class PotensiDelistingTest(unittest.TestCase):
         ff, sumber = self.DL.free_float(None, [["IFORTE SOLUSI INFOTEK", 99.99, "", ""]])
         self.assertEqual((ff, sumber), (0.01, "perkiraan"))
 
+    def test_saham_publik_sepi_dan_pengendali_asing(self):
+        ks = {"freeFloat": 0.5, "saham": 800e6, "mcap": 4e11}
+        pr = {"pemegang": [["INDUK ASING", 99.5, "JAPAN", "Corporate"]], "jumlah": [["2026-04-30", 600], ["2026-10-31", 590]]}
+        tek = {"ret": {"1M": 0.0, "3M": 0.0}, "volRasio": None}
+        r = self.DL.nilai_satu("ZZZB", ks, pr, None, tek)
+        teks = " ".join(r["alasan"])
+        self.assertEqual(r["sahamPublik"], 4e6)
+        for kata in ("Saham publik hanya", "Saham beredar sedikit", "Tidak ada transaksi", "Pengendali asing"):
+            self.assertIn(kata, teks)
+        self.assertIsNone(self.DL.nilai_satu("ZZZC", {"freeFloat": 12.0}, pr))      # free float >= 10%: bukan calon
+
+    def test_aksi_korporasi_dan_bantahan(self):
+        pr = {"pemegang": [["PT X", 92.0, "INDONESIA", ""]], "jumlah": [["2026-04-30", 300], ["2026-10-31", 4900]]}
+        r = self.DL.nilai_satu("FORX", {"freeFloat": 2.6}, pr, hari_ini="2026-12-01")
+        self.assertIn("melonjak", r["kecuali"])                                   # pola FORU setelah rights issue
+        pr2 = {"pemegang": [["PT X", 92.0, "INDONESIA", ""]], "jumlah": []}
+        refloat = self.DL.nilai_satu("KOIX", {"freeFloat": 9.0}, pr2, [{"date": "2026-10-08", "title": "Keterbukaan Informasi Tentang Refloat"}], hari_ini="2026-12-01")
+        self.assertIn("Refloat", refloat["kecuali"])
+        lama = self.DL.nilai_satu("KOIX", {"freeFloat": 9.0}, pr2, [{"date": "2024-10-08", "title": "Rights Issue lama"}], hari_ini="2026-12-01")
+        self.assertEqual(lama["kecuali"], "")                                    # lebih dari setahun: tidak dikecualikan
+        sb = self.DL.sinyal_berita([{"date": "2026-11-25", "title": "Bantah Mau Delisting, CIMB Niaga (BNGA) Siapkan Aksi Korporasi"}])
+        self.assertEqual(sb["goPrivate"], [])
+        self.assertEqual(len(sb["bantah"]), 1)
+        out = self.DL.nilai({"FORX": {"freeFloat": 2.6}}, {"FORX": pr}, hari_ini="2026-12-01", skor_min=0)
+        self.assertEqual((out["rows"], out["dikecualikan"][0]["t"]), ([], "FORX"))
+
     def test_free_float_cukup_dilewati_dan_daftar(self):
         ks = {"AAAA": {"freeFloat": 30.0}, "BBBB": {"freeFloat": 0.5, "mcap": 1e11}, "XAAA": {"freeFloat": 0.1}}
         pr = {"BBBB": self.profil([("PT B", 99.5)], [["2026-04-30", 500], ["2026-10-31", 200]])}
