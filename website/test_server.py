@@ -576,6 +576,7 @@ class SinkronTest(unittest.TestCase):
             self.assertEqual((root / ".harmonik.json").read_text(), "{}")          # salinan basi laptop diganti versi peer
         self.assertNotIn(("api/sinkron/berkas", True), dipanggil)                    # tidak ada berkas dikirim
         self.assertNotIn(("api/sinkron/token", True), dipanggil)                     # token laptop tidak dikirim
+        self.assertNotIn(("api/sinkron/token", False), dipanggil)                    # token live juga tidak ditarik
 
     def test_pasang_kunci(self):
         """Kunci sinkron bisa dipasang sekali dari jaringan pribadi; tidak bisa diganti, tidak bisa dari domain publik."""
