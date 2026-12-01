@@ -42,9 +42,9 @@ watch(() => route.query.set, v => { if (validSet(v)) set.value = v })
 // Set Story butuh profil & riwayat pemegang dari Stockbit; loadStories hanya menarik yang belum ada/basi.
 watch(() => set.value === 'story' && store.ready, on => { if (on) loadStories() }, { immediate: true })
 const box = ref(null)
-// Isi tampilan (kartu/tabel) tertutup saat halaman dibuka; muncul setelah salah satu pilihan diklik, dan klik pilihan
-// yang sedang aktif menutupnya lagi. ?set= di URL membukanya langsung.
-const buka = ref(!!validSet(route.query.set))
+// Isi tampilan (kartu/tabel) langsung tampil saat halaman dibuka dengan pilihan terakhir (1 Des 2026: sebelumnya
+// tertutup sampai dipilih, sehingga Monitor tampak kosong). Klik pilihan yang sedang aktif menutupnya.
+const buka = ref(true)
 function pilihSet(id) {
   if (buka.value && set.value === id) { buka.value = false; return }
   buka.value = true
