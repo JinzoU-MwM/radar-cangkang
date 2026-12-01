@@ -2898,6 +2898,16 @@ class PotensiDelistingTest(unittest.TestCase):
         refloat = self.DL.nilai_satu("KOIX", {"freeFloat": 9.0}, pr2, [{"date": "2026-10-08", "title": "Keterbukaan Informasi Tentang Refloat"}], hari_ini="2026-12-01")
         self.assertIn("Refloat", refloat["kecuali"])
         lama = self.DL.nilai_satu("KOIX", {"freeFloat": 9.0}, pr2, [{"date": "2024-10-08", "title": "Rights Issue lama"}], hari_ini="2026-12-01")
+        self.assertTrue(any("sejak lama" in a for a in lama["alasan"]))
+        pr3 = {"pemegang": [["PT X", 92.0, "INDONESIA", ""]], "jumlah": [["2025-01-31", 300], ["2025-02-28", 900], ["2026-10-31", 880]]}  # naik 200% (rights issue)
+        self.assertIn("aksi korporasi", self.DL.nilai_satu("LONX", {"freeFloat": 5.0}, pr3)["kecuali"])
+        pr4 = {"pemegang": [["PT X", 92.0, "INDONESIA", ""]], "jumlah": [["2024-01-31", 300], ["2024-02-29", 900]] + [[f"2026-{m:02d}-28", 880] for m in range(1, 11)]}
+        self.assertIn("pernah ada aksi korporasi", self.DL.nilai_satu("LONX", {"freeFloat": 5.0}, pr4)["kecuali"])
+        # Sudah diperingatkan BEI soal free float dan belum ada aksi memenuhi: sinyal go private.
+        dapat = self.DL.nilai_satu("WRNX", {"freeFloat": 5.0}, pr2, [{"date": "2026-09-01", "title": "BEI Beri Peringatan Tertulis I, Emiten X Belum Penuhi Ketentuan Free Float"}], hari_ini="2026-12-01")
+        tanpa = self.DL.nilai_satu("WRNX", {"freeFloat": 5.0}, pr2, [], hari_ini="2026-12-01")
+        self.assertEqual(dapat["skor"] - tanpa["skor"], 3)
+        self.assertEqual(dapat["kecuali"], "")
         self.assertEqual(lama["kecuali"], "")                                    # lebih dari setahun: tidak dikecualikan
         sb = self.DL.sinyal_berita([{"date": "2026-11-25", "title": "Bantah Mau Delisting, CIMB Niaga (BNGA) Siapkan Aksi Korporasi"}])
         self.assertEqual(sb["goPrivate"], [])
