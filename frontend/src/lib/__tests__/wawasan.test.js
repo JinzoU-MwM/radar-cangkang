@@ -8,7 +8,8 @@ describe('wawasan', () => {
     expect(BAGIAN.map(b => b.menu)).toEqual(['Berita', 'Monitor', 'Kandidat', 'IHSG', 'Harmonic Pattern', 'Rekomendasi', 'Dunia saham'])
     // router.js butuh window (hash history), jadi rute dicek dari teks berkasnya.
     const teks = readFileSync(new URL('../../router.js', import.meta.url), 'utf8')
-    for (const b of BAGIAN) if (b.rute) expect(teks).toContain(`path: '${b.rute}', name:`)
+    // Rute boleh halaman bernama atau pengalihan (Harmonic Pattern kini tab di halaman Rekomendasi).
+    for (const b of BAGIAN) if (b.rute) expect(teks).toContain(`path: '${b.rute}',`)
   })
 
   it('setiap topik lengkap dan id-nya unik', () => {

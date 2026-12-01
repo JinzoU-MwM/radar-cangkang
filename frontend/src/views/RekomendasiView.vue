@@ -8,6 +8,7 @@ import { api } from '../api.js'
 import { useRoute, useRouter } from 'vue-router'
 import WawasanPanel from '../components/WawasanPanel.vue'
 import RunningTradeView from './RunningTradeView.vue'
+import HarmonicView from './HarmonicView.vue'
 
 const data = ref(null), err = ref('')
 onMounted(() => api.get('/api/rekomendasi').then(v => { data.value = v }, e => { err.value = e.message || String(e) }))
@@ -15,11 +16,13 @@ onMounted(() => api.get('/api/rekomendasi').then(v => { data.value = v }, e => {
 const KELOMPOK = [{ k: 'non', nama: 'Non HSC' }, { k: 'hsc', nama: 'HSC' }]
 const kel = ref('non')
 // Tab halaman: Rekomendasi (daftar harian) dan Wawasan (ilmu yang masih kurang di setiap menu Radar, lib/wawasan.js).
-// Running Trade (dulu menu sendiri) kini tab di halaman ini; ?hal= menyimpan tab supaya tautan dan muat ulang tetap.
-const HALAMAN = [{ k: 'rek', nama: 'Rekomendasi' }, { k: 'rt', nama: 'Running Trade' }, { k: 'wawasan', nama: 'Wawasan' }]
+// Harmonic Pattern dan Running Trade (dulu menu sendiri) kini tab di halaman ini; ?hal= menyimpan tab supaya tautan dan
+// muat ulang tetap. Rekomendasi tetap tab bawaan.
+const HALAMAN = [{ k: 'harmonic', nama: 'Harmonic Pattern' }, { k: 'rek', nama: 'Rekomendasi' }, { k: 'rt', nama: 'Running Trade' }, { k: 'wawasan', nama: 'Wawasan' }]
 const route = useRoute(), router = useRouter()
 const hal = ref(HALAMAN.some(x => x.k === route.query.hal) ? route.query.hal : 'rek')
-function gantiHal(k) { hal.value = k; router.replace({ query: { ...route.query, hal: k } }) }
+// Ganti tab: kode saham dan sub-tab tab sebelumnya tidak dibawa (Harmonic dan Running Trade memakai nama yang sama).
+function gantiHal(k) { hal.value = k; router.replace({ query: { hal: k } }) }
 const daftarKel = k => (k === 'hsc' ? data.value?.hsc : data.value?.rows) || []
 const rows = computed(() => daftarKel(kel.value))
 // Pantauan: saham berpotensi di luar daftar utama (cadangan yang lolos syarat, atau sinyal kuat yang belum punya rencana).
@@ -40,6 +43,7 @@ const pct = (a, b) => a && b ? `${a >= b ? '+' : ''}${n1((a / b - 1) * 100)}%` :
     </nav>
     <WawasanPanel v-if="hal === 'wawasan'" />
     <RunningTradeView v-else-if="hal === 'rt'" tertanam />
+    <HarmonicView v-else-if="hal === 'harmonic'" tertanam />
     <template v-else>
     <header>
       <p class="small ket">Paling banyak 5 saham terbaik per kelompok hari ini dengan harga di bawah {{ rp(data?.batasHarga || 2000) }}, dipisah antara saham Non HSC dan HSC, dipilih dari gabungan semua screening Radar dan sinyal backdoor. Hanya saham dengan target 1 naik 10–20% dan target 2 naik 25–100% dari entry, R:R minimal 1, dan stop paling jauh 15%. Diperbarui setiap hari pukul 00.01 WIB.</p>
