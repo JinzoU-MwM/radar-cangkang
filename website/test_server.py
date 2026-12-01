@@ -506,6 +506,38 @@ class SinkronTest(unittest.TestCase):
         self.assertEqual(sinkron.arah_token(5000, 1000), "kirim")
         self.assertEqual(sinkron.arah_token(1000, 1030), "")
 
+    def test_pasang_kunci(self):
+        """Kunci sinkron bisa dipasang sekali dari jaringan pribadi; tidak bisa diganti, tidak bisa dari domain publik."""
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        f = Path(tmp.name) / ".sinkron-kunci"
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{srv.server_address[1]}"
+
+        def post(body, publik=False):
+            req = urllib.request.Request(base + "/api/sinkron/pasang", data=json.dumps(body).encode(), method="POST",
+                                         headers={"Content-Type": "application/json"})
+            if publik:
+                req.add_header("Cf-Connecting-Ip", "203.0.113.9")
+            try:
+                with urllib.request.urlopen(req) as r:
+                    return r.status
+            except urllib.error.HTTPError as e:
+                return e.code
+        k1, k2 = "a" * 43, "b" * 43
+        try:
+            with unittest.mock.patch.object(server, "SINKRON_KUNCI_PATH", f):
+                self.assertEqual(post({"kunci": k1}, publik=True), 403)     # domain publik: hanya baca
+                self.assertFalse(f.exists())
+                self.assertEqual(post({"kunci": "pendek"}), 400)
+                self.assertEqual(post({"kunci": k1}), 200)
+                self.assertEqual(f.read_text().strip(), k1)
+                self.assertEqual(post({"kunci": k1}), 200)                  # sama: tetap ok
+                self.assertEqual(post({"kunci": k2}), 409)                  # tidak bisa diganti lewat endpoint
+                self.assertEqual(f.read_text().strip(), k1)
+        finally:
+            srv.shutdown()
+
     def test_endpoint_dijaga_kunci(self):
         tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         root = Path(tmp.name)
