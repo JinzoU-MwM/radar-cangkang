@@ -21,6 +21,7 @@ const st = computed(() => {
     refresh: w.refreshAda ? 'Ada: token diperpanjang otomatis sebelum habis.' : 'Belum ada: token tidak bisa diperpanjang otomatis.',
     watcher: w.bawaan?.pesan || '',
     watcherBad: w.bawaan?.ok === false,
+    kuota: s.kuotaStockbit?.habis ? s.kuotaStockbit.pesan : '',
   }
 })
 
@@ -53,8 +54,8 @@ async function simpan() {
 </script>
 
 <template>
-  <button type="button" class="tk-btn" :class="{ bad: st.bad }" aria-haspopup="dialog" :aria-expanded="String(open)" @click="show">
-    Token Stockbit <span class="cnt">{{ st.bad ? 'perlu diisi' : 'ganti' }}</span>
+  <button type="button" class="tk-btn" :class="{ bad: st.bad || st.kuota }" aria-haspopup="dialog" :aria-expanded="String(open)" @click="show">
+    Token Stockbit <span class="cnt">{{ st.kuota ? 'kuota habis' : st.bad ? 'perlu diisi' : 'ganti' }}</span>
   </button>
   <Teleport to="body"><div v-if="open" class="tk-scrim" @click.self="close" @keydown.esc="close">
     <aside ref="panel" class="tk-panel" role="dialog" aria-modal="true" aria-labelledby="tk-h" tabindex="-1">
@@ -67,6 +68,7 @@ async function simpan() {
         <dt>Token akses</dt><dd :class="{ bad: st.bad }">{{ st.token }}</dd>
         <dt>Refresh token</dt><dd :class="{ bad: !store.status?.watcher?.refreshAda }">{{ st.refresh }}</dd>
         <template v-if="st.watcher"><dt>Watcher</dt><dd :class="{ bad: st.watcherBad }">{{ st.watcher }}</dd></template>
+        <template v-if="st.kuota"><dt>Kuota</dt><dd class="bad">{{ st.kuota }}</dd></template>
       </dl>
 
       <form class="isi" @submit.prevent="simpan">
