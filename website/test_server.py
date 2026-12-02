@@ -279,6 +279,94 @@ class CacheTest(unittest.TestCase):
         self.assertEqual(len(calls), 1)  # percobaan kedua tidak memanggil Stockbit
 
 
+class JedaSumberTest(unittest.TestCase):
+    """Google News 429 menjeda semua pencarian Google; Stockbit 402 beruntun = kuota akun habis."""
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        server.CACHE_DB = Path(self.tmp.name) / "cache.sqlite"
+        server._db = None
+        server._fail_until.clear()
+        server._gnews.update(sampai=0.0, jeda=0)
+        server._kuota.update(t402=[], sampai=0.0, token=None)
+        self.old_token = server.TOKEN_PATH
+        server.TOKEN_PATH = Path(self.tmp.name) / ".stockbit-token"
+        server.TOKEN_PATH.write_text("x")
+
+    def tearDown(self):
+        server.TOKEN_PATH = self.old_token
+        server._gnews.update(sampai=0.0, jeda=0)
+        server._kuota.update(t402=[], sampai=0.0, token=None)
+        if server._db is not None:
+            server._db.close()   # Windows: berkas SQLite yang masih terbuka tidak bisa dihapus
+        server._db = None
+        self.tmp.cleanup()
+
+    @staticmethod
+    def http_err(code):
+        def f():
+            raise urllib.error.HTTPError("u", code, "x", None, None)
+        return f
+
+    def test_gnews_429_menjeda_semua_kueri(self):
+        g = "https://news.google.com/rss/search?q=a"
+        server.cache_write(g + "b", "lama")
+        with self.assertRaises(urllib.error.HTTPError):
+            server.cached_text(g, self.http_err(429))
+        self.assertGreater(server._gnews["sampai"], time.time() + 3500)
+        # Kueri lain tidak memanggil Google: salinan lama dipakai, tanpa salinan = SumberJeda.
+        self.assertEqual(server.cached_text(g + "b", lambda: self.fail("Google sedang dijeda")), "lama")
+        with self.assertRaises(server.SumberJeda):
+            server.cached_text(g + "c", lambda: self.fail("Google sedang dijeda"))
+
+    def test_gnews_jeda_berlipat_maks(self):
+        now = 1_000_000.0
+        server.gnews_tolak(now)
+        self.assertEqual(server._gnews["jeda"], 3600)
+        server.gnews_tolak(now + 3700)          # kena lagi tak lama setelah jeda selesai
+        self.assertEqual(server._gnews["jeda"], 7200)
+        for i in range(5):
+            server.gnews_tolak(server._gnews["sampai"] + 10)
+        self.assertEqual(server._gnews["jeda"], server.GNEWS_JEDA_MAKS)
+        server.gnews_tolak(server._gnews["sampai"] + server._gnews["jeda"] + 10)   # lama tenang: kembali 1 jam
+        self.assertEqual(server._gnews["jeda"], 3600)
+
+    def test_gnews_disimpan_12_jam(self):
+        self.assertEqual(server.cache_ttl("https://news.google.com/rss/search?q=x"), 12 * 3600)
+
+    def test_kuota_402_beruntun(self):
+        url = "https://exodus.stockbit.com/emitten/{}/profile"
+        for i in range(4):
+            with self.assertRaises(urllib.error.HTTPError):
+                server.cached_text(url.format(f"AA{i:02d}"), self.http_err(402))
+        self.assertFalse(server.kuota_sb()["habis"])   # 4 kali belum dianggap habis
+        with self.assertRaises(urllib.error.HTTPError):
+            server.cached_text(url.format("BB00"), self.http_err(402))
+        k = server.kuota_sb()
+        self.assertTrue(k["habis"])
+        self.assertIn("Kuota akses", k["pesan"])
+        self.assertEqual(server.pindai_jalan(), 0)
+
+    def test_kuota_dicabut_saat_token_diganti_atau_waktu_lewat(self):
+        now = time.time()
+        for i in range(5):
+            server.kuota_catat_402(now)
+        self.assertTrue(server.kuota_sb(now)["habis"])
+        self.assertFalse(server.kuota_sb(now + server.KUOTA_JEDA + 1)["habis"])
+        for i in range(5):
+            server.kuota_catat_402(now)
+        self.assertTrue(server.kuota_sb(now)["habis"])
+        import os
+        os.utime(server.TOKEN_PATH, (now + 60, now + 60))   # token baru dipasang
+        self.assertFalse(server.kuota_sb(now)["habis"])
+
+    def test_402_lama_di_luar_jendela_tidak_dihitung(self):
+        now = time.time()
+        for i in range(4):
+            server.kuota_catat_402(now - 400)
+        server.kuota_catat_402(now)
+        self.assertFalse(server.kuota_sb(now)["habis"])
+
+
 class KandidatTest(unittest.TestCase):
     def test_tts_set_key_guards(self):
         old_cfg, old_try = server.tts_config, server.tts_try_key

@@ -455,6 +455,9 @@ def cache_ttl(url: str) -> int:
         return 12 * 3600
     if "/stream/" in url:
         return 60 * 60
+    if GNEWS_HOST in url:
+        # Berita untuk analisa latar jarang berubah dalam hitungan jam; simpan lama agar Google tidak membalas 429.
+        return 12 * 3600
     if "timeframe=3y" in url:
         # Deret 3 tahun untuk siklus/benchmark: candle hari ini tidak mengubah polanya.
         return 12 * 3600
@@ -804,6 +807,59 @@ def tsa_summary(ticker: str) -> dict:
     }
 
 
+# Jeda per sumber. Google News membalas 429 bila dicari terlalu sering: semua pencarian Google berhenti GNEWS_JEDA,
+# berlipat dua bila kena lagi tak lama setelah jeda selesai (maks GNEWS_JEDA_MAKS); selama jeda salinan lama dipakai.
+# Stockbit membalas 402 bila kuota akses bulanan akun habis: KUOTA_402_N kali dalam KUOTA_402_JENDELA detik dianggap
+# kuota habis, analisa latar berhenti KUOTA_JEDA, dan jeda dicabut begitu token diganti.
+GNEWS_HOST = "news.google.com"
+GNEWS_JEDA, GNEWS_JEDA_MAKS = 3600, 6 * 3600
+GNEWS_SELA, GNEWS_KUERI = 3, 5   # detik antarpencarian; kueri per saham (nama emiten, kode, pengendali lebih dulu)
+_gnews = {"sampai": 0.0, "jeda": 0}
+KUOTA_402_N, KUOTA_402_JENDELA, KUOTA_JEDA = 5, 300, 3600
+_kuota = {"t402": [], "sampai": 0.0, "token": None}
+_kuota_lock = threading.Lock()
+
+
+class SumberJeda(Exception):
+    """Sumber luar sedang dijeda dan belum ada salinan tersimpan."""
+
+
+def gnews_tolak(now: float) -> None:
+    """Google News membalas 429: jeda semua pencarian; lipat dua bila kena lagi tak lama setelah jeda sebelumnya."""
+    j = _gnews["jeda"]
+    jeda = min(j * 2, GNEWS_JEDA_MAKS) if j and now < _gnews["sampai"] + j else GNEWS_JEDA
+    _gnews.update(sampai=now + jeda, jeda=jeda)
+
+
+def _token_mtime() -> float | None:
+    try:
+        return TOKEN_PATH.stat().st_mtime
+    except OSError:
+        return None
+
+
+def kuota_catat_402(now: float) -> None:
+    with _kuota_lock:
+        t = [x for x in _kuota["t402"] if now - x < KUOTA_402_JENDELA] + [now]
+        _kuota["t402"] = t
+        if len(t) >= KUOTA_402_N and now >= _kuota["sampai"]:
+            _kuota.update(sampai=now + KUOTA_JEDA, token=_token_mtime())
+            print("[stockbit] 402 beruntun: kuota akses akun dianggap habis, analisa latar dijeda", file=sys.stderr)
+
+
+def kuota_sb(now: float | None = None) -> dict:
+    """Keadaan kuota akun Stockbit untuk /api/status dan loop latar. Jeda dicabut bila waktunya lewat atau token diganti."""
+    now = now or time.time()
+    with _kuota_lock:
+        if _kuota["sampai"] and (now >= _kuota["sampai"] or _token_mtime() != _kuota["token"]):
+            _kuota.update(t402=[], sampai=0.0, token=None)
+        sampai = _kuota["sampai"]
+    if not sampai:
+        return {"habis": False}
+    return {"habis": True, "sampai": datetime.fromtimestamp(sampai, timezone.utc).isoformat(timespec="seconds"),
+            "pesan": "Kuota akses akun Stockbit habis (HTTP 402 beruntun). Analisa latar dijeda; ganti token dengan akun lain."}
+
+
 def cached_text(url: str, fetch, fresh: bool = False) -> str:
     """Ambil dari cache bila segar; bila tidak, jalankan fetch lalu simpan.
     Bila fetch gagal, salinan lama dipakai daripada error."""
@@ -829,6 +885,11 @@ def cached_text(url: str, fetch, fresh: bool = False) -> str:
         if hit is None:
             raise PublicNoCache("Versi publik sedang ramai; coba lagi beberapa menit lagi.")
         return hit
+    if GNEWS_HOST in url and now < _gnews["sampai"]:
+        hit = cache_read(url, 0)
+        if hit is None:
+            raise SumberJeda("Google News sedang dijeda setelah 429.")
+        return hit
     global _upstream_n
     try:
         _stat(_upstream)
@@ -838,6 +899,11 @@ def cached_text(url: str, fetch, fresh: bool = False) -> str:
         if LIVE_URL.search(url):
             SB_LIVE.update(gagal=time.time(), pesan=str(e)[:120])
         _fail_until[url] = now + FAIL_BACKOFF
+        kode = getattr(e, "code", None)
+        if kode == 429 and GNEWS_HOST in url:
+            gnews_tolak(now)
+        elif kode == 402:
+            kuota_catat_402(now)
         # Galat terakhir (tanpa token/kueri) untuk /api/status: jalur URL, waktu, dan pesan singkat.
         _galat.append({"waktu": datetime.now(timezone(timedelta(hours=7))).strftime("%H:%M:%S"),
                        "jalur": re.sub(r"\?.*$", "", url.replace(SB, ""))[:80], "pesan": str(e)[:120]})
@@ -4113,6 +4179,7 @@ def pd_berita_luar(kueri: list[str]) -> list[dict]:
     out, ada = [], set()
     for q in kueri:
         url = "https://news.google.com/rss/search?" + urllib.parse.urlencode({"q": q, "hl": "id", "gl": "ID", "ceid": "ID:id"})
+        n0 = _upstream_n
         try:
             xml = cached_text(url, lambda: http_get(url, {"User-Agent": UA_BROWSER}, 20))
         except Exception as e:
@@ -4129,7 +4196,8 @@ def pd_berita_luar(kueri: list[str]) -> list[dict]:
             except ValueError:
                 tg = ""
             out.append({"judul": re.sub(r"\s+-\s+[^-]+$", "", judul), "sumber": g("source"), "date": tg, "url": link, "kueri": q})
-        time.sleep(0.4)
+        if _upstream_n != n0:
+            time.sleep(GNEWS_SELA)   # hanya bila benar-benar memanggil Google (salinan cache tidak perlu dijeda)
     return sorted(out, key=lambda x: x["date"], reverse=True)
 
 
@@ -4233,7 +4301,7 @@ def pd_kumpul(t: str, job: dict, ringan: bool = False) -> dict:
     # Nama dari klaim publik dicari bersama nama emiten agar tidak tercampur orang/berita lain bernama sama.
     jangkar = f'"{nama_e}"' if nama_e else t
     kueri += [f'"{n}" {jangkar}' for n in PD.nama_dari_posts(posts, t)]
-    berita_luar = pd_berita_luar(list(dict.fromkeys(kueri))[:10]) if sisa() > 60 and not ringan else []
+    berita_luar = pd_berita_luar(list(dict.fromkeys(kueri))[:GNEWS_KUERI]) if sisa() > 60 and not ringan else []
     # Hanya berita bisnis/pasar modal yang relevan dengan emiten atau pihak terkait.
     kunci = [w for w in re.findall(r"[A-Za-z]{4,}", nama_e) if w.lower() not in ("indonesia", "internasional", "nusantara")][:2]
     relevan = re.compile(r"\b(" + "|".join([t] + [re.escape(w) for w in kunci]) + r")\b|saham|tbk|emiten|bursa|bisnis|grup|group|"
@@ -4403,6 +4471,10 @@ def pd_latar_loop() -> None:
                 PD_LATAR["aktif"] = False
                 time.sleep(600)
                 continue
+            if kuota_sb()["habis"]:
+                PD_LATAR["aktif"] = False
+                time.sleep(300)
+                continue
             PD_LATAR["aktif"] = True
             if time.time() - pantau > 1800:
                 pantau = time.time()
@@ -4470,7 +4542,7 @@ def pindai_universe() -> list[str]:
 
 def pindai_jalan(batas: int = PINDAI_PER_MALAM) -> int:
     """Pindai `batas` saham yang paling lama belum dipindai, lalu hitung alarm, peta grup, ringkasan."""
-    if not (get_token() and not token_expired()):
+    if not (get_token() and not token_expired()) or kuota_sb()["habis"]:
         return 0
     with _pindai_lock:
         if _pindai_jalan["aktif"]:
@@ -7801,6 +7873,7 @@ class Handler(BaseHTTPRequestHandler):
                 "tenders": bool(cfg.get("tenders", {}).get("url")) if cfg else False,
                 "stockbit1h": stats_1h(),
                 "galatStockbit": _galat[-8:],
+                "kuotaStockbit": kuota_sb(),
                 "readOnly": is_public_request(),
                 "newsAt": NEWS_STATE["at"],
                 "hargaRadar": HARGA_STATE,
