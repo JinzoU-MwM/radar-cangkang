@@ -12,6 +12,7 @@ import HarmonicView from './HarmonicView.vue'
 import SeasonalityView from './SeasonalityView.vue'
 import PotensiDelisting from '../components/PotensiDelisting.vue'
 import AkumulasiInsider from '../components/AkumulasiInsider.vue'
+import PemburuSpike from '../components/PemburuSpike.vue'
 // POV (dulu tab di IHSG) kini tab halaman di samping Wawasan; dimuat saat tab dibuka.
 const PovView = defineAsyncComponent(() => import('./PovView.vue'))
 
@@ -28,7 +29,7 @@ const kel = ref('non')
 // tautan dan muat ulang tetap. Rekomendasi tetap tab bawaan.
 // Tab dikelompokkan menurut tujuan: Radar (calon saham), Pasar (kondisi dan arus transaksi), Analisa (cara pandang).
 const KELOMPOK_HAL = [
-  { g: 'Radar', tabs: [{ k: 'rek', nama: 'Rekomendasi Harian' }, { k: 'akumulasi', nama: 'Akumulasi Insider' }] },
+  { g: 'Radar', tabs: [{ k: 'rek', nama: 'Rekomendasi Harian' }, { k: 'akumulasi', nama: 'Akumulasi Insider' }, { k: 'spike', nama: 'Pemburu Spike' }] },
   { g: 'Pasar', tabs: [{ k: 'ihsg', nama: 'IHSG' }, { k: 'rt', nama: 'Running Trade' }, { k: 'harmonic', nama: 'Harmonic Pattern' }] },
   { g: 'Analisa', tabs: [{ k: 'pov', nama: 'POV' }, { k: 'wawasan', nama: 'Wawasan' }] },
 ]
@@ -66,6 +67,7 @@ const pct = (a, b) => a && b ? `${a >= b ? '+' : ''}${n1((a / b - 1) * 100)}%` :
     </nav>
     <WawasanPanel v-if="hal === 'wawasan'" />
     <AkumulasiInsider v-else-if="hal === 'akumulasi'" />
+    <PemburuSpike v-else-if="hal === 'spike'" />
     <PovView v-else-if="hal === 'pov'" tertanam />
     <RunningTradeView v-else-if="hal === 'rt'" tertanam />
     <HarmonicView v-else-if="hal === 'harmonic'" tertanam />

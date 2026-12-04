@@ -2,6 +2,7 @@
 
 Jalankan: python3 website/test_server.py
 """
+import contextlib
 import json
 import re
 import time
@@ -14,7 +15,7 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 import server
 
 # Data contoh tradersaham untuk tes (file asli tsa-*.json tidak dilacak git).
@@ -502,6 +503,131 @@ class AkumulasiTest(unittest.TestCase):
         self.assertFalse(x["buyback"])
         self.assertEqual(x["nama"], "Panca Mitra Multiperdana Tbk")
         self.assertEqual((x["mcap"], x["float"], x["ctrlPct"]), (9e11, 30.0, 65.3))
+
+
+class SpikeTest(unittest.TestCase):
+    @staticmethod
+    def bars(closes, vol=None, mulai=date(2026, 1, 1)):
+        return [{"d": (mulai + timedelta(days=i)).isoformat(), "o": c, "h": c, "l": c, "c": c,
+                 "v": (vol[i] if vol else 1e6)} for i, c in enumerate(closes)]
+
+    @staticmethod
+    def seri_spike(n_siklus=4):
+        # Sepi 25 bar di 100, lalu dua hari +12% dan turun kembali: berulang (pola saham "sering spike").
+        c = []
+        for _ in range(n_siklus):
+            c += [100.0] * 25 + [112.0, 125.4, 118.0, 110.0, 104.0, 100.0]
+        return c
+
+    @staticmethod
+    def md_palsu(panggilan):
+        def md(t, dari, ke):
+            panggilan.append((t, dari, ke))
+            return {"beli": [{"b": "MG", "val": 9e9, "avg": 110}, {"b": "XL", "val": 2e9, "avg": 111},
+                             {"b": "AK", "val": 1e9, "avg": 112}],
+                    "jual": [{"b": "YP", "val": 3e9, "avg": 115}, {"b": "PD", "val": 2e9, "avg": 116},
+                             {"b": "KK", "val": 1e9, "avg": 117}], "totBeli": 15e9, "totJual": 15e9}
+        return md
+
+    def test_fase_episode_dan_ringkas(self):
+        import spike as SP
+        b = self.bars(self.seri_spike())
+        ep = SP.episode(b)
+        self.assertEqual(len(ep), 4)
+        self.assertEqual(ep[0]["hari"], 2)        # dua hari >= 10% berurutan = satu episode
+        sk = SP.siklus(b)
+        self.assertEqual((sk["n"], sk["medianJarak"]), (4, 31))
+        fs = SP.fase(b)
+        self.assertEqual([f["jenis"] for f in fs[:2]], ["naik", "turun"])
+        self.assertAlmostEqual(fs[0]["pct"], 25.4)
+        self.assertTrue(fs[-1]["berjalan"])
+        x = SP.ringkas(b, {})
+        self.assertEqual((x["n10"], x["kategori"]), (8, None))
+        # Breakout bervolume saat IHSG turun.
+        c = self.seri_spike() + [100.0] * 20 + [101.0, 99.0, 100.0, 108.0]
+        v = [1e6] * (len(c) - 1) + [5e6]
+        bb = self.bars(c, v)
+        x = SP.ringkas(bb, {bb[-1]["d"]: -0.01})
+        self.assertEqual(x["kategori"], "breakout")
+        self.assertTrue(x["ihsgMerah"])
+
+    def test_broker_penggerak_tanda_dan_sifat(self):
+        import spike as SP
+        resp = {"data": {"broker_summary": {
+            "brokers_buy": [{"netbs_broker_code": "MG", "bval": "9e9", "netbs_buy_avg_price": "110"},
+                            {"netbs_broker_code": "XL", "bval": "2e9"}],
+            "brokers_sell": [{"netbs_broker_code": "YP", "sval": "-3e9", "netbs_sell_avg_price": "115"}]}}}
+        rk = SP.broker_ringkas(resp)
+        self.assertEqual((rk["beli"][0]["b"], rk["beli"][0]["val"], rk["jual"][0]["val"]), ("MG", 9e9, 3e9))
+        self.assertEqual(SP.sifat(rk, {"XL", "YP"})["hasil"], "akumulasi")
+        ritel = {"beli": [{"b": "XL", "val": 9e9, "avg": 1}], "jual": [{"b": "MG", "val": 8e9, "avg": 1}],
+                 "totBeli": 9e9, "totJual": 8e9}
+        self.assertEqual(SP.sifat(ritel, {"XL"})["hasil"], "distribusi")
+        fb = [{"jenis": "naik", "broker": rk}, {"jenis": "naik", "broker": {**rk, "beli": rk["beli"][::-1]}},
+              {"jenis": "turun", "broker": ritel}]
+        pg = SP.penggerak(fb, {"XL"})
+        self.assertEqual((pg["kode"], pg["hadir"], pg["dari"]), ("MG", 2, 2))   # XL ritel tidak dipilih
+        self.assertEqual(SP.tanda(pg, rk)["status"], "masuk")
+        self.assertEqual(SP.tanda(pg, ritel)["status"], "keluar")
+        # Logika bandar lawan ritel dari seluruh daftar broker (bukan hanya 3 teratas).
+        rk2 = SP.broker_ringkas(resp, ritel={"XL", "YP"})
+        self.assertEqual((rk2["bandarNet"], rk2["ritelNet"]), (9e9, 2e9 - 3e9))
+        self.assertEqual(SP.bandar_ritel(rk2)["baca"], "akumulasi")
+        self.assertEqual(SP.bandar_ritel(ritel, {"XL"})["baca"], "distribusi")
+        self.assertEqual(SP.sifat(ritel, {"XL"})["baca"], "distribusi")
+        pra = [{"jenis": "naik", "pra": rk2, "broker": rk2}, {"jenis": "naik", "pra": ritel, "broker": rk2}, {"jenis": "turun"}]
+        self.assertEqual(SP.pola_pra(pra, "MG", {"XL"}), {"n": 2, "bandarBeli": 1, "penggerakMasuk": 1})
+
+    def tambalan(self, bars, ih):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        st = contextlib.ExitStack()
+        for nama, nilai in (("SPIKE_PATH", Path(tmp.name) / ".spike-screen.json"), ("ihsg_bars", lambda: ih),
+                            ("get_ohlc", lambda t, tf="1y": bars),
+                            ("harga_semua", lambda: {"BAJA": {"h": 100}, "BBCA": {"h": 9000}}),
+                            ("nama_semua", lambda: {"BAJA": "Saranacentral Bajatama Tbk"}),
+                            ("radar_tickers", lambda: set()), ("season_data", lambda: {})):
+            st.enter_context(unittest.mock.patch.object(server, nama, nilai))
+        return st
+
+    def test_build_cache_fase_rapor_dan_api(self):
+        bars = self.bars(self.seri_spike(6))
+        ih = self.bars([7000.0] * len(bars))
+        panggilan = []
+        with self.tambalan(bars, ih):
+            server.spike_build(delay=0, md=lambda t, a, b: None)   # galat sesaat: hasil kosong tidak disimpan
+            server.spike_build(delay=0, md=self.md_palsu(panggilan))
+            pertama = len(panggilan)
+            server.spike_build(delay=0, md=self.md_palsu(panggilan))
+            api = server.spike_api()
+        self.assertGreater(pertama, 1)
+        self.assertEqual(len(panggilan) - pertama, 1)   # fase selesai dari cache; hanya jendela terkini diambil ulang
+        self.assertEqual([x["t"] for x in api["rows"]], ["BAJA"])   # BBCA di luar Rp50-1.000
+        x = api["rows"][0]
+        self.assertEqual(x["nama"], "Saranacentral Bajatama Tbk")
+        self.assertEqual(x["penggerak"]["kode"], "MG")
+        self.assertEqual(x["tanda"]["status"], "masuk")
+        self.assertTrue(x["faseBroker"] and all(f["broker"] for f in x["faseBroker"]))
+        naik = [f for f in x["faseBroker"] if f["jenis"] == "naik"]
+        self.assertTrue(naik and all(f.get("pra") and f["praKe"] < f["dari"] for f in naik))
+        self.assertEqual(x["polaPra"]["n"], len(naik))
+        self.assertNotIn("brokerFase", api)
+        self.assertNotIn("riwayat", api)
+        self.assertIn("breakoutMerah", api["uji"])
+
+    def test_rapor_menilai_sinyal_setelah_10_hari(self):
+        import spike as SP
+        c = [100.0] * 30 + [100.0, 104.0, 108.0, 112.0, 118.0, 116.0, 110.0, 105.0, 103.0, 102.0, 101.0] + [100.0] * 5
+        b = self.bars(c)
+        d = b[29]["d"]
+        rw = SP.catat_sinyal({}, d, [{"t": "BAJA", "kategori": "tidur", "harga": 100.0,
+                                      "tanda": {"status": "masuk"}, "sifatKini": {"hasil": "akumulasi"}}])
+        rp = SP.rapor(rw, {"BAJA": b})
+        self.assertEqual(rp["tidur"], {"n": 1, "naik": 1, "turun": 0, "pNaik": 100.0, "pTurun": 0.0})
+        self.assertEqual(rp["penggerakMasuk"]["n"], 1)
+        # Sinyal yang belum genap 10 hari bursa belum dinilai.
+        self.assertEqual(SP.rapor(SP.catat_sinyal({}, b[-3]["d"], [{"t": "BAJA", "kategori": "tidur", "harga": 100}]),
+                                  {"BAJA": b}), {})
 
 
 class HscAnalisaTest(unittest.TestCase):
