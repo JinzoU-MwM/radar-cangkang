@@ -50,6 +50,7 @@ website/tsa-*.json
 **/.ihsg.json
 **/.ihsg.tmp
 **/.recovery.json
+**/.spike-screen.json
 **/.recovery.tmp
 
 # riwayat ramalan Time Series & Astronacci (runtime)
