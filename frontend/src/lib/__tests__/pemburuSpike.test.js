@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { KELOMPOK, bacaan, bandarRitel, kelompokkan, statKelompok, titikFase } from '../pemburuSpike.js'
+import { KELOMPOK, bacaAnalisa, bacaan, bandarRitel, kelompokkan, selPelaku, statKelompok, titikFase } from '../pemburuSpike.js'
 
 const UJI = {
   acak: { n: 21473, naik: 20.2, turun: 31.1 }, breakoutMerah: { n: 44, naik: 40.9, turun: 31.8 },
@@ -97,5 +97,34 @@ describe('titikFase', () => {
     const p = titikFase([{ dari: 'a', ke: 'b', c0: 100, c1: 150, jenis: 'naik' }, { dari: 'b', ke: 'c', c0: 150, c1: 120, jenis: 'turun' }])
     expect(p.map(z => z.y)).toEqual([0, 1, 0.4])
     expect(p.map(z => z.x)).toEqual([0, 0.5, 1])
+  })
+})
+
+describe('analisa saham', () => {
+  const rk = grup => ({ grup })
+  it('selPelaku memilih arah net dan harga rata-rata yang sesuai', () => {
+    const g = { bandar: { kode: ['MG'], beli: 5e9, avgBeli: 104 },
+      bigMoney: { net: -2e9, beli: 1e9, jual: 3e9, avgBeli: 100, avgJual: 118, kodeBeli: ['AK'], kodeJual: ['BK'] },
+      ritel: { net: 0, beli: 0, jual: 0 } }
+    expect(selPelaku(rk(g), 'bandar')).toEqual({ net: 5e9, avg: 104, kode: ['MG'], arah: 'beli' })
+    expect(selPelaku(rk(g), 'bigMoney')).toEqual({ net: -2e9, avg: 118, kode: ['BK'], arah: 'jual' })
+    expect(selPelaku(rk(g), 'ritel')).toBeNull()
+    expect(selPelaku(null, 'bandar')).toBeNull()
+  })
+
+  it('bacaAnalisa: harga di bawah modal bandar, ritel menampung, rencana kurang layak', () => {
+    const a = { harga: 95,
+      broker: { duapuluh: rk({ bandar: { kode: ['MG', 'AK'], beli: 9e9, avgBeli: 100 } }),
+        lima: rk({ bigMoney: { net: -1e9, beli: 0, jual: 1e9, avgJual: 99, kodeJual: ['BK'] },
+          ritel: { net: 2e9, beli: 2e9, jual: 0, avgBeli: 97, kodeBeli: ['XL'] } }) },
+      rencana: { status: 'tunggu konfirmasi', layak: false, rr: 0.8, entryLo: 90, entryHi: 95 } }
+    const b = bacaAnalisa(a)
+    const t = b.map(z => z.teks).join(' | ')
+    expect(b[0].nada).toBe('baik')
+    expect(t).toContain('rata-rata Rp100; harga kini 5% di bawah modal itu')
+    expect(t).toContain('Big money (asing) 5 hari net jual Rp1 M di rata-rata Rp99')
+    expect(t).toContain('ritel yang menampung')
+    expect(t).toContain('tunggu konfirmasi')
+    expect(t).toContain('R:R 0.8')
   })
 })

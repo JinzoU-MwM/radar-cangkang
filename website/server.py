@@ -5266,17 +5266,43 @@ SPIKE_RITEL = frozenset(k for k, v in PG.BROKER.items() if v[1] == "ritel")
 _spike_memo: tuple = (None, {})
 
 
-def spike_md(t: str, dari: str, ke: str) -> dict | None:
+_spike_diag: dict = {"kosong": 0, "isi": 0, "contoh": None}
+
+
+def spike_kosong_catat(resp: dict, t: str, dari: str, ke: str) -> None:
+    """Catat bentuk jawaban marketdetectors yang tidak berisi broker (diagnosa: dibatasi Stockbit atau format lain)."""
+    _spike_diag["kosong"] += 1
+    if _spike_diag["contoh"] is None:
+        d = (resp or {}).get("data")
+        bs = d.get("broker_summary") if isinstance(d, dict) else None
+        _spike_diag["contoh"] = {"t": t, "dari": dari, "ke": ke, "kunci": sorted(resp or {})[:10],
+                                 "kunciData": sorted(d)[:12] if isinstance(d, dict) else str(type(d).__name__),
+                                 "isiRingkasan": {k: (len(v) if isinstance(v, list) else str(v)[:40]) for k, v in bs.items()}
+                                 if isinstance(bs, dict) else None, "pesan": str((resp or {}).get("message") or "")[:120]}
+
+
+def spike_md(t: str, dari: str, ke: str, fresh: bool = False, jenis: dict | None = None) -> dict | None:
     """Ringkasan broker net satu saham untuk rentang tanggal (marketdetectors, pasar reguler)."""
-    return SP.broker_ringkas(sb_fetch(f"/marketdetectors/{t}?from={dari}&to={ke}&transaction_type=TRANSACTION_TYPE_NET"
-                                      "&market_board=MARKET_BOARD_REGULER&investor_type=INVESTOR_TYPE_ALL&limit=25"),
-                             ritel=SPIKE_RITEL)
+    jalur = (f"/marketdetectors/{t}?from={dari}&to={ke}&transaction_type=TRANSACTION_TYPE_NET"
+             "&market_board=MARKET_BOARD_REGULER&investor_type=INVESTOR_TYPE_ALL&limit=25")
+    resp = sb_fetch(jalur, fresh)
+    rk = SP.broker_ringkas(resp, ritel=SPIKE_RITEL, jenis=jenis)
+    if not rk and not fresh:
+        # Jawaban kosong yang tersimpan di cache (mis. saat Stockbit membatasi) diminta ulang sekali.
+        resp = sb_fetch(jalur, True)
+        rk = SP.broker_ringkas(resp, ritel=SPIKE_RITEL, jenis=jenis)
+    if rk:
+        _spike_diag["isi"] += 1
+    else:
+        spike_kosong_catat(resp, t, dari, ke)
+    return rk
 
 
-def spike_build(delay: float = 0.3, md=None) -> None:
+def spike_build(delay: float = 0.6, md=None) -> None:
     """Pemburu Spike harian (setelah Recovery, memakai candle 1 tahun yang sama): saham Rp50-1.000 yang sering naik
     >= 10%, fase naik/turun beserta broker tiap fase untuk 40 kandidat teratas, broker penggerak, dan rapor sinyal."""
     md = md or spike_md
+    _spike_diag.update(kosong=0, isi=0, contoh=None)
     try:
         lama = json.loads(SPIKE_PATH.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -5346,11 +5372,61 @@ def spike_build(delay: float = 0.3, md=None) -> None:
     riwayat = SP.catat_sinyal(lama.get("riwayat") or {}, tanggal, rows)
     data = {"updated": time.strftime("%Y-%m-%d %H:%M"), "tanggal": tanggal, "uji": SP.UJI, "rows": rows,
             "rapor": SP.rapor(riwayat, bars_of), "riwayat": riwayat, "brokerFase": dipakai,
-            "jenisBroker": {k: v[1] for k, v in PG.BROKER.items()}}
+            "jenisBroker": {k: v[1] for k, v in PG.BROKER.items()}, "diag": dict(_spike_diag)}
     tmp = SPIKE_PATH.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     tmp.replace(SPIKE_PATH)
     print(f"[spike] {len(rows)} saham, broker {min(len(rows), SPIKE_BROKER_MAX)}", file=sys.stderr)
+
+
+SPIKE_JENIS = {k: v[1] for k, v in PG.BROKER.items()}
+
+
+def spike_analisa(t: str, fresh: bool = False) -> dict:
+    """Analisa satu saham untuk Pemburu Spike: harga berjalan (order book), broker hari ini / 5 / 20 hari bursa
+    dengan harga rata-rata bandar, big money (asing), dan ritel, penilaian chart, serta rencana entry/stop/target.
+    Semua panggilan lewat cached_text (sb_fetch): broker dan harga disimpan 10 menit saat bursa buka; pengunjung
+    publik hanya melihat salinan yang sudah ada."""
+    b = SP.bersih(get_ohlc(t, "1y"))
+    if len(b) < 60:
+        return {"ticker": t, "error": "Data harga kurang dari 60 hari bursa."}
+    live = None
+    try:
+        ob = rt_orderbook(t, fresh)
+        if ob.get("harga"):
+            live = {"harga": ob["harga"], "prev": ob.get("prev"), "ubahPct": ob.get("ubahPct")}
+    except PublicNoCache:
+        pass
+    except Exception as e:
+        if "401" in str(e):
+            raise
+    harga = (live or {}).get("harga") or b[-1]["c"]
+    hari_ini = (datetime.now(timezone.utc) + timedelta(hours=7)).date().isoformat()
+    ke = max(hari_ini, b[-1]["d"])
+    broker, galat = {}, []
+    for kunci, dari in (("hari", b[-1]["d"]), ("lima", b[-5]["d"]), ("duapuluh", b[-20]["d"])):
+        try:
+            _spike_diag["contoh"] = None
+            rk = spike_md(t, dari, ke, fresh, SPIKE_JENIS)
+            if rk:
+                rk.update(dari=dari, ke=ke, sifat=SP.sifat(rk, SPIKE_RITEL))
+                broker[kunci] = rk
+            else:
+                galat.append(f"broker {kunci}: jawaban Stockbit kosong {json.dumps(_spike_diag['contoh'], ensure_ascii=False)}"[:300])
+        except PublicNoCache as e:
+            galat.append(str(e))
+        except Exception as e:
+            if "401" in str(e):
+                raise
+            galat.append(f"broker {kunci}: {e}"[:140])
+    ch = SP.chart(b, harga)
+    row = next((x for x in spike_api().get("rows") or [] if x["t"] == t), None)
+    lari = (row or {}).get("kategori") == "lari" or (SP.ringkas(b) or {}).get("kategori") == "lari"
+    bandar_avg = ((broker.get("duapuluh") or {}).get("grup") or {}).get("bandar", {}).get("avgBeli")
+    return {"ticker": t, "nama": nama_semua().get(t, ""), "harga": harga, "live": live, "tanggal": b[-1]["d"],
+            "broker": broker, "chart": ch, "rencana": SP.rencana(ch, bandar_avg, lari), "ujiRencana": SP.UJI_RENCANA,
+            "kategori": (row or {}).get("kategori"), "galat": galat,
+            "diambil": datetime.now(timezone(timedelta(hours=7))).strftime("%H:%M")}
 
 
 def spike_api() -> dict:
@@ -7296,6 +7372,12 @@ def season_loop() -> None:
             except Exception as e:
                 print(f"[{fn.__name__}] gagal: {e}; dicoba lagi 30 menit", file=sys.stderr)
             time.sleep(1800)
+    # Pemburu Spike versi pertama (tanpa diagnosa; broker banyak kosong karena dibatasi Stockbit): bangun ulang sekali.
+    try:
+        if get_token() and SPIKE_PATH.exists() and "diag" not in json.loads(SPIKE_PATH.read_text(encoding="utf-8")):
+            spike_build()
+    except Exception as e:
+        print(f"[spike] bangun ulang gagal: {e}", file=sys.stderr)
     # Aturan pemindai Harmonic berubah (deploy baru): pindai ulang sekarang agar tab Screening memakai aturan terbaru.
     if get_token() and harmonik_usang():
         print("[harmonik] aturan pemindai berubah; memindai ulang sekarang", file=sys.stderr)
@@ -8214,6 +8296,8 @@ class Handler(BaseHTTPRequestHandler):
             self.reply_json(recovery_api(month))
         elif path == "api/spike":
             self.reply_json(spike_api())
+        elif path == "api/spike-analisa":
+            self.guard_ticker(ticker) or self.guard_token() or self.reply_json(spike_analisa(ticker, fresh))
         elif path == "api/broker-pola":
             d = broker_data()
             if not d:
