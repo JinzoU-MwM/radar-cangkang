@@ -11,6 +11,7 @@ import RunningTradeView from './RunningTradeView.vue'
 import HarmonicView from './HarmonicView.vue'
 import SeasonalityView from './SeasonalityView.vue'
 import PotensiDelisting from '../components/PotensiDelisting.vue'
+import AkumulasiInsider from '../components/AkumulasiInsider.vue'
 // POV (dulu tab di IHSG) kini tab halaman di samping Wawasan; dimuat saat tab dibuka.
 const PovView = defineAsyncComponent(() => import('./PovView.vue'))
 
@@ -25,8 +26,13 @@ const kel = ref('non')
 // Tab halaman: Rekomendasi (daftar harian) dan Wawasan (ilmu yang masih kurang di setiap menu Radar, lib/wawasan.js).
 // IHSG, Harmonic Pattern, dan Running Trade (dulu menu sendiri) kini tab di halaman ini; ?hal= menyimpan tab supaya
 // tautan dan muat ulang tetap. Rekomendasi tetap tab bawaan.
-const HALAMAN = [{ k: 'rek', nama: 'Rekomendasi Harian' }, { k: 'ihsg', nama: 'IHSG' }, { k: 'harmonic', nama: 'Harmonic Pattern' },
-  { k: 'rt', nama: 'Running Trade' }, { k: 'pov', nama: 'POV' }, { k: 'wawasan', nama: 'Wawasan' }]
+// Tab dikelompokkan menurut tujuan: Radar (calon saham), Pasar (kondisi dan arus transaksi), Analisa (cara pandang).
+const KELOMPOK_HAL = [
+  { g: 'Radar', tabs: [{ k: 'rek', nama: 'Rekomendasi Harian' }, { k: 'akumulasi', nama: 'Akumulasi Insider' }] },
+  { g: 'Pasar', tabs: [{ k: 'ihsg', nama: 'IHSG' }, { k: 'rt', nama: 'Running Trade' }, { k: 'harmonic', nama: 'Harmonic Pattern' }] },
+  { g: 'Analisa', tabs: [{ k: 'pov', nama: 'POV' }, { k: 'wawasan', nama: 'Wawasan' }] },
+]
+const HALAMAN = KELOMPOK_HAL.flatMap(x => x.tabs)
 const route = useRoute(), router = useRouter()
 // Tautan lama POV (?hal=ihsg&tab=pov) dibuka di tab POV yang baru.
 const halDari = q => (q.hal === 'ihsg' && q.tab === 'pov' ? 'pov' : HALAMAN.some(x => x.k === q.hal) ? q.hal : null)
@@ -50,10 +56,16 @@ const pct = (a, b) => a && b ? `${a >= b ? '+' : ''}${n1((a / b - 1) * 100)}%` :
 
 <template>
   <div class="rk">
-    <nav class="hal" role="tablist" aria-label="Bagian halaman">
-      <button v-for="x in HALAMAN" :key="x.k" type="button" role="tab" :aria-selected="String(hal === x.k)" :class="{ on: hal === x.k }" @click="gantiHal(x.k)">{{ x.nama }}</button>
+    <nav class="hal" aria-label="Bagian halaman">
+      <div v-for="grp in KELOMPOK_HAL" :key="grp.g" class="grp" role="tablist" :aria-label="grp.g">
+        <span class="glbl" aria-hidden="true">{{ grp.g }}</span>
+        <div class="gtabs">
+          <button v-for="x in grp.tabs" :key="x.k" type="button" role="tab" :aria-selected="String(hal === x.k)" :class="{ on: hal === x.k }" @click="gantiHal(x.k)">{{ x.nama }}</button>
+        </div>
+      </div>
     </nav>
     <WawasanPanel v-if="hal === 'wawasan'" />
+    <AkumulasiInsider v-else-if="hal === 'akumulasi'" />
     <PovView v-else-if="hal === 'pov'" tertanam />
     <RunningTradeView v-else-if="hal === 'rt'" tertanam />
     <HarmonicView v-else-if="hal === 'harmonic'" tertanam />
@@ -202,8 +214,12 @@ const pct = (a, b) => a && b ? `${a >= b ? '+' : ''}${n1((a / b - 1) * 100)}%` :
 <style scoped>
 .rk{display:flex;flex-direction:column;gap:14px}
 header h1{margin:0}
-.hal{display:flex;gap:22px;align-items:baseline}
-.hal button{border:0;background:none;padding:0 0 4px;cursor:pointer;font:700 30px var(--f-display);color:var(--ink-2);border-bottom:3px solid transparent;line-height:1.1}
+.hal{display:flex;flex-wrap:wrap;gap:10px 0;align-items:flex-end}
+.grp{display:flex;flex-direction:column;gap:2px;padding:0 22px;border-left:1px solid var(--rule)}
+.grp:first-child{padding-left:0;border-left:0}
+.glbl{font:700 11px var(--f-body);letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2)}
+.gtabs{display:flex;gap:18px;align-items:baseline}
+.hal button{border:0;background:none;padding:0 0 4px;cursor:pointer;font:700 24px var(--f-display);color:var(--ink-2);border-bottom:3px solid transparent;line-height:1.1;white-space:nowrap}
 .hal button.on{color:var(--ink);border-bottom-color:var(--accent)}
 .hal button:hover{color:var(--ink)}
 .ket{margin:4px 0 2px;max-width:760px}
@@ -277,5 +293,8 @@ header h1{margin:0}
   .atas{grid-template-columns:auto minmax(0,1fr) auto}
   .skor{grid-column:1/-1}
   .isi{grid-template-columns:1fr}
+  .grp{padding:0 12px}
+  .gtabs{gap:12px}
+  .hal button{font-size:19px}
 }
 </style>

@@ -1578,6 +1578,77 @@ def get_insider_feed(days: int = 14, fresh: bool = False) -> dict:
     return {"days": days, "since": cutoff, "pages": pages, "rows": merge_ksei([r for r in rows if r["date"] >= cutoff])}
 
 
+# Akumulasi insider (tab Rekomendasi -> Akumulasi Insider): pemegang saham yang berulang kali membeli di satu
+# emiten dalam rentang feed, pola seperti RELF (nama baru masuk lalu menambah bertahap di pasar reguler).
+# Nama atas sekuritas/kustodian/dana ditandai karena pembeli sebenarnya tidak terlihat (bisa nominee).
+AKUM_KUSTODIAN_RX = re.compile(
+    r"SEKURITAS|SECURITIES|CUSTODY|CUSTODIAN|NOMINEE|\bBANK\b|\bFUNDS?\b|ASSET MANAGEMENT|INVESTMENT MANAGEMENT|"
+    r"PERSHING|\bLLC\b|\bBNP\b|\bDBS\b|\bUOB\b|CITIBANK|HSBC|JPMORGAN|MORGAN STANLEY|GOLDMAN|MELLON|NORTHERN TRUST", re.I)
+AKUM_OWNERSHIP_MAX = 40      # emiten teratas yang dilengkapi data kepemilikan (2 panggilan Stockbit per emiten)
+AKUM_MEMO_TTL = 1800
+_akum_memo: dict[int, tuple[float, dict]] = {}
+
+
+def akumulasi_rows(rows: list[dict], min_buys: int = 3) -> list[dict]:
+    """Kelompokkan baris feed insider per (emiten, pemegang); simpan yang net beli berulang.
+    Satu transaksi biasanya tercatat di IDX dan KSEI sekaligus: bila ada baris IDX, hanya IDX yang dihitung."""
+    groups: dict[tuple, list[dict]] = {}
+    for r in rows:
+        if r.get("ticker") and r.get("name"):
+            groups.setdefault((r["ticker"], holder_key(r["name"])), []).append(r)
+    out = []
+    for (ticker, _), g in groups.items():
+        idx = [r for r in g if r.get("source") == "IDX"]
+        g = sorted(idx or g, key=lambda r: (r["date"], r["cur"]))
+        buys = sum(1 for r in g if r["action"] == "BUY")
+        sells = sum(1 for r in g if r["action"] == "SELL")
+        start = min((r for r in g if r["date"] == g[0]["date"]), key=lambda r: r["prev"])
+        dari, ke = start["prev"], g[-1]["cur"]
+        if buys < min_buys or buys < 2 * sells or ke <= dari:
+            continue
+        harga = [r["price"] for r in g if r.get("price")]
+        nilai = sum((r.get("value") or 0) * (1 if r["action"] == "BUY" else -1 if r["action"] == "SELL" else 0) for r in g)
+        name = g[-1]["name"]
+        out.append({"ticker": ticker, "name": name, "from": round(dari, 4), "to": round(ke, 4), "chg": round(ke - dari, 4),
+                    "buys": buys, "sells": sells, "firstDate": g[0]["date"], "lastDate": g[-1]["date"],
+                    "pMin": min(harga) if harga else None, "pMax": max(harga) if harga else None,
+                    "value": nilai or None, "source": "IDX" if idx else "KSEI",
+                    "foreign": any(r.get("foreign") for r in g), "role": next((r["role"] for r in g if r.get("role")), ""),
+                    "kustodian": bool(AKUM_KUSTODIAN_RX.search(name)),
+                    # Rantai KSEI multi-rekening tanpa riwayat: porsi awal 0 bukan berarti pembeli baru.
+                    "awalTakPasti": bool(start.get("prevUnknown")), "baru": dari < 1 and not start.get("prevUnknown")})
+    return sorted(out, key=lambda r: (r["chg"], r["buys"]), reverse=True)
+
+
+def get_akumulasi(days: int = 60, fresh: bool = False) -> dict:
+    hit = _akum_memo.get(days)
+    if hit and not fresh and time.time() - hit[0] < AKUM_MEMO_TTL:
+        return hit[1]
+    feed = get_insider_feed(days, fresh)
+    rows = akumulasi_rows(feed["rows"])
+    radar, nama = radar_tickers(), nama_semua()
+    own: dict[str, dict] = {}
+    for t in list(dict.fromkeys(r["ticker"] for r in rows))[:AKUM_OWNERSHIP_MAX]:
+        try:
+            own[t] = get_ownership(t)
+        except Exception:
+            continue   # versi publik tanpa cache, kuota, atau emiten tanpa profil: kolom kepemilikan kosong
+    for r in rows:
+        o = own.get(r["ticker"]) or {}
+        nc = norm_name(o.get("controllerName") or "")
+        nh, ne = norm_name(r["name"]), norm_name(nama.get(r["ticker"]) or "")
+        r.update(nama=nama.get(r["ticker"]) or "", radar=r["ticker"] in radar,
+                 # Emiten membeli sahamnya sendiri (buyback/treasuri), bukan akumulasi pihak lain.
+                 buyback=bool(ne and nh and (ne in nh or nh in ne)), mcap=o.get("marketCap"), float=o.get("freeFloat"),
+                 ctrlPct=o.get("controllerPct"), ctrlName=o.get("controllerName") or "",
+                 ctrlGuess=bool(o.get("controllerGuess")),
+                 pengendali=bool(nc and nh and (nc in nh or nh in nc)))
+    res = {"days": days, "since": feed["since"], "updated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+           "rows": rows}
+    _akum_memo[days] = (time.time(), res)
+    return res
+
+
 _bm_memo: dict[str, tuple[float, dict]] = {}
 BM_MEMO_MAX = 32
 
@@ -7893,6 +7964,8 @@ class Handler(BaseHTTPRequestHandler):
             self.guard_token() or self.guard_ticker(ticker) or self.reply_json(get_insider_rows(ticker, fresh))
         elif path == "api/insider-feed":
             self.guard_token() or self.reply_json(get_insider_feed(max(1, min(60, int(self.qs("days") or 14))), fresh))
+        elif path == "api/akumulasi":
+            self.guard_token() or self.reply_json(get_akumulasi(30 if self.qs("days") == "30" else 60, fresh))
         elif path == "api/controller":
             self.guard_token() or self.guard_ticker(ticker) or self.reply_json(
                 get_controller(ticker, self.qs("name"), fresh))

@@ -58,9 +58,10 @@ const valid = computed(() => /^[A-Z]{4}$/.test(T.value))
 // Tab yang hanya berisi data radar/story; untuk kode bebas ditulis "belum ada".
 const RADAR_ONLY = ['ringkasan', 'story']
 
-// Saham di luar radar (hasil pencarian) menampilkan berita terakhir dan analisanya, plus unduhan presentasi update
+// Saham di luar radar (hasil pencarian) menampilkan insider (skor potensi cangkang dan linimasa CA), berita terakhir
+// dan analisanya, plus unduhan presentasi update
 // perkembangan (presentasi lengkap butuh data radar: pengendali, aset, story).
-const TABS_TAMPIL = computed(() => known.value ? TABS : TABS.filter(t => t.id === 'berita' || t.id === 'download'))
+const TABS_TAMPIL = computed(() => known.value ? TABS : TABS.filter(t => ['insider', 'berita', 'download'].includes(t.id)))
 const tab = computed(() => TABS_TAMPIL.value.some(t => t.id === route.query.tab) ? route.query.tab : known.value ? 'ringkasan' : 'berita')
 function pick(id) { router.replace({ query: { ...route.query, tab: id } }) }
 

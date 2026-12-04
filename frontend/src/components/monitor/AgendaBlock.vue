@@ -132,7 +132,7 @@ const togel = k => { ciut[k] = !ciut[k] }
 </template>
 
 <style scoped>
-.agenda{display:grid;grid-template-columns:1.1fr 1fr 1fr 1.1fr;gap:18px}
+.agenda{display:grid;grid-template-columns:1.1fr 1fr 1fr 1.1fr;gap:18px;align-items:start}
 .hd{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
 .rng{display:flex;gap:4px}
 .pill.sm{min-height:26px;font-size:12.5px;padding:2px 8px}

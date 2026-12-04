@@ -452,6 +452,58 @@ class HolderNameTest(unittest.TestCase):
         self.assertEqual(server.holder_key("PT Triple Bersama Berkah Tbk"), server.holder_key("TRIPLE BERKAH BERSAMA"))
 
 
+class AkumulasiTest(unittest.TestCase):
+    @staticmethod
+    def row(ticker, name, date, prev, cur, action="BUY", source="IDX", price=35.0):
+        return {"ticker": ticker, "name": name, "date": date, "prev": prev, "cur": cur, "action": action,
+                "source": source, "price": price, "value": 1e8, "foreign": False, "role": ""}
+
+    def test_net_beli_berulang_dan_idx_diutamakan(self):
+        r = self.row
+        rows = [r("RELF", "ACHMAD MACHLUS SADAT", "2026-10-22", 0.54, 0.6),
+                r("RELF", "ACHMAD MACHLUS SADAT", "2026-10-28", 0.6, 1.2),
+                r("RELF", "ACHMAD MACHLUS SADAT", "2026-11-25", 1.2, 3.34, price=37.0),
+                # KSEI mencatat transaksi yang sama: tidak boleh menggandakan hitungan beli.
+                r("RELF", "ACHMAD MACHLUS SADAT", "2026-10-24", 0.54, 0.6, source="KSEI"),
+                r("RELF", "ACHMAD MACHLUS SADAT", "2026-11-27", 1.2, 3.34, source="KSEI"),
+                # Beli lalu jual bergantian: tidak dihitung akumulasi.
+                r("KDTN", "PUTRASAKTI MANDIRI", "2026-10-01", 32.0, 32.1),
+                r("KDTN", "PUTRASAKTI MANDIRI", "2026-10-02", 32.1, 32.0, "SELL"),
+                r("KDTN", "PUTRASAKTI MANDIRI", "2026-10-03", 32.0, 32.2),
+                r("KDTN", "PUTRASAKTI MANDIRI", "2026-10-04", 32.2, 32.1, "SELL"),
+                r("SQMI", "CGS INTERNATIONAL SECURITIES SINGAPORE", "2026-10-22", 13.35, 14.0, source="KSEI"),
+                r("SQMI", "CGS INTERNATIONAL SECURITIES SINGAPORE", "2026-11-01", 14.0, 15.0, source="KSEI"),
+                r("SQMI", "CGS INTERNATIONAL SECURITIES SINGAPORE", "2026-12-01", 15.0, 15.6, source="KSEI")]
+        out = {x["ticker"]: x for x in server.akumulasi_rows(rows)}
+        self.assertEqual(set(out), {"RELF", "SQMI"})
+        relf = out["RELF"]
+        self.assertEqual((relf["buys"], relf["sells"], relf["from"], relf["to"], relf["source"]), (3, 0, 0.54, 3.34, "IDX"))
+        self.assertTrue(relf["baru"])
+        self.assertFalse(relf["kustodian"])
+        self.assertEqual((relf["pMin"], relf["pMax"]), (35.0, 37.0))
+        self.assertTrue(out["SQMI"]["kustodian"])
+        self.assertEqual(out["SQMI"]["source"], "KSEI")
+
+    def test_kepemilikan_dan_penanda_pengendali(self):
+        r = self.row
+        feed = {"since": "2026-10-05", "rows": [r("MGLV", "PT NEXTIER DATAMATE CENTER", d, a, b) for d, a, b in
+                                                 [("2026-11-11", 61.26, 62.0), ("2026-11-20", 62.0, 64.0), ("2026-11-26", 64.0, 65.3)]]}
+        own = {"marketCap": 9e11, "freeFloat": 30.0, "controllerPct": 65.3, "controllerName": "NEXTIER DATAMATE CENTER",
+               "controllerGuess": False}
+        server._akum_memo.clear()
+        with unittest.mock.patch.object(server, "get_insider_feed", return_value=feed), \
+                unittest.mock.patch.object(server, "get_ownership", return_value=own), \
+                unittest.mock.patch.object(server, "radar_tickers", return_value={"MGLV"}), \
+                unittest.mock.patch.object(server, "nama_semua", return_value={"MGLV": "Panca Mitra Multiperdana Tbk"}):
+            res = server.get_akumulasi(60)
+        server._akum_memo.clear()
+        x = res["rows"][0]
+        self.assertTrue(x["pengendali"] and x["radar"])
+        self.assertFalse(x["buyback"])
+        self.assertEqual(x["nama"], "Panca Mitra Multiperdana Tbk")
+        self.assertEqual((x["mcap"], x["float"], x["ctrlPct"]), (9e11, 30.0, 65.3))
+
+
 class HscAnalisaTest(unittest.TestCase):
     def test_kontribusi_dan_kesimpulan(self):
         hs = json.loads((Path(server.__file__).parent / "hsc.json").read_text(encoding="utf-8"))["kode"]
