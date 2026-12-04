@@ -11,7 +11,7 @@ export const router = createRouter({
     // Intel Pasar dihapus (sumber tradersaham tidak tersedia); tautan lama diarahkan ke Monitor.
     { path: '/intel', redirect: '/' },
     // POV kini tab di halaman IHSG; tautan lama diarahkan ke sana.
-    { path: '/pov', redirect: { path: '/rekomendasi', query: { hal: 'ihsg', tab: 'pov' } } },
+    { path: '/pov', redirect: { path: '/rekomendasi', query: { hal: 'pov' } } },
     // Harmonic Pattern kini tab di halaman Rekomendasi; tautan lama diarahkan ke sana (kode, timeframe, tab ikut).
     { path: '/harmonic', redirect: to => ({ path: '/rekomendasi', query: { ...to.query, hal: 'harmonic' } }) },
     { path: '/rekomendasi', name: 'rekomendasi', component: () => import('./views/RekomendasiView.vue') },

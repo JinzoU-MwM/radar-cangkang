@@ -8,7 +8,7 @@ import PovDetail from '../components/PovDetail.vue'
 import PovDalam from '../components/PovDalam.vue'
 import PovAh from '../components/PovAh.vue'
 
-// tertanam: tampil sebagai tab di halaman IHSG (judul halaman sudah ada di sana).
+// tertanam: tampil sebagai tab di halaman Rekomendasi (samping Wawasan), tanpa judul halaman sendiri.
 defineProps({ tertanam: { type: Boolean, default: false } })
 
 const data = ref(null), err = ref(''), kd = ref(null)
