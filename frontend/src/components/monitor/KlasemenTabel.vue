@@ -83,7 +83,7 @@ const MEDALI = ['1', '2', '3']
       <table class="tbl">
         <thead><tr>
           <th class="num">#</th><th>Kode</th><th title="Skor potensi gabungan 0–100; buka baris untuk rinciannya">Potensi</th><th>Skor penyaringan</th><th>Tahap</th><th>Status saat ini</th><th>Aksi berikutnya</th>
-          <th>Peringatan dini</th><th class="num" title="Profil cangkang 0–100 dari kapitalisasi, porsi pengendali, dan free float">Profil cangkang</th><th><span class="sr-only">Rincian</span></th>
+          <th title="Keterbukaan resmi 14 hari terakhir yang biasanya menandai aksi korporasi">Sinyal CA</th><th class="num" title="Profil cangkang 0–100 dari kapitalisasi, porsi pengendali, dan free float">Profil cangkang</th><th><span class="sr-only">Rincian</span></th>
         </tr></thead>
         <tbody>
           <template v-for="r in rows" :key="r.t">

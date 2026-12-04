@@ -1,4 +1,4 @@
-// Peringatan dini dari judul keterbukaan informasi: judul yang biasanya mendahului atau menandai aksi korporasi
+// Sinyal CA dari judul keterbukaan informasi: judul yang biasanya mendahului atau menandai aksi korporasi
 // backdoor (ganti pengendali, transaksi material, aksi modal, LK interim diaudit, RUPSLB, ganti pengurus, UMA).
 // Dipakai lencana di Monitor, skor potensi cangkang, dan linimasa CA.
 
