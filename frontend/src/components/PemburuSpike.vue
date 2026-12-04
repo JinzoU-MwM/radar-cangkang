@@ -4,6 +4,7 @@
 // fase, broker penggerak, sifat 10 hari terakhir, siklus spike, dan bulan yang biasanya naik.
 import { computed, onMounted, ref } from 'vue'
 import { api } from '../api.js'
+import AnalisaSpike from './AnalisaSpike.vue'
 import { BULAN, KELOMPOK, bacaan, bandarRitel, kelompokkan, netRp, rpRingkas, statKelompok, titikFase } from '../lib/pemburuSpike.js'
 
 const data = ref(null), loading = ref(false), err = ref('')
@@ -141,6 +142,8 @@ const musimMaks = x => Math.max(1, ...(x.musim || []).map(m => Math.abs(m.median
                       <li v-for="(b, i) in bacaan(x, opsi)" :key="i" :class="'n-' + b.nada">{{ b.teks }}</li>
                       <li v-if="!bacaan(x, opsi).length" class="muted">Belum ada tanda khusus; saham masuk daftar karena sering naik ≥10%.</li>
                     </ul>
+
+                    <AnalisaSpike :ticker="x.t" />
 
                     <div v-if="x.fase?.length" class="blok">
                       <h4>Fase naik dan turun setahun (gerak ≥20%)</h4>

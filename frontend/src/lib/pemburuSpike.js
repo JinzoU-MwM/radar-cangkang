@@ -130,3 +130,42 @@ export function titikFase(fase) {
   const lo = Math.min(...p.map(z => z.c)), hi = Math.max(...p.map(z => z.c))
   return p.map((z, i) => ({ ...z, x: p.length > 1 ? i / (p.length - 1) : 0, y: hi > lo ? (z.c - lo) / (hi - lo) : 0.5 }))
 }
+
+// Analisa satu saham (/api/spike-analisa): siapa masuk di harga berapa per jendela (hari ini, 5, 20 hari bursa).
+export const JENDELA = [['hari', 'Hari ini'], ['lima', '5 hari'], ['duapuluh', '20 hari']]
+export const PELAKU = [['bandar', 'Bandar'], ['bigMoney', 'Big money (asing)'], ['ritel', 'Ritel']]
+
+// Sel tabel pelaku: { net, avg, kode, arah: 'beli'|'jual'|null } per pelaku per jendela.
+export function selPelaku(rk, pelaku) {
+  const g = rk?.grup?.[pelaku]
+  if (!g) return null
+  if (pelaku === 'bandar') return g.beli ? { net: g.beli, avg: g.avgBeli, kode: g.kode, arah: 'beli' } : null
+  if (!g.beli && !g.jual) return null
+  const beli = g.net >= 0
+  return { net: g.net, avg: beli ? g.avgBeli : g.avgJual, kode: beli ? g.kodeBeli : g.kodeJual, arah: beli ? 'beli' : 'jual' }
+}
+
+// Bacaan singkat analisa: posisi harga terhadap modal bandar, arah big money dan ritel 5 hari, status rencana.
+export function bacaAnalisa(a) {
+  const out = []
+  const tambah = (teks, nada = 'netral') => out.push({ teks, nada })
+  const b20 = selPelaku(a?.broker?.duapuluh, 'bandar')
+  if (b20?.avg && a.harga) {
+    const sel = (a.harga / b20.avg - 1) * 100
+    tambah(`Bandar (${b20.kode.join(', ')}) mengumpulkan 20 hari terakhir di rata-rata Rp${n1(b20.avg)}; harga kini ` +
+      `${n1(Math.abs(sel))}% ${sel >= 0 ? 'di atas' : 'di bawah'} modal itu.` +
+      (sel < 0 ? ' Bandar masih rugi di posisi ini, biasanya harga dijaga.' : sel > 25 ? ' Bandar sudah untung besar, rawan ambil untung.' : ''),
+    sel < 0 ? 'baik' : sel > 25 ? 'waspada' : 'netral')
+  }
+  const bm = selPelaku(a?.broker?.lima, 'bigMoney'), rt = selPelaku(a?.broker?.lima, 'ritel')
+  if (bm) tambah(`Big money (asing) 5 hari net ${bm.arah} ${rpRingkas(Math.abs(bm.net))}${bm.avg ? ` di rata-rata Rp${n1(bm.avg)}` : ''}.`, bm.arah === 'beli' ? 'baik' : 'waspada')
+  if (rt) tambah(`Ritel 5 hari net ${rt.arah} ${rpRingkas(Math.abs(rt.net))}${rt.avg ? ` di rata-rata Rp${n1(rt.avg)}` : ''}` +
+    `${rt.arah === 'beli' && bm?.arah !== 'beli' ? ': ritel yang menampung, waspada distribusi.' : '.'}`, rt.arah === 'beli' ? 'waspada' : 'netral')
+  const rc = a?.rencana
+  if (rc) {
+    if (rc.status === 'tunggu koreksi') tambah(`Harga sudah jauh dari area beli: tunggu koreksi ke Rp${n1(rc.entryLo)}–${n1(rc.entryHi)}.`, 'waspada')
+    else if (rc.status === 'tunggu konfirmasi') tambah('Chart lemah: tunggu konfirmasi (harga kembali di atas MA20 dengan volume) sebelum masuk.', 'waspada')
+    if (!rc.layak) tambah(`R:R ${rc.rr ?? '–'} (di bawah 1): jarak ke target 1 lebih pendek dari jarak ke stop, kurang layak.`, 'waspada')
+  }
+  return out
+}

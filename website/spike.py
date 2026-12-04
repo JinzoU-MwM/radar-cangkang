@@ -182,7 +182,7 @@ def prioritas(x: dict) -> float:
 
 # ------------------------------------------------------------------ broker ----
 
-def broker_ringkas(resp: dict, n: int = 5, ritel: set | frozenset = frozenset()) -> dict | None:
+def broker_ringkas(resp: dict, n: int = 5, ritel: set | frozenset = frozenset(), jenis: dict | None = None) -> dict | None:
     """Pembeli/penjual net teratas satu rentang (marketdetectors): [{b, val, avg}], total nilai beli/jual, dan net
     bandar (broker bukan ritel) serta net ritel dari seluruh daftar broker, bukan hanya yang teratas."""
     bs = ((resp or {}).get("data") or {}).get("broker_summary") or {}
@@ -206,8 +206,36 @@ def broker_ringkas(resp: dict, n: int = 5, ritel: set | frozenset = frozenset())
     jual.sort(key=lambda z: -z["val"])
     def net(rt):
         return round(sum(z["val"] for z in beli if (z["b"] in ritel) == rt) - sum(z["val"] for z in jual if (z["b"] in ritel) == rt))
-    return {"beli": beli[:n], "jual": jual[:n], "totBeli": round(sum(z["val"] for z in beli)),
-            "totJual": round(sum(z["val"] for z in jual)), "bandarNet": net(False), "ritelNet": net(True)}
+    out = {"beli": beli[:n], "jual": jual[:n], "totBeli": round(sum(z["val"] for z in beli)),
+           "totJual": round(sum(z["val"] for z in jual)), "bandarNet": net(False), "ritelNet": net(True)}
+    if jenis is not None:
+        out["grup"] = grup_broker(beli, jual, jenis)
+    return out
+
+
+def _avg(zs: list[dict]) -> int | None:
+    """Harga rata-rata tertimbang nilai dari beberapa broker (nilai / lembar)."""
+    zs = [z for z in zs if z.get("avg") and z["val"]]
+    lembar = sum(z["val"] / z["avg"] for z in zs)
+    return round(sum(z["val"] for z in zs) / lembar) if lembar else None
+
+
+def grup_broker(beli: list[dict], jual: list[dict], jenis: dict) -> dict:
+    """Ringkas per kelompok pelaku dari seluruh daftar net beli/jual:
+    - bandar: 3 pembeli net terbesar yang bukan broker ritel (yang menguasai barang), dengan harga rata-rata belinya;
+    - bigMoney: broker asing/institusi asing (jenis "asing");
+    - ritel: broker ritel daring (jenis "ritel").
+    Tiap kelompok: net (Rp), beli/jual (Rp), avgBeli/avgJual (harga rata-rata), kode broker."""
+    out = {}
+    b3 = [z for z in beli if jenis.get(z["b"]) != "ritel"][:3]
+    out["bandar"] = {"kode": [z["b"] for z in b3], "beli": round(sum(z["val"] for z in b3)), "avgBeli": _avg(b3)}
+    for nama, j in (("bigMoney", "asing"), ("ritel", "ritel")):
+        gb = [z for z in beli if jenis.get(z["b"]) == j]
+        gj = [z for z in jual if jenis.get(z["b"]) == j]
+        vb, vj = sum(z["val"] for z in gb), sum(z["val"] for z in gj)
+        out[nama] = {"net": round(vb - vj), "beli": round(vb), "jual": round(vj), "avgBeli": _avg(gb), "avgJual": _avg(gj),
+                     "kodeBeli": [z["b"] for z in gb[:3]], "kodeJual": [z["b"] for z in gj[:3]]}
+    return out
 
 
 def bandar_ritel(rk: dict | None, ritel: set | frozenset = frozenset()) -> dict | None:
@@ -379,3 +407,149 @@ def rapor(riwayat: dict, bars_of: dict, maju: int = 10) -> dict:
                 tambah(s["s"], mx, mn)
     return {k: {**g, "pNaik": round(g["naik"] / g["n"] * 100, 1), "pTurun": round(g["turun"] / g["n"] * 100, 1)}
             for k, g in grup.items()}
+
+
+# ------------------------------------------------------------ analisa saham ----
+
+# Uji balik rencana() (201 saham <= Rp1.000, ~12 bulan, tiap 3 hari, beli di penutupan bila di area entry dan R:R >= 1,
+# 20 hari bursa): siapa yang tercapai lebih dulu, T1 atau stop, dan rata-rata hasil per transaksi (4 Des 2026).
+UJI_RENCANA = {
+    "bagus": {"n": 548, "t1": 55.7, "stop": 31.2, "hasil": 2.06},
+    "netral": {"n": 652, "t1": 54.0, "stop": 40.0, "hasil": 1.57},
+    "lemah": {"n": 1876, "t1": 36.3, "stop": 57.6, "hasil": 0.74},
+}
+
+
+def fraksi(harga: float) -> int:
+    """Fraksi harga BEI (tick) untuk saham reguler."""
+    return 1 if harga < 200 else 2 if harga < 500 else 5 if harga < 2000 else 10 if harga < 5000 else 25
+
+
+def bulat(harga: float, ke_bawah: bool = True) -> int:
+    t = fraksi(harga)
+    k = int(harga // t) if ke_bawah else -int(-harga // t)
+    return k * t
+
+
+def _rsi(c: list[float], n: int = 14) -> float | None:
+    if len(c) <= n:
+        return None
+    naik = turun = 0.0
+    for i in range(1, n + 1):
+        d = c[i] - c[i - 1]
+        naik += max(d, 0)
+        turun += max(-d, 0)
+    naik, turun = naik / n, turun / n
+    for i in range(n + 1, len(c)):   # Wilder
+        d = c[i] - c[i - 1]
+        naik = (naik * (n - 1) + max(d, 0)) / n
+        turun = (turun * (n - 1) + max(-d, 0)) / n
+    return round(100 - 100 / (1 + naik / turun), 1) if turun else 100.0
+
+
+def ayunan(bars: list[dict], lebar: int = 3) -> tuple[list[tuple], list[tuple]]:
+    """Swing low dan swing high (lebih rendah/tinggi dari `lebar` bar kiri-kanan): ([(harga, tanggal)], [...])."""
+    b = bersih(bars)
+    lo, hi = [], []
+    for i in range(lebar, len(b) - lebar):
+        sek = b[i - lebar:i + lebar + 1]
+        if b[i]["l"] <= min(x["l"] for x in sek) and b[i]["l"] < max(x["l"] for x in sek):
+            lo.append((b[i]["l"], b[i]["d"]))
+        if b[i]["h"] >= max(x["h"] for x in sek) and b[i]["h"] > min(x["h"] for x in sek):
+            hi.append((b[i]["h"], b[i]["d"]))
+    return lo, hi
+
+
+def chart(bars: list[dict], harga: float | None = None) -> dict | None:
+    """Penilaian chart harian: tren MA20/MA50, kemiringan MA20, RSI14, volume, struktur higher low, posisi di
+    rentang 52 minggu; support/resistance dari swing low/high. nilai = jumlah poin (-2..6): >= 4 bagus, 2-3 netral,
+    <= 1 lemah."""
+    b = bersih(bars)
+    if len(b) < 60:
+        return None
+    c = [x["c"] for x in b]
+    v = [x.get("v") or 0 for x in b]
+    h = harga or c[-1]
+    ma20, ma50 = sum(c[-20:]) / 20, sum(c[-50:]) / 50
+    ma20_lalu = sum(c[-25:-5]) / 20
+    rsi = _rsi(c[-120:])
+    v5, v20 = sum(v[-5:]) / 5, sum(v[-25:-5]) / 20
+    r5 = c[-1] / c[-6] - 1
+    lo, hi = ayunan(b[-120:])
+    lo_baru = [x for x in lo if x[1] >= b[-60]["d"]]
+    tinggi52, rendah52 = max(x["h"] for x in b[-250:]), min(x["l"] for x in b[-250:])
+    poin, alasan = 0, []
+
+    def catat(p, teks):
+        nonlocal poin
+        poin += p
+        alasan.append({"poin": p, "teks": teks})
+    catat(1 if h > ma20 else -1, f"Harga {'di atas' if h > ma20 else 'di bawah'} MA20 (Rp{round(ma20)})")
+    catat(1 if ma20 > ma50 else 0, f"MA20 {'di atas' if ma20 > ma50 else 'di bawah'} MA50 (Rp{round(ma50)})")
+    catat(1 if ma20 > ma20_lalu else 0, f"MA20 {'menanjak' if ma20 > ma20_lalu else 'mendatar/menurun'} 5 hari terakhir")
+    if rsi is not None:
+        if rsi > 75:
+            catat(-1, f"RSI {rsi}: jenuh beli, rawan koreksi")
+        elif rsi >= 45:
+            catat(1, f"RSI {rsi}: momentum sehat")
+        elif rsi < 30:
+            catat(0, f"RSI {rsi}: jenuh jual")
+        else:
+            catat(0, f"RSI {rsi}: momentum lemah")
+    if v20 and v5 >= 1.2 * v20 and r5 > 0:
+        catat(1, f"Volume 5 hari {v5 / v20:.1f}x rata-rata dengan harga naik")
+    elif v20 and v5 >= 1.2 * v20 and r5 < 0:
+        catat(-1, f"Volume 5 hari {v5 / v20:.1f}x rata-rata tetapi harga turun (tekanan jual)")
+    if len(lo_baru) >= 2:
+        naik = lo_baru[-1][0] > lo_baru[-2][0]
+        catat(1 if naik else 0, "Dasar terakhir lebih tinggi dari sebelumnya (higher low)" if naik else "Dasar terakhir tidak lebih tinggi")
+    nilai = poin
+    support = sorted({bulat(x[0]) for x in lo if x[0] < h * 0.995}, reverse=True)[:3]
+    resist = sorted({bulat(x[0], False) for x in hi if x[0] > h * 1.005})[:6]
+    return {"harga": h, "ma20": round(ma20), "ma50": round(ma50), "rsi": rsi, "nilai": nilai,
+            "vonis": "bagus" if nilai >= 4 else "netral" if nilai >= 2 else "lemah", "alasan": alasan,
+            "support": support, "resistance": resist, "tinggi52": tinggi52, "rendah52": rendah52,
+            "posisi52": round((h - rendah52) / (tinggi52 - rendah52) * 100) if tinggi52 > rendah52 else None,
+            "low10": min(x["l"] for x in b[-10:])}
+
+
+def rencana(ch: dict | None, bandar_avg: float | None = None, lari: bool = False) -> dict | None:
+    """Rencana entry/stop/target berbasis chart (hasil uji di UJI_RENCANA; chart lemah = "tunggu konfirmasi"):
+    - area entry: dari support terdekat (atau harga rata-rata bandar bila lebih dekat di bawah harga) sampai harga
+      kini; saham yang sudah lari atau RSI > 75 diberi status "tunggu koreksi" dengan entry di support;
+    - stop: sedikit di bawah support terdekat / terendah 10 hari, paling jauh 15% dari batas atas entry;
+    - target: resistance terdekat di atas harga (T1) dan berikutnya (T2); bila tidak ada, +10% dan +25% (perkiraan)."""
+    if not ch:
+        return None
+    h = ch["harga"]
+    # Support terdekat di bawah harga: swing low, MA20, atau terendah 10 hari (yang terdekat). Support swing yang
+    # jauh (saham sudah lari) dengan begitu diganti MA20/terendah 10 hari agar entry tetap realistis.
+    calon = [s for s in ch["support"] + [bulat(ch["ma20"]), bulat(ch["low10"])] if s < h]
+    s1 = max(calon) if calon else bulat(ch["low10"])
+    dasar = s1
+    if bandar_avg and s1 < bandar_avg < h:
+        dasar = bulat(bandar_avg)   # bandar sudah masuk di atas support: area beli di sekitar modal bandar
+    tunggu = lari or (ch.get("rsi") or 0) > 75 or h > dasar * 1.12
+    hi = bulat(dasar * 1.03, False) if tunggu else bulat(h)
+    lo = bulat(dasar)
+    if lo > hi:
+        lo, hi = hi, lo
+    stop = bulat(min(s1, ch["low10"]) * 0.97)
+    stop = max(stop, bulat(hi * 0.85, False))
+    if stop >= lo:
+        stop = bulat(lo * 0.95)
+    res = []
+    for r in ch["resistance"]:   # resistance yang berdekatan (< 5%) dianggap satu level
+        if r > hi * 1.03 and (not res or r >= res[-1] * 1.05):
+            res.append(r)
+    perkiraan = len(res) < 2
+    t1 = res[0] if res else bulat(hi * 1.10, False)
+    t2 = res[1] if len(res) > 1 else bulat(max(t1 * 1.12, hi * 1.25), False)
+    tengah = (lo + hi) / 2
+    rr = round((t1 - tengah) / (tengah - stop), 2) if tengah > stop else None
+    status = "tunggu koreksi" if tunggu else "tunggu konfirmasi" if ch.get("vonis") == "lemah" else "boleh dicicil"
+    return {"status": status, "entryLo": lo, "entryHi": hi, "stop": stop,
+            "layak": bool(rr and rr >= 1),
+            "t1": t1, "t2": t2, "rr": rr, "perkiraan": perkiraan,
+            "stopPct": round((stop / tengah - 1) * 100, 1), "t1Pct": round((t1 / tengah - 1) * 100, 1),
+            "t2Pct": round((t2 / tengah - 1) * 100, 1), "dasarBandar": dasar != s1}

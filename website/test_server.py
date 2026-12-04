@@ -615,6 +615,56 @@ class SpikeTest(unittest.TestCase):
         self.assertNotIn("riwayat", api)
         self.assertIn("breakoutMerah", api["uji"])
 
+    def test_grup_broker_chart_dan_rencana(self):
+        import spike as SP
+        jenis = {"MG": "lokal", "AK": "asing", "BK": "asing", "XL": "ritel", "YP": "ritel"}
+        beli = [{"b": "MG", "val": 6e9, "avg": 100}, {"b": "AK", "val": 3e9, "avg": 120}, {"b": "XL", "val": 1e9, "avg": 110}]
+        jual = [{"b": "YP", "val": 4e9, "avg": 115}, {"b": "BK", "val": 1e9, "avg": 118}]
+        g = SP.grup_broker(beli, jual, jenis)
+        self.assertEqual(g["bandar"]["kode"], ["MG", "AK"])          # ritel tidak dihitung bandar
+        self.assertEqual(g["bandar"]["avgBeli"], round(9e9 / (6e9 / 100 + 3e9 / 120)))
+        self.assertEqual((g["bigMoney"]["net"], g["ritel"]["net"]), (2e9, -3e9))
+        self.assertEqual(SP.fraksi(150), 1)
+        self.assertEqual(SP.fraksi(450), 2)
+        self.assertEqual(SP.bulat(457, False), 458)
+        # Tren naik bertahap dengan koreksi: chart tidak lemah, rencana berurutan stop < entry < T1 < T2.
+        c = []
+        for k in range(8):
+            c += [100 + k * 10 + j * 2 for j in range(10)] + [116 + k * 10 - j for j in range(5)]
+        bars = self.bars(c)
+        for x, y in zip(bars, c):
+            x["h"], x["l"] = y * 1.01, y * 0.99
+        ch = SP.chart(bars)
+        self.assertNotEqual(ch["vonis"], "lemah")
+        rc = SP.rencana(ch, None)
+        self.assertTrue(rc["stop"] < rc["entryLo"] <= rc["entryHi"] < rc["t1"] < rc["t2"])
+        self.assertGreaterEqual(rc["stopPct"], -16)
+        self.assertEqual(SP.rencana(ch, None, lari=True)["status"], "tunggu koreksi")
+
+    def test_analisa_saham_endpoint(self):
+        c = [100.0 + (i % 15) for i in range(120)]
+        bars = self.bars(c)
+        resp = {"data": {"broker_summary": {
+            "brokers_buy": [{"netbs_broker_code": "MG", "bval": "5e9", "netbs_buy_avg_price": "104"},
+                            {"netbs_broker_code": "XL", "bval": "1e9", "netbs_buy_avg_price": "108"}],
+            "brokers_sell": [{"netbs_broker_code": "YP", "sval": "4e9", "netbs_sell_avg_price": "107"}]}}}
+        alamat = []
+        with unittest.mock.patch.object(server, "get_ohlc", return_value=bars), \
+                unittest.mock.patch.object(server, "rt_orderbook", return_value={"harga": 110.0, "prev": 108.0, "ubahPct": 1.85}), \
+                unittest.mock.patch.object(server, "sb_fetch", side_effect=lambda p, fresh=False: alamat.append(p) or resp), \
+                unittest.mock.patch.object(server, "nama_semua", return_value={}), \
+                unittest.mock.patch.object(server, "spike_api", return_value={"rows": []}):
+            a = server.spike_analisa("BAJA")
+        self.assertEqual(a["harga"], 110.0)
+        self.assertEqual(set(a["broker"]), {"hari", "lima", "duapuluh"})
+        self.assertEqual(len(alamat), 3)
+        self.assertTrue(all("/marketdetectors/BAJA?from=" in p for p in alamat))
+        g = a["broker"]["duapuluh"]["grup"]
+        self.assertEqual((g["bandar"]["kode"], g["bandar"]["avgBeli"], g["ritel"]["net"]), (["MG"], 104, -3e9))
+        self.assertIn(a["chart"]["vonis"], ("bagus", "netral", "lemah"))
+        self.assertIn("lemah", a["ujiRencana"])
+        self.assertTrue(a["rencana"]["stop"] < a["rencana"]["entryLo"])
+
     def test_rapor_menilai_sinyal_setelah_10_hari(self):
         import spike as SP
         c = [100.0] * 30 + [100.0, 104.0, 108.0, 112.0, 118.0, 116.0, 110.0, 105.0, 103.0, 102.0, 101.0] + [100.0] * 5
