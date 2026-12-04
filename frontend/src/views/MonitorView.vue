@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { store, markSeen, pandanganOf, autoRefresh, userRefresh, canSync, storyOf, loadStories, getBenchmark, benchmarkDeals } from '../store.js'
 import { stageOf, trackIndex, fairGap, num, progressOf, dealOf, posisiOf, scoreOf, statusOf, potensiOf, sessionLabel, SIGNALS, isNewSince } from '../lib/domain.js'
 import { nominalRp } from '../lib/analysis.js'
+import { perKode } from '../lib/peringatan.js'
 import StageTrack from '../components/StageTrack.vue'
 import SikapTag from '../components/SikapTag.vue'
 import FairBar from '../components/FairBar.vue'
@@ -17,6 +18,7 @@ import PotensiCells from '../components/monitor/PotensiCells.vue'
 import StoryCells from '../components/monitor/StoryCells.vue'
 import NetworkMap from '../components/NetworkMap.vue'
 import AuditBox from '../components/monitor/AuditBox.vue'
+import KlasemenTabel from '../components/monitor/KlasemenTabel.vue'
 
 const TRACK = ['PPJB', 'PTW', 'RUPSLB', 'Injeksi', 'Selesai']
 const SIKAP = [['Hindari', 'Hindari'], ['Spekulatif tinggi', 'Spekulatif'], ['Netral', 'Netral'], ['Asimetri positif', 'Asimetri+']]
@@ -31,13 +33,14 @@ const special = ref('')
 const lsGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } }
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch {} }
 
-// Tampilan: Hari ini (kartu; bawaan di HP), lalu set kolom tabel Ringkas (bawaan), Progress, Potensi, Story. Diingat di browser; ?set= di URL menang (peta hash lama).
-const SETS = [['hari', 'Hari ini'], ['ringkas', 'Ringkas'], ['progress', 'Progress'], ['potensi', 'Potensi'], ['story', 'Story']]
-const LS_SET = 'radar-cangkang.monSet'
+// Tampilan: Klasemen (bawaan di layar lebar), Hari ini (kartu; bawaan di HP), lalu set kolom tabel Ringkas, Progress,
+// Potensi, Story. Diingat di browser (kunci v2 supaya Klasemen tampil sekali untuk semua); ?set= di URL menang.
+const SETS = [['klasemen', 'Klasemen'], ['hari', 'Hari ini'], ['ringkas', 'Ringkas'], ['progress', 'Progress'], ['potensi', 'Potensi'], ['story', 'Story']]
+const LS_SET = 'radar-cangkang.monSet.v2'
 const route = useRoute(), router = useRouter()
 const validSet = v => SETS.some(([id]) => id === v) ? v : null
 const narrow = () => typeof matchMedia === 'function' && matchMedia('(max-width: 640px)').matches
-const set = ref(validSet(route.query.set) || validSet(lsGet(LS_SET, '')) || (narrow() ? 'hari' : 'ringkas'))
+const set = ref(validSet(route.query.set) || validSet(lsGet(LS_SET, '')) || (narrow() ? 'hari' : 'klasemen'))
 watch(() => route.query.set, v => { if (validSet(v)) set.value = v })
 // Set Story butuh profil & riwayat pemegang dari Stockbit; loadStories hanya menarik yang belum ada/basi.
 watch(() => set.value === 'story' && store.ready, on => { if (on) loadStories() }, { immediate: true })
@@ -45,16 +48,23 @@ const box = ref(null)
 // Isi tampilan (kartu/tabel) langsung tampil saat halaman dibuka dengan pilihan terakhir (1 Des 2026: sebelumnya
 // tertutup sampai dipilih, sehingga Monitor tampak kosong). Klik pilihan yang sedang aktif menutupnya.
 const buka = ref(true)
-function pilihSet(id) {
-  if (buka.value && set.value === id) { buka.value = false; return }
+// Tiga pilihan utama (4 Des 2026: enam tombol dirasa terlalu banyak). Ringkas, Progress, Potensi, dan Story
+// digabung di bawah "Tabel" dengan pilihan kolom; nilai set lama tetap dipakai untuk URL dan penyimpanan.
+const UTAMA = [['klasemen', 'Klasemen'], ['hari', 'Hari ini'], ['tabel', 'Tabel']]
+const KOLOM_SET = SETS.filter(([id]) => !['klasemen', 'hari'].includes(id))
+const grupOf = id => (id === 'klasemen' || id === 'hari' ? id : 'tabel')
+let kolomTerakhir = grupOf(set.value) === 'tabel' ? set.value : 'ringkas'
+watch(set, v => { if (grupOf(v) === 'tabel') kolomTerakhir = v })
+function pilihUtama(id) {
+  if (buka.value && grupOf(set.value) === id) { buka.value = false; return }
   buka.value = true
-  setSet(id)
+  setSet(id === 'tabel' ? kolomTerakhir : id)
 }
 function setSet(id) {
   set.value = id
   if (box.value) box.value.scrollLeft = 0
   lsSet(LS_SET, id)
-  router.replace({ query: { ...route.query, set: id === 'ringkas' ? undefined : id } })
+  router.replace({ query: { ...route.query, set: id === 'klasemen' ? undefined : id } })
 }
 
 // Saringan injeksi aset: beberapa bisa aktif sekaligus (logika DAN). Pilihan & rentang diingat di browser ini.
@@ -232,6 +242,16 @@ function sortBy(k) { sort.value = { key: k, dir: sort.value.key === k ? -sort.va
 const sortOn = computed(() => (COLS[set.value] || []).some(c => c.k && c.k === sort.value.key) ? sort.value : null)
 const ariaSort = k => sortOn.value?.key === k ? (sortOn.value.dir > 0 ? 'ascending' : 'descending') : 'none'
 
+// Peringatan dini: keterbukaan 14 hari terakhir yang biasanya menandai aksi korporasi (lib/peringatan.js).
+const waspada = computed(() => perKode(store.updates, { hari: 14 }))
+const TAG_W = { tinggi: 't-strong', sedang: 't-warn', rendah: 't-calm' }
+// Ringkasan di atas tabel: emiten radar/monitor dengan peringatan tinggi atau sedang (UMA saja tidak ditampilkan).
+const waspadaList = computed(() => {
+  const ada = new Set(store.items.map(i => i.ticker))
+  return [...waspada.value].filter(([t, l]) => ada.has(t) && l.some(w => w.aturan.tingkat !== 'rendah'))
+    .map(([t, l]) => ({ t, l: l.filter(w => w.aturan.tingkat !== 'rendah') }))
+})
+
 const rows = computed(() => {
   const list = searched.value.filter(r => pass(r))
   const s = sortOn.value
@@ -321,6 +341,18 @@ onMounted(() => autoRefresh('stockbit'))
 
     <AgendaBlock v-if="!buka || set !== 'hari'":note="agendaNote" :can-mark="nNew > 0" @seen="markSeen" />
     <AuditBox />
+    <section v-if="waspadaList.length && !(buka && set === 'klasemen')" class="sheet waspadabox" aria-label="Peringatan dini">
+      <h2 class="small">Peringatan dini <span class="muted">· keterbukaan 14 hari terakhir yang biasanya menandai aksi korporasi</span></h2>
+      <ul>
+        <li v-for="x in waspadaList" :key="x.t">
+          <RouterLink class="ticker" :to="'/emiten/' + x.t">{{ x.t }}</RouterLink>
+          <template v-for="w in x.l" :key="w.aturan.k">
+            <a v-if="w.url" :href="w.url" target="_blank" rel="noopener" class="tag" :class="TAG_W[w.aturan.tingkat]" :title="w.date + ': ' + w.title">{{ w.aturan.label }}</a>
+            <span v-else class="tag" :class="TAG_W[w.aturan.tingkat]" :title="w.date + ': ' + w.title">{{ w.aturan.label }}</span>
+          </template>
+        </li>
+      </ul>
+    </section>
 
     <div class="bar-row">
       <div class="fbar">
@@ -333,7 +365,11 @@ onMounted(() => autoRefresh('stockbit'))
       </div>
       <div role="group" aria-label="Tampilan tabel" class="seg">
         <span class="lbl">Tampilan</span>
-        <button v-for="[id, label] in SETS" :key="id" type="button" :aria-pressed="String(buka && set === id)" @click="pilihSet(id)">{{ label }}</button>
+        <button v-for="[id, label] in UTAMA" :key="id" type="button" :aria-pressed="String(buka && grupOf(set) === id)" @click="pilihUtama(id)">{{ label }}</button>
+        <label v-if="buka && grupOf(set) === 'tabel'" class="kolom"><span class="lbl">Kolom</span>
+          <select :value="set" class="field" @change="setSet($event.target.value)">
+            <option v-for="[id, label] in KOLOM_SET" :key="id" :value="id">{{ label }}</option>
+          </select></label>
       </div>
       <span class="muted small" aria-live="polite">{{ countTxt }}</span>
     </div>
@@ -355,8 +391,9 @@ onMounted(() => autoRefresh('stockbit'))
       <span v-else class="muted">Data siklus harga belum tersedia{{ bmError ? ': ' + bmError : '' }}. Butuh server dengan token Stockbit aktif.</span>
     </p>
 
-    <p v-if="!buka" class="muted small tutup">Pilih Hari ini, Ringkas, Progress, Potensi, atau Story untuk menampilkan daftar emiten.</p>
+    <p v-if="!buka" class="muted small tutup">Pilih Klasemen, Hari ini, atau Tabel untuk menampilkan daftar emiten.</p>
     <TodayCards v-else-if="set === 'hari'" :rows="rows" />
+    <KlasemenTabel v-else-if="set === 'klasemen'" :items="rows.map(r => r.item)" />
     <section v-else id="progTable" ref="box" aria-label="Daftar emiten" class="sheet box">
       <table class="ledger" :class="'set-' + set">
         <thead><tr>
@@ -371,7 +408,9 @@ onMounted(() => autoRefresh('stockbit'))
             <template v-if="set === 'ringkas'">
               <td><RouterLink class="ticker" :to="'/emiten/' + r.t">{{ r.t }}</RouterLink>
                 <!-- Masuk otomatis dari Kandidat: "rencana" = pengambilalihan diumumkan, belum terkonfirmasi KSEI. -->
-                <span v-if="r.item.auto" class="tag" :class="r.item.autoJenis === 'rencana' ? 't-warn' : 't-calm'" :title="r.item.notes">{{ r.item.autoJenis === 'rencana' ? 'rencana' : 'otomatis' }}</span></td>
+                <span v-if="r.item.auto" class="tag" :class="r.item.autoJenis === 'rencana' ? 't-warn' : 't-calm'" :title="r.item.notes">{{ r.item.autoJenis === 'rencana' ? 'rencana' : 'otomatis' }}</span>
+                <span v-for="w in (waspada.get(r.t) || []).slice(0, 2)" :key="w.aturan.k" class="tag waspada" :class="TAG_W[w.aturan.tingkat]"
+                  :title="'Peringatan dini ' + w.date + ': ' + w.title">{{ w.aturan.label }}</span></td>
               <td>
                 <StageTrack :item="r.item" />
                 <span class="pct small" :title="r.prog.est ? 'Perkiraan dari tahap; tahapan belum terisi' : 'Penyelesaian transaksi'">{{ r.prog.est ? '±' : '' }}{{ r.prog.pct }}%</span>
@@ -477,6 +516,15 @@ onMounted(() => autoRefresh('stockbit'))
 </template>
 
 <style scoped>
+.kolom{display:flex;gap:6px;align-items:center;margin-left:8px}
+.kolom .lbl{font-size:11px}
+.kolom select{padding:4px 8px}
+.waspada{margin-left:4px}
+.waspadabox{padding:10px 14px}
+.waspadabox h2{margin:0 0 6px;font-size:13px}
+.waspadabox ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 18px}
+.waspadabox li{display:flex;gap:5px;align-items:center}
+.waspadabox a.tag{text-decoration:none}
 .mon{display:flex;flex-direction:column;gap:14px}
 .near{margin:-6px 0 0;padding:6px 10px;border-left:3px solid var(--warn);background:var(--warn-bg);line-height:1.7}
 .near summary{cursor:pointer}

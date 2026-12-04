@@ -8,6 +8,7 @@ import { api } from '../../api.js'
 import { fmtDate } from '../../lib/domain.js'
 import { LABELS, REL_TEXT, prepare, byTicker } from '../../lib/insiderFlow.js'
 import { analisaInsider } from '../../lib/insiderAnalisa.js'
+import LinimasaCa from '../LinimasaCa.vue'
 
 const props = defineProps({ ticker: { type: String, required: true } })
 const mode = ref('emiten')           // 'emiten' | 'semua'
@@ -96,6 +97,10 @@ const actOf = a => ACT[a] || (a ? a.charAt(0) + a.slice(1).toLowerCase().replace
 </script>
 
 <template>
+  <section class="rule-top lca-box" aria-label="Potensi cangkang dan linimasa CA">
+    <h2 class="lbl">Potensi cangkang &amp; linimasa CA</h2>
+    <LinimasaCa :ticker="ticker" />
+  </section>
   <section class="rule-top">
     <div class="bar">
       <h2 class="lbl">Insider Activity</h2>
@@ -183,6 +188,7 @@ const actOf = a => ACT[a] || (a ? a.charAt(0) + a.slice(1).toLowerCase().replace
 </template>
 
 <style scoped>
+.lca-box{margin-bottom:18px}
 .unduh{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}
 .bar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
 .lbl{margin:0}
