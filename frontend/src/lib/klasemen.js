@@ -1,4 +1,4 @@
-// Klasemen backdoor: emiten Monitor diurutkan seperti klasemen liga (bawaan: skor potensi gabungan), lengkap dengan status saat ini, aksi korporasi berikutnya, peringatan dini, dan perubahan
+// Klasemen backdoor: emiten Monitor diurutkan seperti klasemen liga (bawaan: skor potensi gabungan), lengkap dengan status saat ini, aksi korporasi berikutnya, sinyal CA, dan perubahan
 // posisi sejak hari kunjungan sebelumnya. Logika murni; tampilan di components/monitor/KlasemenTabel.vue (Monitor).
 import { scoreOf, statusOf, stageOf, progressOf, posisiOf, dealOf, tlEvents, num, STAGES, SIGNALS } from './domain.js'
 import { perKode } from './peringatan.js'
@@ -22,7 +22,7 @@ const POIN_TAHAP = { spa: 10, tender: 10, rupslb: 10, injeksi: 6, radar: 4, sele
 const POIN_SIKAP = { 'Asimetri positif': 10, 'Hindari': -10 }
 
 // Skor potensi 0–100: gabungan skor penyaringan (maks 50), skor cangkang (maks 20), tahap tersisa (maks 10),
-// katalis dekat (maks 10), peringatan dini 14 hari (maks 10), dan sikap analis (+10/−10). Alasan per komponen.
+// katalis dekat (maks 10), sinyal CA 14 hari (maks 10), dan sikap analis (+10/−10). Alasan per komponen.
 export function skorPotensi({ skor, cangkang, stage, deal, agenda, peringatan = [], sikap = '' }) {
   const alasan = []
   const tambah = (poin, teks) => { if (poin) alasan.push({ poin, teks }) }

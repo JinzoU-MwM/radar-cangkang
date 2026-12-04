@@ -242,7 +242,7 @@ function sortBy(k) { sort.value = { key: k, dir: sort.value.key === k ? -sort.va
 const sortOn = computed(() => (COLS[set.value] || []).some(c => c.k && c.k === sort.value.key) ? sort.value : null)
 const ariaSort = k => sortOn.value?.key === k ? (sortOn.value.dir > 0 ? 'ascending' : 'descending') : 'none'
 
-// Peringatan dini: keterbukaan 14 hari terakhir yang biasanya menandai aksi korporasi (lib/peringatan.js).
+// Sinyal CA: keterbukaan 14 hari terakhir yang biasanya menandai aksi korporasi (lib/peringatan.js).
 const waspada = computed(() => perKode(store.updates, { hari: 14 }))
 const TAG_W = { tinggi: 't-strong', sedang: 't-warn', rendah: 't-calm' }
 // Ringkasan di atas tabel: emiten radar/monitor dengan peringatan tinggi atau sedang (UMA saja tidak ditampilkan).
@@ -341,8 +341,8 @@ onMounted(() => autoRefresh('stockbit'))
 
     <AgendaBlock v-if="!buka || set !== 'hari'":note="agendaNote" :can-mark="nNew > 0" @seen="markSeen" />
     <AuditBox />
-    <section v-if="waspadaList.length && !(buka && set === 'klasemen')" class="sheet waspadabox" aria-label="Peringatan dini">
-      <h2 class="small">Peringatan dini <span class="muted">· keterbukaan 14 hari terakhir yang biasanya menandai aksi korporasi</span></h2>
+    <section v-if="waspadaList.length && !(buka && set === 'klasemen')" class="sheet waspadabox" aria-label="Sinyal CA">
+      <h2 class="small">Sinyal CA <span class="muted">· keterbukaan 14 hari terakhir yang biasanya menandai aksi korporasi</span></h2>
       <ul>
         <li v-for="x in waspadaList" :key="x.t">
           <RouterLink class="ticker" :to="'/emiten/' + x.t">{{ x.t }}</RouterLink>
@@ -410,7 +410,7 @@ onMounted(() => autoRefresh('stockbit'))
                 <!-- Masuk otomatis dari Kandidat: "rencana" = pengambilalihan diumumkan, belum terkonfirmasi KSEI. -->
                 <span v-if="r.item.auto" class="tag" :class="r.item.autoJenis === 'rencana' ? 't-warn' : 't-calm'" :title="r.item.notes">{{ r.item.autoJenis === 'rencana' ? 'rencana' : 'otomatis' }}</span>
                 <span v-for="w in (waspada.get(r.t) || []).slice(0, 2)" :key="w.aturan.k" class="tag waspada" :class="TAG_W[w.aturan.tingkat]"
-                  :title="'Peringatan dini ' + w.date + ': ' + w.title">{{ w.aturan.label }}</span></td>
+                  :title="'Sinyal CA ' + w.date + ': ' + w.title">{{ w.aturan.label }}</span></td>
               <td>
                 <StageTrack :item="r.item" />
                 <span class="pct small" :title="r.prog.est ? 'Perkiraan dari tahap; tahapan belum terisi' : 'Penyelesaian transaksi'">{{ r.prog.est ? '±' : '' }}{{ r.prog.pct }}%</span>
