@@ -615,6 +615,34 @@ class SpikeTest(unittest.TestCase):
         self.assertNotIn("riwayat", api)
         self.assertIn("breakoutMerah", api["uji"])
 
+    def test_build_berhenti_saat_broker_kosong_beruntun(self):
+        # Kuota broker summary habis: Stockbit tetap menjawab "sukses" dengan daftar kosong.
+        bars = self.bars(self.seri_spike(6))
+        ih = self.bars([7000.0] * len(bars))
+        panggilan = []
+
+        def kosong(t, dari, ke):
+            panggilan.append(dari)
+            server.spike_kosong_catat({"data": {"broker_summary": {"brokers_buy": [], "brokers_sell": []}}}, t, dari, ke)
+            server._spike_diag["beruntun"] += 1
+            return None
+        with self.tambalan(bars, ih), unittest.mock.patch.object(server, "SPIKE_KOSONG_STOP", 2):
+            server.spike_build(delay=0, md=kosong)
+            d = json.loads(server.SPIKE_PATH.read_text(encoding="utf-8"))
+        self.assertEqual(len(panggilan), 2)
+        self.assertTrue(d["diag"]["dihentikan"])
+        self.assertEqual(d["brokerFase"], {})   # jawaban kosong tidak disimpan
+
+    def test_spike_md_tidak_menyimpan_jawaban_kosong(self):
+        kosong = {"data": {"broker_summary": {"brokers_buy": [], "brokers_sell": []}}, "message": "Successfully"}
+        with unittest.mock.patch.object(server, "sb_fetch", return_value=kosong), \
+                unittest.mock.patch.object(server, "cache_hapus") as hapus:
+            server._spike_diag.update(beruntun=0, kosong=0, contoh=None)
+            self.assertIsNone(server.spike_md("BAJA", "2026-11-01", "2026-11-10"))
+        hapus.assert_called_once()
+        self.assertIn("/marketdetectors/BAJA?from=2026-11-01", hapus.call_args[0][0])
+        self.assertEqual(server._spike_diag["beruntun"], 1)
+
     def test_grup_broker_chart_dan_rencana(self):
         import spike as SP
         jenis = {"MG": "lokal", "AK": "asing", "BK": "asing", "XL": "ritel", "YP": "ritel"}

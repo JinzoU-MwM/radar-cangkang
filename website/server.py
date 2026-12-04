@@ -527,6 +527,16 @@ def cache_prune(days: int = CACHE_KEEP_DAYS) -> int:
     return n
 
 
+def cache_hapus(url: str) -> None:
+    """Buang satu salinan cache (mis. jawaban kosong yang tidak boleh dipakai ulang)."""
+    con = db()
+    if not con:
+        return
+    with _db_lock:
+        con.execute("DELETE FROM http_cache WHERE url=?", (url,))
+        con.commit()
+
+
 def cache_write(url: str, body: str) -> None:
     con = db()
     if not con:
@@ -5261,12 +5271,16 @@ def recovery_build(delay: float = 0.25) -> None:
 
 
 SPIKE_PATH = ROOT / ".spike-screen.json"
-SPIKE_BROKER_MAX = 40        # saham teratas yang diambil ringkasan broker per fase (hemat panggilan Stockbit)
+SPIKE_BROKER_MAX = 20        # saham teratas yang diambil ringkasan broker per fase (hemat panggilan Stockbit)
+# Broker summary Stockbit tampaknya berkuota harian per akun: setelah kuota habis jawabannya tetap "sukses" tetapi
+# daftar broker kosong (4 Des 2026: kosong semua setelah ~200 panggilan). Setelah sekian jawaban kosong berturut-turut
+# build berhenti mengambil broker agar kuota tidak terbuang; sisanya dicoba lagi malam berikutnya.
+SPIKE_KOSONG_STOP = 6
 SPIKE_RITEL = frozenset(k for k, v in PG.BROKER.items() if v[1] == "ritel")
 _spike_memo: tuple = (None, {})
 
 
-_spike_diag: dict = {"kosong": 0, "isi": 0, "contoh": None}
+_spike_diag: dict = {"kosong": 0, "isi": 0, "beruntun": 0, "dihentikan": False, "contoh": None}
 
 
 def spike_kosong_catat(resp: dict, t: str, dari: str, ke: str) -> None:
@@ -5287,14 +5301,13 @@ def spike_md(t: str, dari: str, ke: str, fresh: bool = False, jenis: dict | None
              "&market_board=MARKET_BOARD_REGULER&investor_type=INVESTOR_TYPE_ALL&limit=25")
     resp = sb_fetch(jalur, fresh)
     rk = SP.broker_ringkas(resp, ritel=SPIKE_RITEL, jenis=jenis)
-    if not rk and not fresh:
-        # Jawaban kosong yang tersimpan di cache (mis. saat Stockbit membatasi) diminta ulang sekali.
-        resp = sb_fetch(jalur, True)
-        rk = SP.broker_ringkas(resp, ritel=SPIKE_RITEL, jenis=jenis)
     if rk:
         _spike_diag["isi"] += 1
+        _spike_diag["beruntun"] = 0
     else:
         spike_kosong_catat(resp, t, dari, ke)
+        _spike_diag["beruntun"] += 1
+        cache_hapus(SB + jalur)   # jawaban kosong tidak dipakai ulang dari cache
     return rk
 
 
@@ -5302,7 +5315,7 @@ def spike_build(delay: float = 0.6, md=None) -> None:
     """Pemburu Spike harian (setelah Recovery, memakai candle 1 tahun yang sama): saham Rp50-1.000 yang sering naik
     >= 10%, fase naik/turun beserta broker tiap fase untuk 40 kandidat teratas, broker penggerak, dan rapor sinyal."""
     md = md or spike_md
-    _spike_diag.update(kosong=0, isi=0, contoh=None)
+    _spike_diag.update(kosong=0, isi=0, beruntun=0, dihentikan=False, contoh=None)
     try:
         lama = json.loads(SPIKE_PATH.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -5336,24 +5349,27 @@ def spike_build(delay: float = 0.6, md=None) -> None:
         try:
             fb = []
 
-            def ambil(dari, ke):
+            def ambil(dari, ke, simpan=True):
                 k = f"{t}|{dari}|{ke}"
                 # Rentang yang sudah lewat tidak berubah: cukup diambil sekali. Hasil kosong tidak disimpan
-                # (bisa karena galat sesaat) agar dicoba lagi malam berikutnya.
-                if not cache.get(k):
+                # (bisa karena kuota/galat sesaat) agar dicoba lagi malam berikutnya.
+                if not cache.get(k) or not simpan:
+                    if _spike_diag["beruntun"] >= SPIKE_KOSONG_STOP:
+                        _spike_diag["dihentikan"] = True
+                        return cache.get(k)
                     cache[k] = md(t, dari, ke)
                     time.sleep(delay)
-                if cache[k]:
+                if cache[k] and simpan:
                     dipakai[k] = cache[k]
                 return cache[k]
+            # Jendela 10 hari terakhir dulu (paling penting untuk tanda penggerak), lalu fase yang sudah lewat.
+            kini = ambil(bars[-10]["d"], bars[-1]["d"], simpan=False) if len(bars) >= 10 else None
             for f in SP.jendela_fase(SP.fase(bars)):
                 g = {**f, "broker": ambil(f["dari"], f["ke"])}
                 pra = SP.jendela_pra(bars, f) if f["jenis"] == "naik" else None
                 if pra:   # 10 hari bursa sebelum kenaikan: apakah bandar/penggerak sudah masuk lebih dulu
                     g["praDari"], g["praKe"], g["pra"] = pra[0], pra[1], ambil(*pra)
                 fb.append(g)
-            kini = md(t, bars[-10]["d"], bars[-1]["d"]) if len(bars) >= 10 else None
-            time.sleep(delay)
         except Exception as e:
             if "401" in str(e):
                 raise
@@ -5412,7 +5428,7 @@ def spike_analisa(t: str, fresh: bool = False) -> dict:
                 rk.update(dari=dari, ke=ke, sifat=SP.sifat(rk, SPIKE_RITEL))
                 broker[kunci] = rk
             else:
-                galat.append(f"broker {kunci}: jawaban Stockbit kosong {json.dumps(_spike_diag['contoh'], ensure_ascii=False)}"[:300])
+                galat.append(f"broker {kunci}: Stockbit menjawab tanpa daftar broker (kemungkinan kuota harian broker summary habis)")
         except PublicNoCache as e:
             galat.append(str(e))
         except Exception as e:

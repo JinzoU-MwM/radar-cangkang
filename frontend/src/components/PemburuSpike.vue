@@ -64,6 +64,7 @@ const musimMaks = x => Math.max(1, ...(x.musim || []).map(m => Math.abs(m.median
     <header>
       <p class="small ket">Saham Rp50–1.000 yang sering naik ≥10% atau ARA, disaring setiap malam dari candle harian setahun. Untuk 40 kandidat teratas dihitung broker pembeli dan penjual di tiap fase naik dan turun, broker penggerak (yang biasa memimpin beli saat naik), dan apakah penggerak itu sudah masuk lagi 10 hari terakhir. Angka peluang berasal dari uji balik, bukan janji.</p>
       <p v-if="data?.updated" class="small muted">Candle {{ tgl(data.tanggal) }} · dihitung {{ data.updated }} · {{ data.rows.length }} saham sering spike</p>
+      <p v-if="data?.diag?.kosong" class="small warn-note" role="status">Data broker belum lengkap: {{ data.diag.isi }} rentang terisi, {{ data.diag.kosong }} kosong dari Stockbit{{ data.diag.dihentikan ? ', sisanya ditunda' : '' }}. Kemungkinan kuota harian broker summary habis; rentang yang kosong dicoba lagi malam berikutnya.</p>
     </header>
 
     <p v-if="loading" class="small muted">Memuat…</p>
@@ -210,6 +211,7 @@ const musimMaks = x => Math.max(1, ...(x.musim || []).map(m => Math.abs(m.median
 .small{font-size:12px}.muted{color:var(--ink-2)}.err{color:var(--strong)}
 .up{color:var(--good)}.down{color:var(--strong)}
 .ket{margin:4px 0 2px;max-width:860px}
+.warn-note{color:var(--warn);margin:2px 0 0}
 header p{margin:0}
 .seg{display:flex;flex-wrap:wrap;gap:4px}
 .seg button{border:1px solid var(--rule);background:var(--sheet);color:var(--ink-2);border-radius:16px;padding:4px 12px;cursor:pointer;font:600 12.5px var(--f-body)}
