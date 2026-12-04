@@ -3,7 +3,7 @@
 // Recovery, Seasonality, Pola Broker, laporan keuangan, Saham 50, KakdrWay) dan sinyal backdoor. Dihitung server sekali
 // sehari (/api/rekomendasi, website/rekomendasi.py); halaman ini hanya menampilkan peringkat, alasan, risiko, dan rencana.
 // Analisa mendalam per saham (kondisi pasar, katalis berita, prospek bisnis, target fundamental) dari website/rekodalam.py.
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import { api } from '../api.js'
 import { useRoute, useRouter } from 'vue-router'
 import WawasanPanel from '../components/WawasanPanel.vue'
@@ -11,6 +11,8 @@ import RunningTradeView from './RunningTradeView.vue'
 import HarmonicView from './HarmonicView.vue'
 import SeasonalityView from './SeasonalityView.vue'
 import PotensiDelisting from '../components/PotensiDelisting.vue'
+// POV (dulu tab di IHSG) kini tab halaman di samping Wawasan; dimuat saat tab dibuka.
+const PovView = defineAsyncComponent(() => import('./PovView.vue'))
 
 const data = ref(null), err = ref('')
 onMounted(() => api.get('/api/rekomendasi').then(v => { data.value = v }, e => { err.value = e.message || String(e) }))
@@ -24,13 +26,15 @@ const kel = ref('non')
 // IHSG, Harmonic Pattern, dan Running Trade (dulu menu sendiri) kini tab di halaman ini; ?hal= menyimpan tab supaya
 // tautan dan muat ulang tetap. Rekomendasi tetap tab bawaan.
 const HALAMAN = [{ k: 'rek', nama: 'Rekomendasi Harian' }, { k: 'ihsg', nama: 'IHSG' }, { k: 'harmonic', nama: 'Harmonic Pattern' },
-  { k: 'rt', nama: 'Running Trade' }, { k: 'wawasan', nama: 'Wawasan' }]
+  { k: 'rt', nama: 'Running Trade' }, { k: 'pov', nama: 'POV' }, { k: 'wawasan', nama: 'Wawasan' }]
 const route = useRoute(), router = useRouter()
-const hal = ref(HALAMAN.some(x => x.k === route.query.hal) ? route.query.hal : 'rek')
+// Tautan lama POV (?hal=ihsg&tab=pov) dibuka di tab POV yang baru.
+const halDari = q => (q.hal === 'ihsg' && q.tab === 'pov' ? 'pov' : HALAMAN.some(x => x.k === q.hal) ? q.hal : null)
+const hal = ref(halDari(route.query) || 'rek')
 // Ganti tab: kode saham dan sub-tab tab sebelumnya tidak dibawa (Harmonic dan Running Trade memakai nama yang sama).
 function gantiHal(k) { hal.value = k; router.replace({ query: { hal: k } }) }
 // Tautan ke tab lain dari dalam halaman ini (mis. "Lihat analisa IHSG" di Wawasan) hanya mengubah ?hal=; tab ikut pindah.
-watch(() => route.query.hal, v => { if (HALAMAN.some(x => x.k === v)) hal.value = v })
+watch(() => route.query, q => { const v = halDari(q); if (v) hal.value = v })
 const daftarKel = k => (k === 'dl' ? data.value?.delisting?.acuan : k === 'delisting' ? data.value?.delisting?.rows : k === 'hsc' ? data.value?.hsc : data.value?.rows) || []
 const rows = computed(() => daftarKel(kel.value))
 // Pantauan: saham berpotensi di luar daftar utama (cadangan yang lolos syarat, atau sinyal kuat yang belum punya rencana).
@@ -50,6 +54,7 @@ const pct = (a, b) => a && b ? `${a >= b ? '+' : ''}${n1((a / b - 1) * 100)}%` :
       <button v-for="x in HALAMAN" :key="x.k" type="button" role="tab" :aria-selected="String(hal === x.k)" :class="{ on: hal === x.k }" @click="gantiHal(x.k)">{{ x.nama }}</button>
     </nav>
     <WawasanPanel v-if="hal === 'wawasan'" />
+    <PovView v-else-if="hal === 'pov'" tertanam />
     <RunningTradeView v-else-if="hal === 'rt'" tertanam />
     <HarmonicView v-else-if="hal === 'harmonic'" tertanam />
     <SeasonalityView v-else-if="hal === 'ihsg'" />
