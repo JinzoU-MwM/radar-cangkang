@@ -53,6 +53,16 @@ export function skorCangkang({ mcap, float, ctrlPct, akum = null, sinyal = [] } 
   return { skor, tingkat: skor >= 60 ? 'tinggi' : skor >= 40 ? 'sedang' : 'rendah', alasan }
 }
 
+// Saringan "potensi ganti pengendali / backdoor" untuk baris Akumulasi Insider: pihak lain (bukan pengendali,
+// buyback, atau rekening kustodian) yang porsinya sudah berarti, di emiten kecil dengan pengendali minoritas.
+// Pola PEGE, RELF, DEFI. Butuh mcap dan porsi pengendali; baris tanpa keduanya tidak bisa dinilai.
+export const GANTI = { ctrlMaks: 40, porsiMin: 3, mcapMaks: 1000 * M }
+export function potensiGantiPengendali(r) {
+  if (!r || r.pengendali || r.buyback || r.kustodian) return false
+  if (!(r.mcap > 0) || r.ctrlPct == null) return false
+  return r.ctrlPct < GANTI.ctrlMaks && r.to >= GANTI.porsiMin && r.mcap < GANTI.mcapMaks
+}
+
 // Akumulator utama dari ringkasan insider per pemegang (/api/insider?days=…, holders: from/to/change/buys/sells):
 // net beli berulang, bukan pengendali. Dipakai skor di halaman emiten.
 export function akumDariHolders(holders, ctrlName = '') {

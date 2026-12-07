@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { klasifikasi, tandai, perKode } from '../peringatan.js'
-import { skorCangkang, akumDariHolders } from '../skorCangkang.js'
+import { skorCangkang, akumDariHolders, potensiGantiPengendali } from '../skorCangkang.js'
 import { lonjakanHarga, susunLinimasa } from '../linimasaCa.js'
 
 describe('peringatan', () => {
@@ -68,6 +68,29 @@ describe('skorCangkang', () => {
     ], 'PT RELIFE PROPERTY')
     expect(a).toMatchObject({ name: 'ACHMAD MACHLUS SADAT', pengendali: false, baru: true, kustodian: false })
     expect(akumDariHolders([], '')).toBe(null)
+  })
+})
+
+describe('potensiGantiPengendali', () => {
+  const M = 1e9
+  const r = o => ({ name: 'X', to: 7.34, mcap: 438 * M, ctrlPct: 38.28, pengendali: false, buyback: false, kustodian: false, ...o })
+  it('lolos untuk pihak lain di emiten kecil berpengendali minoritas (PEGE, RELF)', () => {
+    expect(potensiGantiPengendali(r())).toBe(true)
+    expect(potensiGantiPengendali(r({ to: 3.34, mcap: 206 * M, ctrlPct: 19.44 }))).toBe(true)
+  })
+  it('menolak pengendali kuat, emiten besar, porsi kecil, dan data kurang', () => {
+    expect(potensiGantiPengendali(r({ ctrlPct: 53.01 }))).toBe(false)
+    expect(potensiGantiPengendali(r({ ctrlPct: 40 }))).toBe(false)
+    expect(potensiGantiPengendali(r({ mcap: 4.7e12 }))).toBe(false)
+    expect(potensiGantiPengendali(r({ to: 1.08 }))).toBe(false)
+    expect(potensiGantiPengendali(r({ ctrlPct: null }))).toBe(false)
+    expect(potensiGantiPengendali(r({ mcap: null }))).toBe(false)
+  })
+  it('menolak pengendali sendiri, buyback, dan rekening kustodian', () => {
+    expect(potensiGantiPengendali(r({ pengendali: true }))).toBe(false)
+    expect(potensiGantiPengendali(r({ buyback: true }))).toBe(false)
+    expect(potensiGantiPengendali(r({ kustodian: true }))).toBe(false)
+    expect(potensiGantiPengendali(null)).toBe(false)
   })
 })
 

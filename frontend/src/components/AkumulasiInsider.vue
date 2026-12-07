@@ -4,12 +4,13 @@
 // cangkang (lib/skorCangkang.js); klik baris untuk alasan skor lengkap dan linimasa CA emitennya.
 import { computed, ref, watch } from 'vue'
 import { api } from '../api.js'
-import { skorCangkang, rpMcap } from '../lib/skorCangkang.js'
+import { skorCangkang, rpMcap, potensiGantiPengendali, GANTI } from '../lib/skorCangkang.js'
 import LinimasaCa from './LinimasaCa.vue'
 
 const hari = ref(60)
 const jenis = ref('lain')          // 'semua' | 'lain' (bukan pengendali/buyback) | 'baru' | 'perorangan'
 const luarRadar = ref(false)
+const ganti = ref(false)           // hanya potensi ganti pengendali / backdoor (lib/skorCangkang.js)
 const q = ref('')
 const data = ref(null), loading = ref(false), err = ref('')
 const buka = ref('')               // kunci baris yang detailnya terbuka
@@ -26,12 +27,14 @@ watch(hari, load, { immediate: true })
 const JENIS = [['lain', 'Pihak lain'], ['perorangan', 'Bukan sekuritas'], ['baru', 'Pembeli baru'], ['semua', 'Semua']]
 const kunci = r => r.ticker + '|' + r.name
 
-const rows = computed(() => (data.value?.rows || []).map(r => ({ ...r, s: skorCangkang({ mcap: r.mcap, float: r.float, ctrlPct: r.ctrlPct, akum: r }) })))
+const rows = computed(() => (data.value?.rows || []).map(r => ({ ...r, s: skorCangkang({ mcap: r.mcap, float: r.float, ctrlPct: r.ctrlPct, akum: r }), ganti: potensiGantiPengendali(r) })))
+const tipGanti = `Pihak lain (bukan pengendali, buyback, atau kustodian) dengan porsi ≥${GANTI.porsiMin}%, pengendali di bawah ${GANTI.ctrlMaks}%, mcap di bawah ${rpMcap(GANTI.mcapMaks)}`
 const tampil = computed(() => {
   const s = q.value.trim().toUpperCase()
   const f = rows.value.filter(r =>
     (jenis.value === 'semua' || (!r.pengendali && !r.buyback && (jenis.value === 'lain' || (jenis.value === 'perorangan' ? !r.kustodian : r.baru))))
     && (!luarRadar.value || !r.radar)
+    && (!ganti.value || r.ganti)
     && (!s || r.ticker.includes(s) || r.name.toUpperCase().includes(s) || (r.nama || '').toUpperCase().includes(s)))
   const { k, dir } = urut.value
   const nilai = r => k === 'skor' ? r.s.skor : k === 'ticker' ? r.ticker : r[k] ?? -Infinity
@@ -63,6 +66,7 @@ const KOLOM = [
       <div class="seg" role="group" aria-label="Jenis pembeli">
         <button v-for="[k, l] in JENIS" :key="k" type="button" :aria-pressed="String(jenis === k)" @click="jenis = k">{{ l }}</button>
       </div>
+      <label class="small cek"><input v-model="ganti" type="checkbox" :title="tipGanti"> Potensi ganti pengendali</label>
       <label class="small cek"><input v-model="luarRadar" type="checkbox"> Hanya di luar radar</label>
       <label for="akq" class="sr-only">Cari kode atau nama</label>
       <input id="akq" v-model="q" type="search" class="field" placeholder="Cari kode atau nama">
@@ -97,6 +101,7 @@ const KOLOM = [
                   <span v-if="r.buyback" class="tag t-calm" title="Emiten membeli sahamnya sendiri">buyback</span>
                   <span v-if="r.role" class="tag t-calm">{{ r.role }}</span>
                   <span v-if="r.foreign" class="tag t-calm">asing</span>
+                  <span v-if="r.ganti" class="tag t-warn" :title="tipGanti">ganti pengendali?</span>
                 </span>
               </td>
               <td class="num"><span class="porsi">{{ r.awalTakPasti ? '?' : n1(r.from) }} → <b>{{ n1(r.to) }}%</b></span>
@@ -117,6 +122,7 @@ const KOLOM = [
         </tbody>
       </table>
     </div>
+    <p v-if="ganti" class="small muted">Saringan potensi ganti pengendali: {{ tipGanti }}. Hanya penyaring awal; ganti pengendali sah baru terjadi bila ada pihak di atas 50% atau penentu pengurus, dengan pengumuman dan tender offer (POJK 9/2018).</p>
     <p class="small muted">Dihitung dari keterbukaan pemegang saham ≥5% dan orang dalam. Baris IDX diutamakan bila transaksi yang sama juga tercatat di KSEI. "?" = porsi awal tidak diketahui (rekap KSEI multi-rekening). Mcap dan pengendali hanya untuk 40 emiten teratas.</p>
   </section>
 </template>
