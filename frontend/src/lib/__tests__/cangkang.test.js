@@ -72,37 +72,51 @@ describe('skorCangkang', () => {
 })
 
 describe('statusPengendali', () => {
-  const r = o => ({ name: 'X', to: 7.34, ctrlPct: 38.28, pengendali: false, buyback: false, kustodian: false, ...o })
+  const r = o => ({ name: 'X', from: 5, to: 15, ctrlPct: 22, ctrlName: 'PT INDUK', pengendali: false, buyback: false, kustodian: false, ...o })
   const k = o => statusPengendali(r(o))?.k ?? null
-  it('menandai pihak lain ≥5% di emiten berpengendali tidak mayoritas (PEGE, DEFI)', () => {
-    expect(k()).toBe('awal')
-    expect(statusPengendali(r()).label).toBe('30,94 poin di bawah pengendali')
-    expect(k({ to: 8.07, ctrlPct: 23.57 })).toBe('awal')
-    expect(k({ to: 5.6, ctrlPct: 27.76 })).toBe('awal')         // emiten besar tetap dinilai (WIFI)
-    expect(k({ ctrlPct: 50 })).toBe('awal')                      // tepat 50% belum mayoritas
+  it('hanya menandai pihak lain yang dekat dengan pengendali tidak mayoritas', () => {
+    expect(k()).toBe('dekat')
+    expect(statusPengendali(r()).label).toBe('7 poin dari pengendali')
+    expect(k({ to: 12, ctrlPct: 22 })).toBe('dekat')            // tepat 10 poin
+    expect(k({ to: 22, ctrlPct: 50 })).toBe(null)               // 28 poin: jauh
   })
-  it('naik tingkat saat ≥20%, melewati pengendali, atau lewat 50%', () => {
-    expect(k({ to: 22, ctrlPct: 30 })).toBe('utama')
+  it('membuang yang masih jauh (data 7 Des: PEGE, DEFI, SATU)', () => {
+    expect(k({ from: 5.87, to: 7.18, ctrlPct: 38.28 })).toBe(null)
+    expect(k({ from: 7.16, to: 8.07, ctrlPct: 23.57 })).toBe(null)
+    expect(k({ from: 10.3, to: 10.52, ctrlPct: 33.18 })).toBe(null)
+  })
+  it('naik tingkat saat menyamai pengendali atau lewat 50%', () => {
     expect(k({ to: 30, ctrlPct: 25 })).toBe('lewat')
-    expect(k({ to: 51, ctrlPct: 60 })).toBe('mayoritas')
-    expect(k({ from: 20, to: 30, ctrlPct: 25 })).toBe('lewat')
     expect(k({ awalTakPasti: true, from: null, to: 30, ctrlPct: 25 })).toBe('lewat')
+    expect(k({ to: 51, ctrlPct: 60 })).toBe('mayoritas')
   })
-  it('mengabaikan pemegang yang sudah di atas pengendali sejak awal (SRTG)', () => {
-    expect(k({ from: 36.11, to: 36.16, ctrlPct: 24.84 })).toBe(null)
-    expect(k({ from: 52, to: 53, ctrlPct: 30 })).toBe(null)
+  it('mengabaikan pengendali palsu dan pemegang lama di atas pengendali', () => {
+    expect(k({ from: 10, to: 10.21, ctrlPct: 11.08, ctrlName: 'SAHAM TREASURY' })).toBe(null)     // YULE
+    expect(k({ ctrlName: 'UOB KAY HIAN PTE LTD' })).toBe(null)                                    // DILD
+    expect(k({ from: 36.11, to: 36.16, ctrlPct: 24.84 })).toBe(null)                               // SRTG
   })
-  it('menolak porsi di bawah 5%, pengendali mayoritas, dan data kurang', () => {
-    expect(k({ to: 3.34, ctrlPct: 19.44 })).toBe(null)           // RELF: Komut baru 3,34%
-    expect(k({ ctrlPct: 53.01 })).toBe(null)
+  it('menolak porsi di bawah 5%, pengendali mayoritas, data kurang, dan pihak bukan pembeli luar', () => {
+    expect(k({ from: 0, to: 4, ctrlPct: 8 })).toBe(null)
+    expect(k({ to: 45, ctrlPct: 53 })).toBe(null)
     expect(k({ ctrlPct: null })).toBe(null)
-    expect(statusPengendali(null)).toBe(null)
-  })
-  it('menolak pengendali sendiri, buyback, dan rekening kustodian', () => {
     expect(k({ pengendali: true })).toBe(null)
     expect(k({ buyback: true })).toBe(null)
     expect(k({ kustodian: true })).toBe(null)
+    expect(statusPengendali(null)).toBe(null)
     expect(potensiGantiPengendali(r())).toBe(true)
+  })
+  it('masuk besar (blok): DGIK Tokyu 24,29% sekali beli tetap ditandai walau pengendali jauh', () => {
+    const dgik = { name: 'TOKYU CONSTRUCTION', from: 0, to: 24.29, buys: 1, sells: 0, blok: true, ctrlPct: 55, ctrlName: 'PT INDUK' }
+    expect(statusPengendali(dgik)).toMatchObject({ k: 'blok', label: 'masuk 24,29%' })
+    expect(statusPengendali({ ...dgik, ctrlPct: null })).toMatchObject({ k: 'blok' })
+    expect(statusPengendali({ ...dgik, pengendali: true })).toMatchObject({ k: 'baru', label: 'pengendali baru' })
+    expect(statusPengendali({ ...dgik, ctrlPct: 30 })).toMatchObject({ k: 'dekat' })
+    expect(statusPengendali({ ...dgik, kustodian: true })).toBeNull()
+    expect(statusPengendali({ ...dgik, blok: false })).toBeNull()
+  })
+  it('skor: pihak baru masuk sekaligus lalu jadi pengendali dapat poin penuh', () => {
+    const { alasan } = skorCangkang({ akum: { name: 'X', from: 0, to: 60, chg: 60, buys: 1, sells: 0, blok: true, pengendali: true } })
+    expect(alasan[0]).toMatchObject({ poin: 20 })
   })
 })
 

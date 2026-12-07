@@ -1595,13 +1595,18 @@ def get_insider_feed(days: int = 14, fresh: bool = False) -> dict:
 AKUM_KUSTODIAN_RX = re.compile(
     r"SEKURITAS|SECURITIES|CUSTODY|CUSTODIAN|NOMINEE|\bBANK\b|\bFUNDS?\b|ASSET MANAGEMENT|INVESTMENT MANAGEMENT|"
     r"PERSHING|\bLLC\b|\bBNP\b|\bDBS\b|\bUOB\b|CITIBANK|HSBC|JPMORGAN|MORGAN STANLEY|GOLDMAN|MELLON|NORTHERN TRUST", re.I)
+# Masuk besar: pihak yang porsinya naik dari <5% ke ≥20% (pemegang saham utama, POJK 9/2018 Pasal 1 angka 7) dalam
+# rentang feed, walau lewat satu transaksi blok (pola DGIK: Tokyu Construction 24,29% sekaligus). Calon pengendali
+# baru/backdoor yang tidak tertangkap syarat "beli berulang".
+AKUM_BLOK_DARI, AKUM_BLOK_KE = 5.0, 20.0
 AKUM_OWNERSHIP_MAX = 40      # emiten teratas yang dilengkapi data kepemilikan (2 panggilan Stockbit per emiten)
 AKUM_MEMO_TTL = 1800
 _akum_memo: dict[int, tuple[float, dict]] = {}
 
 
 def akumulasi_rows(rows: list[dict], min_buys: int = 3) -> list[dict]:
-    """Kelompokkan baris feed insider per (emiten, pemegang); simpan yang net beli berulang.
+    """Kelompokkan baris feed insider per (emiten, pemegang); simpan yang net beli berulang, atau yang masuk besar
+    (<5% ke ≥20%, boleh satu transaksi; ditandai "blok").
     Satu transaksi biasanya tercatat di IDX dan KSEI sekaligus: bila ada baris IDX, hanya IDX yang dihitung."""
     groups: dict[tuple, list[dict]] = {}
     for r in rows:
@@ -1615,7 +1620,9 @@ def akumulasi_rows(rows: list[dict], min_buys: int = 3) -> list[dict]:
         sells = sum(1 for r in g if r["action"] == "SELL")
         start = min((r for r in g if r["date"] == g[0]["date"]), key=lambda r: r["prev"])
         dari, ke = start["prev"], g[-1]["cur"]
-        if buys < min_buys or buys < 2 * sells or ke <= dari:
+        prev_tak_pasti = bool(start.get("prevUnknown"))
+        blok = dari < AKUM_BLOK_DARI and ke >= AKUM_BLOK_KE and not prev_tak_pasti
+        if not blok and (buys < min_buys or buys < 2 * sells or ke <= dari):
             continue
         harga = [r["price"] for r in g if r.get("price")]
         nilai = sum((r.get("value") or 0) * (1 if r["action"] == "BUY" else -1 if r["action"] == "SELL" else 0) for r in g)
@@ -1627,7 +1634,7 @@ def akumulasi_rows(rows: list[dict], min_buys: int = 3) -> list[dict]:
                     "foreign": any(r.get("foreign") for r in g), "role": next((r["role"] for r in g if r.get("role")), ""),
                     "kustodian": bool(AKUM_KUSTODIAN_RX.search(name)),
                     # Rantai KSEI multi-rekening tanpa riwayat: porsi awal 0 bukan berarti pembeli baru.
-                    "awalTakPasti": bool(start.get("prevUnknown")), "baru": dari < 1 and not start.get("prevUnknown")})
+                    "awalTakPasti": prev_tak_pasti, "baru": dari < 1 and not prev_tak_pasti, "blok": blok})
     return sorted(out, key=lambda r: (r["chg"], r["buys"]), reverse=True)
 
 

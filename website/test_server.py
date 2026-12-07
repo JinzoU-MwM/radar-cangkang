@@ -485,6 +485,20 @@ class AkumulasiTest(unittest.TestCase):
         self.assertTrue(out["SQMI"]["kustodian"])
         self.assertEqual(out["SQMI"]["source"], "KSEI")
 
+    def test_masuk_besar_satu_transaksi(self):
+        r = self.row
+        rows = [r("DGIK", "TOKYU CONSTRUCTION", "2026-11-27", 0.0, 24.29, price=166.0),
+                r("DGIK", "TOKYU CONSTRUCTION", "2026-11-27", 0.0, 25.0, source="KSEI"),
+                # Sekali beli kecil: bukan akumulasi dan bukan masuk besar.
+                r("ABCD", "PT KECIL", "2026-11-27", 0.0, 6.0),
+                # Sudah besar sejak awal: bukan pihak baru.
+                r("EFGH", "PT LAMA", "2026-11-27", 18.0, 30.0),
+                # Porsi awal tak diketahui (rekap KSEI multi-rekening): tidak dianggap masuk besar.
+                dict(r("IJKL", "PT WARKAT", "2026-11-27", 0.0, 39.6, source="KSEI"), prevUnknown=True)]
+        out = {x["ticker"]: x for x in server.akumulasi_rows(rows)}
+        self.assertEqual(set(out), {"DGIK"})
+        self.assertEqual((out["DGIK"]["blok"], out["DGIK"]["buys"], out["DGIK"]["to"], out["DGIK"]["source"]), (True, 1, 24.29, "IDX"))
+
     def test_kepemilikan_dan_penanda_pengendali(self):
         r = self.row
         feed = {"since": "2026-10-05", "rows": [r("MGLV", "PT NEXTIER DATAMATE CENTER", d, a, b) for d, a, b in
