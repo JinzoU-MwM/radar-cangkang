@@ -4,7 +4,7 @@
 // cangkang (lib/skorCangkang.js); klik baris untuk alasan skor lengkap dan linimasa CA emitennya.
 import { computed, ref, watch } from 'vue'
 import { api } from '../api.js'
-import { skorCangkang, rpMcap, statusPengendali } from '../lib/skorCangkang.js'
+import { skorCangkang, rpMcap, statusPengendali, GANTI } from '../lib/skorCangkang.js'
 import LinimasaCa from './LinimasaCa.vue'
 
 const hari = ref(60)
@@ -28,11 +28,11 @@ const JENIS = [['lain', 'Pihak lain'], ['perorangan', 'Bukan sekuritas'], ['baru
 const kunci = r => r.ticker + '|' + r.name
 
 const rows = computed(() => (data.value?.rows || []).map(r => ({ ...r, s: skorCangkang({ mcap: r.mcap, float: r.float, ctrlPct: r.ctrlPct, akum: r }), ganti: statusPengendali(r) })))
-const tipGanti = 'Pihak lain (bukan pengendali, buyback, atau kustodian) dengan porsi ≥5% di emiten yang pengendalinya tidak mayoritas (≤50%), atau yang porsinya sudah lewat 50%'
+const tipGanti = `Pihak lain (bukan pengendali, buyback, atau kustodian) dengan porsi ≥${GANTI.lapor}% yang selisihnya paling jauh ${GANTI.dekat} poin dari pengendali tidak mayoritas (≤${GANTI.mayoritas}%), atau sudah menyamai/melewatinya; ditambah pihak baru yang masuk dari <5% ke ≥20% sekaligus`
 const tampil = computed(() => {
   const s = q.value.trim().toUpperCase()
   const f = rows.value.filter(r =>
-    (jenis.value === 'semua' || (!r.pengendali && !r.buyback && (jenis.value === 'lain' || (jenis.value === 'perorangan' ? !r.kustodian : r.baru))))
+    (jenis.value === 'semua' || ((!r.pengendali || r.blok) && !r.buyback && (jenis.value === 'lain' || (jenis.value === 'perorangan' ? !r.kustodian : r.baru))))
     && (!luarRadar.value || !r.radar)
     && (!ganti.value || r.ganti)
     && (!s || r.ticker.includes(s) || r.name.toUpperCase().includes(s) || (r.nama || '').toUpperCase().includes(s)))
@@ -56,7 +56,7 @@ const KOLOM = [
 <template>
   <section class="akm">
     <header>
-      <p class="small ket">Pemegang saham yang membeli berulang kali di satu emiten tanpa banyak menjual, dari keterbukaan IDX dan KSEI. Pola yang dicari: nama baru masuk lalu menambah bertahap di pasar reguler, seperti RELF. Klik baris untuk alasan skor dan linimasa aksi korporasi.</p>
+      <p class="small ket">Pemegang saham yang membeli berulang kali di satu emiten tanpa banyak menjual, atau yang masuk sekaligus dari di bawah 5% ke 20% lebih, dari keterbukaan IDX dan KSEI. Pola yang dicari: nama baru masuk lalu menambah bertahap di pasar reguler, seperti RELF. Klik baris untuk alasan skor dan linimasa aksi korporasi.</p>
       <p v-if="data" class="small muted">Sejak {{ tgl(data.since) }} · {{ rows.length }} akumulasi ditemukan · dihitung {{ new Date(data.updated).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) }}</p>
     </header>
     <div class="alat">
@@ -96,12 +96,13 @@ const KOLOM = [
                 <span>{{ r.name }}</span>
                 <span class="tags">
                   <span v-if="r.baru" class="tag t-good" title="Porsi awal di bawah 1%">baru</span>
+                  <span v-if="r.blok" class="tag t-strong" title="Masuk dari di bawah 5% ke 20% atau lebih, bisa lewat satu transaksi">masuk besar</span>
                   <span v-if="r.kustodian" class="tag t-warn" title="Atas nama sekuritas/kustodian/dana: pembeli sebenarnya tidak terlihat">kustodian</span>
                   <span v-if="r.pengendali" class="tag t-calm">pengendali</span>
                   <span v-if="r.buyback" class="tag t-calm" title="Emiten membeli sahamnya sendiri">buyback</span>
                   <span v-if="r.role" class="tag t-calm">{{ r.role }}</span>
                   <span v-if="r.foreign" class="tag t-calm">asing</span>
-                  <span v-if="r.ganti" class="tag" :class="r.ganti.k === 'awal' ? 't-warn' : 't-strong'" :title="r.ganti.tip">{{ r.ganti.label }}</span>
+                  <span v-if="r.ganti && r.ganti.k !== 'blok'" class="tag" :class="r.ganti.k === 'dekat' ? 't-warn' : 't-strong'" :title="r.ganti.tip">{{ r.ganti.label }}</span>
                 </span>
               </td>
               <td class="num"><span class="porsi">{{ r.awalTakPasti ? '?' : n1(r.from) }} → <b>{{ n1(r.to) }}%</b></span>
@@ -118,11 +119,11 @@ const KOLOM = [
               <td :colspan="KOLOM.length"><LinimasaCa :ticker="r.ticker" :akum="r" /></td>
             </tr>
           </template>
-          <tr v-if="!tampil.length"><td :colspan="KOLOM.length" class="muted empty">Tidak ada akumulasi yang cocok dengan filter ini.</td></tr>
+          <tr v-if="!tampil.length"><td :colspan="KOLOM.length" class="muted empty">{{ ganti ? `Belum ada akumulator yang porsinya dalam ${GANTI.dekat} poin dari pengendali atau pihak baru ≥20%.` : 'Tidak ada akumulasi yang cocok dengan filter ini.' }}</td></tr>
         </tbody>
       </table>
     </div>
-    <p v-if="ganti" class="small muted">Saringan potensi ganti pengendali: {{ tipGanti }}. Ambang mengikuti aturan: pengendali adalah pihak dengan lebih dari 50% saham bersuara atau yang mampu menentukan pengelolaan (POJK 9/2018 Pasal 1 angka 4); pemegang saham utama ≥20% (Pasal 1 angka 7); kepemilikan ≥5% wajib dilaporkan (POJK 4/2024). Tanda ini baru indikasi: ganti pengendali sah butuh pengumuman pengambilalihan dan tender offer wajib.</p>
+    <p v-if="ganti" class="small muted">Saringan potensi ganti pengendali: {{ tipGanti }}. Pengendali yang ternyata saham treasury atau rekening kustodian tidak dibandingkan. Dasar: pengendali adalah pihak dengan lebih dari 50% saham bersuara atau yang mampu menentukan pengelolaan (POJK 9/2018 Pasal 1 angka 4); kepemilikan ≥5% wajib dilaporkan (POJK 4/2024). Tanda ini baru indikasi: ganti pengendali sah butuh pengumuman pengambilalihan dan tender offer wajib.</p>
     <p class="small muted">Dihitung dari keterbukaan pemegang saham ≥5% dan orang dalam. Baris IDX diutamakan bila transaksi yang sama juga tercatat di KSEI. "?" = porsi awal tidak diketahui (rekap KSEI multi-rekening). Mcap dan pengendali hanya untuk 40 emiten teratas.</p>
   </section>
 </template>
