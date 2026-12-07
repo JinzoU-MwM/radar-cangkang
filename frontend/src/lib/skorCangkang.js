@@ -53,15 +53,30 @@ export function skorCangkang({ mcap, float, ctrlPct, akum = null, sinyal = [] } 
   return { skor, tingkat: skor >= 60 ? 'tinggi' : skor >= 40 ? 'sedang' : 'rendah', alasan }
 }
 
-// Saringan "potensi ganti pengendali / backdoor" untuk baris Akumulasi Insider: pihak lain (bukan pengendali,
-// buyback, atau rekening kustodian) yang porsinya sudah berarti, di emiten kecil dengan pengendali minoritas.
-// Pola PEGE, RELF, DEFI. Butuh mcap dan porsi pengendali; baris tanpa keduanya tidak bisa dinilai.
-export const GANTI = { ctrlMaks: 40, porsiMin: 3, mcapMaks: 1000 * M }
-export function potensiGantiPengendali(r) {
-  if (!r || r.pengendali || r.buyback || r.kustodian) return false
-  if (!(r.mcap > 0) || r.ctrlPct == null) return false
-  return r.ctrlPct < GANTI.ctrlMaks && r.to >= GANTI.porsiMin && r.mcap < GANTI.mcapMaks
+// Saringan "potensi ganti pengendali" untuk baris Akumulasi Insider, mengikuti ambang resmi:
+// - POJK 9/2018 Pasal 1 angka 4: pengendali = >50% saham bersuara, atau mampu menentukan pengelolaan. Bila
+//   pengendali sekarang tidak mayoritas (≤50%), kendali bisa berpindah tanpa ada pihak yang melewati 50%.
+// - POJK 9/2018 Pasal 1 angka 7: pemegang saham utama ≥20% hak suara.
+// - POJK 4/2024: kepemilikan ≥5% wajib dilaporkan; di bawah itu porsi akumulator belum berarti.
+// Pihak lain saja (bukan pengendali, buyback, atau rekening kustodian). Butuh porsi pengendali (server mengisinya
+// hanya untuk 40 emiten teratas); baris tanpa itu tidak bisa dinilai. Hanya tanda awal: ganti pengendali sah butuh
+// pengumuman pengambilalihan dan tender offer wajib.
+export const GANTI = { mayoritas: 50, utama: 20, lapor: 5 }
+export function statusPengendali(r) {
+  if (!r || r.pengendali || r.buyback || r.kustodian || r.ctrlPct == null || !(r.to > 0)) return null
+  const { mayoritas, utama, lapor } = GANTI
+  // Sudah di atas pengendali/50% sejak awal periode: pemegang lama (biasanya bagian kelompok pengendali yang namanya
+  // tidak tercatat sebagai pengendali), bukan pihak yang sedang menyalip.
+  const awal = r.awalTakPasti ? 0 : (r.from ?? 0)
+  if (awal >= r.ctrlPct || awal > mayoritas) return null
+  if (r.to > mayoritas) return { k: 'mayoritas', label: 'lewat 50%', tip: `Porsi ${n1(r.to)}% melewati 50%: memenuhi definisi pengendali (POJK 9/2018 Pasal 1 angka 4)` }
+  if (r.ctrlPct > mayoritas || r.to < lapor) return null
+  const jarak = r.ctrlPct - r.to
+  if (jarak <= 0) return { k: 'lewat', label: 'lewati pengendali', tip: `Porsi ${n1(r.to)}% sudah menyamai atau melewati pengendali ${n1(r.ctrlPct)}%` }
+  if (r.to >= utama) return { k: 'utama', label: 'pemegang utama', tip: `Porsi ${n1(r.to)}% ≥20% (pemegang saham utama), ${n1(jarak)} poin di bawah pengendali ${n1(r.ctrlPct)}%` }
+  return { k: 'awal', label: `${n1(jarak)} poin di bawah pengendali`, tip: `Porsi ${n1(r.to)}% (≥5%, wajib lapor), pengendali ${n1(r.ctrlPct)}% tidak mayoritas` }
 }
+export const potensiGantiPengendali = r => !!statusPengendali(r)
 
 // Akumulator utama dari ringkasan insider per pemegang (/api/insider?days=…, holders: from/to/change/buys/sells):
 // net beli berulang, bukan pengendali. Dipakai skor di halaman emiten.

@@ -4,7 +4,7 @@
 // cangkang (lib/skorCangkang.js); klik baris untuk alasan skor lengkap dan linimasa CA emitennya.
 import { computed, ref, watch } from 'vue'
 import { api } from '../api.js'
-import { skorCangkang, rpMcap, potensiGantiPengendali, GANTI } from '../lib/skorCangkang.js'
+import { skorCangkang, rpMcap, statusPengendali } from '../lib/skorCangkang.js'
 import LinimasaCa from './LinimasaCa.vue'
 
 const hari = ref(60)
@@ -27,8 +27,8 @@ watch(hari, load, { immediate: true })
 const JENIS = [['lain', 'Pihak lain'], ['perorangan', 'Bukan sekuritas'], ['baru', 'Pembeli baru'], ['semua', 'Semua']]
 const kunci = r => r.ticker + '|' + r.name
 
-const rows = computed(() => (data.value?.rows || []).map(r => ({ ...r, s: skorCangkang({ mcap: r.mcap, float: r.float, ctrlPct: r.ctrlPct, akum: r }), ganti: potensiGantiPengendali(r) })))
-const tipGanti = `Pihak lain (bukan pengendali, buyback, atau kustodian) dengan porsi ≥${GANTI.porsiMin}%, pengendali di bawah ${GANTI.ctrlMaks}%, mcap di bawah ${rpMcap(GANTI.mcapMaks)}`
+const rows = computed(() => (data.value?.rows || []).map(r => ({ ...r, s: skorCangkang({ mcap: r.mcap, float: r.float, ctrlPct: r.ctrlPct, akum: r }), ganti: statusPengendali(r) })))
+const tipGanti = 'Pihak lain (bukan pengendali, buyback, atau kustodian) dengan porsi ≥5% di emiten yang pengendalinya tidak mayoritas (≤50%), atau yang porsinya sudah lewat 50%'
 const tampil = computed(() => {
   const s = q.value.trim().toUpperCase()
   const f = rows.value.filter(r =>
@@ -101,7 +101,7 @@ const KOLOM = [
                   <span v-if="r.buyback" class="tag t-calm" title="Emiten membeli sahamnya sendiri">buyback</span>
                   <span v-if="r.role" class="tag t-calm">{{ r.role }}</span>
                   <span v-if="r.foreign" class="tag t-calm">asing</span>
-                  <span v-if="r.ganti" class="tag t-warn" :title="tipGanti">ganti pengendali?</span>
+                  <span v-if="r.ganti" class="tag" :class="r.ganti.k === 'awal' ? 't-warn' : 't-strong'" :title="r.ganti.tip">{{ r.ganti.label }}</span>
                 </span>
               </td>
               <td class="num"><span class="porsi">{{ r.awalTakPasti ? '?' : n1(r.from) }} → <b>{{ n1(r.to) }}%</b></span>
@@ -122,7 +122,7 @@ const KOLOM = [
         </tbody>
       </table>
     </div>
-    <p v-if="ganti" class="small muted">Saringan potensi ganti pengendali: {{ tipGanti }}. Hanya penyaring awal; ganti pengendali sah baru terjadi bila ada pihak di atas 50% atau penentu pengurus, dengan pengumuman dan tender offer (POJK 9/2018).</p>
+    <p v-if="ganti" class="small muted">Saringan potensi ganti pengendali: {{ tipGanti }}. Ambang mengikuti aturan: pengendali adalah pihak dengan lebih dari 50% saham bersuara atau yang mampu menentukan pengelolaan (POJK 9/2018 Pasal 1 angka 4); pemegang saham utama ≥20% (Pasal 1 angka 7); kepemilikan ≥5% wajib dilaporkan (POJK 4/2024). Tanda ini baru indikasi: ganti pengendali sah butuh pengumuman pengambilalihan dan tender offer wajib.</p>
     <p class="small muted">Dihitung dari keterbukaan pemegang saham ≥5% dan orang dalam. Baris IDX diutamakan bila transaksi yang sama juga tercatat di KSEI. "?" = porsi awal tidak diketahui (rekap KSEI multi-rekening). Mcap dan pengendali hanya untuk 40 emiten teratas.</p>
   </section>
 </template>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { klasifikasi, tandai, perKode } from '../peringatan.js'
-import { skorCangkang, akumDariHolders, potensiGantiPengendali } from '../skorCangkang.js'
+import { skorCangkang, akumDariHolders, potensiGantiPengendali, statusPengendali } from '../skorCangkang.js'
 import { lonjakanHarga, susunLinimasa } from '../linimasaCa.js'
 
 describe('peringatan', () => {
@@ -71,26 +71,38 @@ describe('skorCangkang', () => {
   })
 })
 
-describe('potensiGantiPengendali', () => {
-  const M = 1e9
-  const r = o => ({ name: 'X', to: 7.34, mcap: 438 * M, ctrlPct: 38.28, pengendali: false, buyback: false, kustodian: false, ...o })
-  it('lolos untuk pihak lain di emiten kecil berpengendali minoritas (PEGE, RELF)', () => {
-    expect(potensiGantiPengendali(r())).toBe(true)
-    expect(potensiGantiPengendali(r({ to: 3.34, mcap: 206 * M, ctrlPct: 19.44 }))).toBe(true)
+describe('statusPengendali', () => {
+  const r = o => ({ name: 'X', to: 7.34, ctrlPct: 38.28, pengendali: false, buyback: false, kustodian: false, ...o })
+  const k = o => statusPengendali(r(o))?.k ?? null
+  it('menandai pihak lain ≥5% di emiten berpengendali tidak mayoritas (PEGE, DEFI)', () => {
+    expect(k()).toBe('awal')
+    expect(statusPengendali(r()).label).toBe('30,94 poin di bawah pengendali')
+    expect(k({ to: 8.07, ctrlPct: 23.57 })).toBe('awal')
+    expect(k({ to: 5.6, ctrlPct: 27.76 })).toBe('awal')         // emiten besar tetap dinilai (WIFI)
+    expect(k({ ctrlPct: 50 })).toBe('awal')                      // tepat 50% belum mayoritas
   })
-  it('menolak pengendali kuat, emiten besar, porsi kecil, dan data kurang', () => {
-    expect(potensiGantiPengendali(r({ ctrlPct: 53.01 }))).toBe(false)
-    expect(potensiGantiPengendali(r({ ctrlPct: 40 }))).toBe(false)
-    expect(potensiGantiPengendali(r({ mcap: 4.7e12 }))).toBe(false)
-    expect(potensiGantiPengendali(r({ to: 1.08 }))).toBe(false)
-    expect(potensiGantiPengendali(r({ ctrlPct: null }))).toBe(false)
-    expect(potensiGantiPengendali(r({ mcap: null }))).toBe(false)
+  it('naik tingkat saat ≥20%, melewati pengendali, atau lewat 50%', () => {
+    expect(k({ to: 22, ctrlPct: 30 })).toBe('utama')
+    expect(k({ to: 30, ctrlPct: 25 })).toBe('lewat')
+    expect(k({ to: 51, ctrlPct: 60 })).toBe('mayoritas')
+    expect(k({ from: 20, to: 30, ctrlPct: 25 })).toBe('lewat')
+    expect(k({ awalTakPasti: true, from: null, to: 30, ctrlPct: 25 })).toBe('lewat')
+  })
+  it('mengabaikan pemegang yang sudah di atas pengendali sejak awal (SRTG)', () => {
+    expect(k({ from: 36.11, to: 36.16, ctrlPct: 24.84 })).toBe(null)
+    expect(k({ from: 52, to: 53, ctrlPct: 30 })).toBe(null)
+  })
+  it('menolak porsi di bawah 5%, pengendali mayoritas, dan data kurang', () => {
+    expect(k({ to: 3.34, ctrlPct: 19.44 })).toBe(null)           // RELF: Komut baru 3,34%
+    expect(k({ ctrlPct: 53.01 })).toBe(null)
+    expect(k({ ctrlPct: null })).toBe(null)
+    expect(statusPengendali(null)).toBe(null)
   })
   it('menolak pengendali sendiri, buyback, dan rekening kustodian', () => {
-    expect(potensiGantiPengendali(r({ pengendali: true }))).toBe(false)
-    expect(potensiGantiPengendali(r({ buyback: true }))).toBe(false)
-    expect(potensiGantiPengendali(r({ kustodian: true }))).toBe(false)
-    expect(potensiGantiPengendali(null)).toBe(false)
+    expect(k({ pengendali: true })).toBe(null)
+    expect(k({ buyback: true })).toBe(null)
+    expect(k({ kustodian: true })).toBe(null)
+    expect(potensiGantiPengendali(r())).toBe(true)
   })
 })
 
