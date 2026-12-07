@@ -495,8 +495,18 @@ class AkumulasiTest(unittest.TestCase):
                 r("EFGH", "PT LAMA", "2026-11-27", 18.0, 30.0),
                 # Porsi awal tak diketahui (rekap KSEI multi-rekening): tidak dianggap masuk besar.
                 dict(r("IJKL", "PT WARKAT", "2026-11-27", 0.0, 39.6, source="KSEI"), prevUnknown=True)]
+        rows += [
+            # KSEI saja tanpa penjual: pemegang lama yang baru tercatat (konversi scripless/pindah rekening).
+            r("SGER", "SUMBERMAS INTI ENERGI", "2026-10-28", 0.0, 50.08, source="KSEI"),
+            # KSEI saja dengan penjual dua hari kemudian: transaksi sungguhan.
+            r("INET", "CAKRAWALA NEXUS", "2026-11-16", 0.0, 29.87, source="KSEI"),
+            r("INET", "ABADI KREASI", "2026-11-18", 59.76, 29.89, action="SELL", source="KSEI"),
+            # Penjual terlalu kecil dibanding kenaikan: tetap dianggap tanpa penjual.
+            r("POLA", "EVERRISE AM HK", "2026-12-03", 0.0, 32.75, source="KSEI"),
+            r("POLA", "KMI CIOUD", "2026-12-01", 5.67, 5.66, action="SELL", source="KSEI")]
         out = {x["ticker"]: x for x in server.akumulasi_rows(rows)}
-        self.assertEqual(set(out), {"DGIK"})
+        self.assertEqual(set(out), {"DGIK", "INET"})
+        self.assertTrue(out["INET"]["blok"])
         self.assertEqual((out["DGIK"]["blok"], out["DGIK"]["buys"], out["DGIK"]["to"], out["DGIK"]["source"]), (True, 1, 24.29, "IDX"))
 
     def test_kepemilikan_dan_penanda_pengendali(self):
