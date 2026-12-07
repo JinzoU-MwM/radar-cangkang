@@ -1598,7 +1598,11 @@ AKUM_KUSTODIAN_RX = re.compile(
 # Masuk besar: pihak yang porsinya naik dari <5% ke ≥20% (pemegang saham utama, POJK 9/2018 Pasal 1 angka 7) dalam
 # rentang feed, walau lewat satu transaksi blok (pola DGIK: Tokyu Construction 24,29% sekaligus). Calon pengendali
 # baru/backdoor yang tidak tertangkap syarat "beli berulang".
-AKUM_BLOK_DARI, AKUM_BLOK_KE = 5.0, 20.0
+# Baris KSEI saja (tanpa laporan IDX) baru dipercaya sebagai masuk besar bila ada pihak lain di emiten yang sama yang
+# porsinya turun dalam AKUM_BLOK_HARI hari, paling tidak separuh kenaikannya. Tanpa penjual, "0 → x%" di KSEI biasanya
+# pemegang lama yang baru tercatat (konversi warkat ke scripless, pindah dari rekening nominee/kustodian, atau
+# emiten baru tercatat), bukan transaksi: contoh 7 Des SGER, BAIK, POLA (pengendali), ASPR (UBO), ATIC (TIS Inc).
+AKUM_BLOK_DARI, AKUM_BLOK_KE, AKUM_BLOK_HARI = 5.0, 20.0, 5
 AKUM_OWNERSHIP_MAX = 40      # emiten teratas yang dilengkapi data kepemilikan (2 panggilan Stockbit per emiten)
 AKUM_MEMO_TTL = 1800
 _akum_memo: dict[int, tuple[float, dict]] = {}
@@ -1612,8 +1616,21 @@ def akumulasi_rows(rows: list[dict], min_buys: int = 3) -> list[dict]:
     for r in rows:
         if r.get("ticker") and r.get("name"):
             groups.setdefault((r["ticker"], holder_key(r["name"])), []).append(r)
+    turun: dict[str, list[tuple]] = {}   # emiten -> [(tanggal, pemegang, poin turun)]
+    for (ticker, key), g in groups.items():
+        for r in g:
+            if (r.get("prev") or 0) > (r.get("cur") or 0):
+                turun.setdefault(ticker, []).append((date.fromisoformat(r["date"]), key, r["prev"] - r["cur"]))
+
+    def ada_penjual(ticker: str, key: str, tgl: str, naik: float) -> bool:
+        t0, per = date.fromisoformat(tgl), {}
+        for d, k, v in turun.get(ticker, []):
+            if k != key and abs((d - t0).days) <= AKUM_BLOK_HARI:
+                per[k] = max(per.get(k, 0), v)   # IDX dan KSEI sering mencatat penurunan yang sama: ambil sekali
+        return sum(per.values()) >= naik / 2
+
     out = []
-    for (ticker, _), g in groups.items():
+    for (ticker, hkey), g in groups.items():
         idx = [r for r in g if r.get("source") == "IDX"]
         g = sorted(idx or g, key=lambda r: (r["date"], r["cur"]))
         buys = sum(1 for r in g if r["action"] == "BUY")
@@ -1621,7 +1638,8 @@ def akumulasi_rows(rows: list[dict], min_buys: int = 3) -> list[dict]:
         start = min((r for r in g if r["date"] == g[0]["date"]), key=lambda r: r["prev"])
         dari, ke = start["prev"], g[-1]["cur"]
         prev_tak_pasti = bool(start.get("prevUnknown"))
-        blok = dari < AKUM_BLOK_DARI and ke >= AKUM_BLOK_KE and not prev_tak_pasti
+        blok = (dari < AKUM_BLOK_DARI and ke >= AKUM_BLOK_KE and not prev_tak_pasti
+                and (bool(idx) or ada_penjual(ticker, hkey, start["date"], ke - dari)))
         if not blok and (buys < min_buys or buys < 2 * sells or ke <= dari):
             continue
         harga = [r["price"] for r in g if r.get("price")]
