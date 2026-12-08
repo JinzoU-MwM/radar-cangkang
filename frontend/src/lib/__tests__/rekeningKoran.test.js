@@ -539,3 +539,15 @@ describe('beban usaha per pos', () => {
     expect(s.baris.at(-1)[1].rumus).toBe('SUM(B2:B3)')
   })
 })
+
+describe('minimal terpisah pendapatan dan HPP', () => {
+  it('besarK untuk credit, besarD untuk debit, beban tanpa minimal', () => {
+    const t = (ket, nominal, arah) => ({ tgl: '05/02/2025', ket, nominal, arah })
+    const o = { besarK: 10_000_000, besarD: 2_000_000 }
+    expect(alasanBuang(t('TRF MASUK', 8_000_000, 'K'), o)).toBe('di bawah minimal')
+    expect(alasanBuang(t('HOTEL MAKKAH', 3_000_000, 'D'), o)).toBe('')
+    expect(alasanBuang(t('HOTEL MAKKAH', 1_500_000, 'D'), o)).toBe('di bawah minimal')
+    expect(alasanBuang(t('BIAYA ADMIN', 10_000, 'D'), o)).toBe('')
+    expect(notepadSampling({}, { opsi: o })).toContain('Kriteria : minimal pendapatan Rp10.000.000; minimal HPP Rp2.000.000; beban usaha tanpa minimal;')
+  })
+})
