@@ -261,7 +261,7 @@ async function salin() {
       </div>
       <label class="small cek"><input v-model="hanyaKategori" type="checkbox"> HPP hanya yang berkategori</label>
     </div>
-    <p class="small muted kriteria">Masuk: nominal ≥ {{ rupiah(batas) }}. Bulat ribuan = tiga angka terakhir 000 (pola 000.000 dan 000.000.000 ikut masuk; 10.250.000 masuk, 10.000.800 tidak); jutaan = enam angka terakhir 000.000; miliaran = sembilan angka terakhir 000.000.000. Dibuang: setoran tunai, refund/pengembalian dana, pindah buku/pemindahan dana. HPP yang remark-nya menyebut {{ KATEGORI_HPP.map(k => k[0]).join(', ') }} diberi tanda kategori dan didahulukan. Debit untuk {{ KATEGORI_BEBAN.map(k => k[0].replace(/^Beban /, '').toLowerCase()).join('; ') }} masuk beban usaha; debit lain masuk HPP (tanpa kata kunci: vendor bila penerimanya badan usaha, perorangan bila orang).</p>
+    <p class="small muted kriteria">Masuk: nominal ≥ {{ rupiah(batas) }}; beban usaha diambil berapa pun nominalnya. Bulat ribuan = tiga angka terakhir 000 (pola 000.000 dan 000.000.000 ikut masuk; 10.250.000 masuk, 10.000.800 tidak); jutaan = enam angka terakhir 000.000; miliaran = sembilan angka terakhir 000.000.000. Dibuang: setoran tunai, refund/pengembalian dana, pindah buku/pemindahan dana. HPP yang remark-nya menyebut {{ KATEGORI_HPP.map(k => k[0]).join(', ') }} diberi tanda kategori dan didahulukan. Debit untuk {{ KATEGORI_BEBAN.map(k => k[0].replace(/^Beban /, '').toLowerCase()).join('; ') }} masuk beban usaha; debit lain masuk HPP (tanpa kata kunci: vendor bila penerimanya badan usaha, perorangan bila orang).</p>
 
     <template v-if="nTrx">
       <div class="lengkap small">

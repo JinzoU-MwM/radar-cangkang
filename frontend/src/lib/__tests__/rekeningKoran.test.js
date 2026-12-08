@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { parseAngka, bacaTanggal, deteksiBank, tebakTahun, trxDariBaris, trxDariTabel, bacaCsv, namaDariKet,
   saringSampling, notepadSampling, susunBaris, bankDiKet, kategoriHpp, pilihTarget, urutkan, kopTeks,
   bacaRekening, periksaRekening, ringkasPeriksa, alasanBuang, rincianBuang, buangGanda, bulanKosong, namaBulan, remarkSingkat, barisExcel, berkasXlsx,
-  namaPihak, kelompokNama, bagianTrx } from '../rekeningKoran.js'
+  namaPihak, kelompokNama, bagianTrx, kategoriBeban } from '../rekeningKoran.js'
 import { unzipSync, strFromU8 } from 'fflate'
 
 // Aturan lama (bulat jutaan untuk keduanya) dipakai tes yang sudah ada.
@@ -480,5 +480,29 @@ describe('kategori HPP tambahan', () => {
     expect(d('KAIN BATIK JAMAAH').kategori).toBe('perlengkapan')
     expect(d('TIKET BATIK AIR CGK').kategori).toBe('tiket')
     expect(d('PENGIRIMAN KOPER JAMAAH').bagian).toBe('hpp')
+  })
+})
+
+describe('beban usaha tanpa minimal, kata kunci luas', () => {
+  const d = (ket, nominal) => ({ tgl: '05/02/2025', ket, nominal, arah: 'D' })
+  it('debit beban kecil tetap masuk; HPP kecil tetap dibuang', () => {
+    const h = saringSampling([d('BIAYA ADMIN BULANAN', 12_500), d('TOKEN PLN KANTOR', 503_000), d('BAYAR FACEBK ADS', 1_250_750),
+      d('Transfer ke BANK BCA - 8890401 - Budi Santoso', 1_000_000), d('HOTEL MAKKAH', 2_000_000)])
+    expect(h.map(r => [r.ket, r.bagian, r.kategori, r.alasan])).toEqual([
+      ['BIAYA ADMIN BULANAN', 'beban', 'Beban Operasional Lainnya', 'besar'],
+      ['TOKEN PLN KANTOR', 'beban', 'Beban Listrik dan Telekomunikasi', 'besar'],
+      ['BAYAR FACEBK ADS', 'beban', 'Beban Iklan', 'besar']])
+    expect(alasanBuang(d('HOTEL MAKKAH', 2_000_000))).toBe('di bawah minimal')
+    expect(alasanBuang(d('BIAYA ADMIN BULANAN', 12_500), { besar: 5e6 })).toBe('')
+  })
+  it('variasi remark beban', () => {
+    const cek = {
+      'TRF GJI KARYAWAN MARET': 'Beban Gaji, Upah & Honorer', 'TUNJANGAN STAF': 'Beban Gaji, Upah & Honorer',
+      'BAYAR TELKOMSEL HALO': 'Beban Listrik dan Telekomunikasi', 'ONGKIR DOKUMEN': 'Beban Ekspedisi, Pos & Materai',
+      'BELI KERTAS DAN TINTA': 'Beban Perlengkapan Kantor', 'SETOR KODE BILLING 1234': 'Beban Pajak Penghasilan',
+      'SANTUNAN ANAK YATIM': 'Beban Retribusi & Sumbangan', 'BAYAR KONTRAKAN RUKO': 'Beban Sewa Kantor',
+      'GOJEK KANTOR': 'Beban Operasional Lainnya', 'BIAYA NOTARIS': 'Beban Operasional Lainnya',
+    }
+    for (const [ket, k] of Object.entries(cek)) expect([ket, kategoriBeban(ket)]).toEqual([ket, k])
   })
 })

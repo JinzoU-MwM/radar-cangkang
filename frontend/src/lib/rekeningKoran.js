@@ -33,16 +33,16 @@ export const KATEGORI_HPP = [
 // cocok salah satu ini masuk bagian BEBAN USAHA (kecuali remark-nya kategori HPP dan tidak menyebut kantor/dinas);
 // debit lain masuk HPP. Beban penyusutan tidak ada di rekening koran (bukan uang keluar).
 export const KATEGORI_BEBAN = [
-  ['Beban Iklan', /IKLAN|ADVERTIS|PROMOSI|MARKETING|\bADS\b|BROSUR|SPANDUK|BANNER/i],
-  ['Beban Gaji, Upah & Honorer', /GAJI|PAYROLL|SALARY|\bUPAH\b|\bTHR\b|HONOR|INSENTIF|\bBONUS\b|LEMBUR|BPJS/i],
-  ['Beban Listrik dan Telekomunikasi', /LISTRIK|\bPLN\b|\bPDAM\b|TELKOM|INDIHOME|TELEPON|INTERNET|WIFI|\bPULSA\b|INDOSAT|BIZNET|FIRST\s*MEDIA/i],
-  ['Beban Ekspedisi, Pos & Materai', /EKSPEDISI|\bPOS\s*INDONESIA\b|\bJNE\b|J\s*&\s*T\b|\bTIKI\b|SICEPAT|KURIR|MATERAI|METERAI/i],
-  ['Beban Perjalanan Dinas', /PERJALANAN\s*DINAS|\bSPPD\b|UANG\s*JALAN|\bDINAS\b/i],
-  ['Beban Perlengkapan Kantor', /PERLENGKAPAN\s*KANTOR|\bATK\b|ALAT\s*TULIS|FOTO\s*COPY|PERCETAKAN|\bTONER\b/i],
-  ['Beban Pajak Penghasilan', /PAJAK|\bPPH\b|\bPPN\b|\bDJP\b|\bMPN\b/i],
-  ['Beban Retribusi & Sumbangan', /RETRIBUSI|SUMBANGAN|DONASI|INFAQ|INFAK|SEDEKAH|ZAKAT|\bIURAN\b/i],
-  ['Beban Sewa Kantor', /\bSEWA\b|\bRENT\b/i],
-  ['Beban Operasional Lainnya', /OPERASIONAL|BENSIN|\bBBM\b|PARKIR|\bTOL\b|KONSUMSI|ENTERTAIN|KEBERSIHAN|KEAMANAN|SECURITY|SERVIS|MAINTENANCE|BIAYA\s*ADM|ADM\s*FEE|BIAYA\s*TRANSFER|PROVISI/i],
+  ['Beban Iklan', /IKLAN|ADVERTIS|PROMOSI|PROMO\b|MARKETING|\bADS\b|ADWORDS|FACEBK|FACEBOOK|\bMETA\s*(?:ADS|PLATFORMS)|GOOGLE\s*(?:ADS|ASIA)|TIKTOK|INSTAGRAM|ENDORSE|BROSUR|SPANDUK|BANNER|BALIHO|FLYER|PAMFLET/i],
+  ['Beban Gaji, Upah & Honorer', /GAJI|GJI\b|PAYROLL|SALARY|\bUPAH\b|\bTHR\b|HONOR|INSENTIF|\bBONUS\b|LEMBUR|BPJS|TUNJANGAN|UANG\s*MAKAN|KOMISI\s*(?:KARYAWAN|STAF|STAFF)|FEE\s*(?:KARYAWAN|STAF|STAFF)/i],
+  ['Beban Listrik dan Telekomunikasi', /LISTRIK|\bPLN\b|TOKEN\s*(?:PLN|LISTRIK)|\bPDAM\b|\bAIR\s*BERSIH|TELKOM|TELKOMSEL|INDIHOME|TELEPON|TELP\b|INTERNET|WIFI|\bPULSA\b|PAKET\s*DATA|INDOSAT|\bXL\b|SMARTFREN|BIZNET|FIRST\s*MEDIA|MYREPUBLIC|ICONNET|bHALOb\b/i],
+  ['Beban Ekspedisi, Pos & Materai', /EKSPEDISI|\bPOS\s*INDONESIA\b|\bJNE\b|J\s*&\s*T\b|\bTIKI\b|SICEPAT|ANTERAJA|NINJA\s*X|LALAMOVE|PENGIRIMAN\s*(?:DOKUMEN|BARANG|PAKET)|ONGKIR|ONGKOS\s*KIRIM|KURIR|MATERAI|METERAI|PERANGKO/i],
+  ['Beban Perjalanan Dinas', /PERJALANAN\s*DINAS|\bSPPD\b|UANG\s*JALAN|\bDINAS\b|\bTRANSPORT(?:ASI)?\s*(?:STAF|STAFF|KARYAWAN)/i],
+  ['Beban Perlengkapan Kantor', /PERLENGKAPAN\s*KANTOR|\bATK\b|ALAT\s*TULIS|KERTAS|\bTINTA\b|PRINTER|FOTO\s*COPY|FOTOKOPI|FOTOCOPY|PERCETAKAN|\bTONER\b|KEPERLUAN\s*KANTOR|KEBUTUHAN\s*KANTOR/i],
+  ['Beban Pajak Penghasilan', /PAJAK|\bPPH\b|\bPPN\b|\bDJP\b|\bMPN\b|E-?BILLING|KODE\s*BILLING|\bPBB\b|\bSPT\b/i],
+  ['Beban Retribusi & Sumbangan', /RETRIBUSI|SUMBANGAN|DONASI|INFAQ|INFAK|SEDEKAH|SHODAQOH|ZAKAT|WAKAF|SANTUNAN|\bIURAN\b|\bKAS\s*RT\b|\bRT\s*\/?\s*RW\b/i],
+  ['Beban Sewa Kantor', /\bSEWA\b|\bRENT\b|KONTRAKAN|SERVICE\s*CHARGE/i],
+  ['Beban Operasional Lainnya', /OPERASIONAL|OPRASIONAL|OPS\s*KANTOR|BENSIN|\bBBM\b|PERTAMINA|PARKIR|\bTOL\b|E-?TOLL|GOJEK|GO-?JEK|\bGRAB\b|KONSUMSI|MAKAN\s*(?:SIANG|RAPAT|KARYAWAN)|SNACK|ENTERTAIN|JAMUAN|KEBERSIHAN|CLEANING|KEAMANAN|SECURITY|SERVIS|SERVICE\s*(?:MOBIL|MOTOR|AC|KENDARAAN)|MAINTENANCE|PERBAIKAN|RENOVASI|BIAYA\s*ADM|ADM\s*FEE|BI?AYA\s*ADMIN|ADMINISTRASI\s*BANK|BIAYA\s*TRANSFER|BIAYA\s*TRX|BIAYA\s*TRANSAKSI|BIAYA\s*BANK|PROVISI|NOTARIS|LEGALITAS|PERIZINAN|LANGGANAN|SOFTWARE|DOMAIN|HOSTING/i],
 ]
 export function kategoriBeban(ket) {
   for (const [k, rx] of KATEGORI_BEBAN) if (rx.test(ket || '')) return k
@@ -463,8 +463,9 @@ export function saringSampling(trx, opsi = {}) {
   for (const t of trx || []) {
     if (o.arah && t.arah !== o.arah) continue
     if (alasanBuang(t, o)) continue
-    const alasan = t.nominal >= o.besar && bulat(t.nominal, kelipatanDi(t, o)) ? 'besar' : 'umroh'
-    const bag = bagianTrx(t), kHpp = t.arah === 'D' ? kategoriHpp(t.ket) : ''
+    const bag = bagianTrx(t)
+    const alasan = bag === 'beban' || (t.nominal >= o.besar && bulat(t.nominal, kelipatanDi(t, o))) ? 'besar' : 'umroh'
+    const kHpp = t.arah === 'D' ? kategoriHpp(t.ket) : ''
     const kategori = bag === 'pendapatan' ? (BADAN_USAHA_RX.test(namaPihak(t.ket)) ? 'badan usaha' : 'perorangan')
       : bag === 'beban' ? kategoriBeban(t.ket) : kHpp || (BADAN_USAHA_RX.test(namaPihak(t.ket)) ? 'vendor' : 'perorangan')
     out.push({ ...t, nama: namaDariKet(t.ket), bagian: bag, kategori, prioritas: !!kHpp, alasan })
@@ -485,8 +486,10 @@ export function alasanBuang(t, opsi = {}) {
     if (!iso || (o.dari && iso < o.dari) || (o.sampai && iso > o.sampai)) return 'di luar periode'
   }
   const umroh = o.umroh && t.nominal < o.kecil && UMROH_RX.test(ket)
+  // Beban usaha tidak memakai nominal minimal: yang dicari debit yang berkaitan dengan beban, berapa pun nominalnya.
+  const beban = t.arah === 'D' && bagianTrx(t) === 'beban'
   if (!umroh) {
-    if (t.nominal < o.besar) return 'di bawah minimal'
+    if (!beban && t.nominal < o.besar) return 'di bawah minimal'
     if (!bulat(t.nominal, kelipatanDi(t, o))) return 'tidak bulat'
   }
   if (o.hanyaKategori && t.arah === 'D' && !kategoriHpp(ket) && !kategoriBeban(ket)) return 'HPP tanpa kategori'
@@ -670,7 +673,7 @@ export function notepadSampling(bagian, { berkas = [], dibuat = new Date(), opsi
   }
   if (o.dari || o.sampai) L.push(`Periode  : ${o.dari ? fmt(o.dari) : 'awal'} s.d. ${o.sampai ? fmt(o.sampai) : 'akhir'}`)
   const kK = o.kelipatan ?? o.bulatK, kD = o.kelipatan ?? o.bulatD, kB = o.kelipatan ?? o.bulatB ?? o.bulatD
-  L.push(`Kriteria : nominal >= ${rupiah(o.besar)}; bulat pendapatan: ${namaBulat(kK)}; bulat HPP: ${namaBulat(kD)}; bulat beban usaha: ${namaBulat(kB)}${o.umroh ? `; di bawah ${rupiah(o.kecil)} bila keterangan umroh` : ''}`)
+  L.push(`Kriteria : nominal >= ${rupiah(o.besar)} (beban usaha tanpa minimal); bulat pendapatan: ${namaBulat(kK)}; bulat HPP: ${namaBulat(kD)}; bulat beban usaha: ${namaBulat(kB)}${o.umroh ? `; di bawah ${rupiah(o.kecil)} bila keterangan umroh` : ''}`)
   L.push('Tidak dimasukkan: setoran tunai, refund/pengembalian dana, pindah buku/pemindahan dana')
   if (kelengkapan) {
     const kl = kelengkapan
