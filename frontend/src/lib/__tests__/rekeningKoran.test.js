@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { parseAngka, bacaTanggal, deteksiBank, tebakTahun, trxDariBaris, trxDariTabel, bacaCsv, namaDariKet,
   saringSampling, notepadSampling, susunBaris, bankDiKet, kategoriHpp, pilihTarget, urutkan, kopTeks,
   bacaRekening, periksaRekening, ringkasPeriksa, alasanBuang, rincianBuang, buangGanda, bulanKosong, namaBulan, remarkSingkat, barisExcel, berkasXlsx,
-  namaPihak, kelompokNama, bagianTrx, kategoriBeban } from '../rekeningKoran.js'
+  namaPihak, kelompokNama, bagianTrx, kategoriBeban, pilihPerPos } from '../rekeningKoran.js'
 import { unzipSync, strFromU8 } from 'fflate'
 
 // Aturan lama (bulat jutaan untuk keduanya) dipakai tes yang sudah ada.
@@ -504,5 +504,38 @@ describe('beban usaha tanpa minimal, kata kunci luas', () => {
       'GOJEK KANTOR': 'Beban Operasional Lainnya', 'BIAYA NOTARIS': 'Beban Operasional Lainnya',
     }
     for (const [ket, k] of Object.entries(cek)) expect([ket, kategoriBeban(ket)]).toEqual([ket, k])
+  })
+})
+
+describe('beban usaha per pos', () => {
+  const d = (tgl, ket, nominal) => ({ tgl, ket, nominal, arah: 'D' })
+  const rows = saringSampling([
+    d('05/01/2025', 'BAYAR IKLAN FACEBK ADS', 10_000_000), d('05/02/2025', 'BAYAR IKLAN FACEBK ADS', 9_000_000),
+    d('05/03/2025', 'SPANDUK CABANG', 8_000_000), d('05/04/2025', 'BAYAR IKLAN FACEBK ADS', 15_000_000),
+    d('25/01/2025', 'GAJI KARYAWAN JAN', 30_000_000), d('25/02/2025', 'GAJI KARYAWAN FEB', 31_000_000),
+    d('10/01/2025', 'TOKEN PLN KANTOR', 1_000_000)])
+  it('tiap pos mencapai persen dari total posnya; pos kosong tidak diambil', () => {
+    const h = pilihPerPos(rows, { 'Beban Iklan': 46_425_008, 'Beban Gaji, Upah & Honorer': 50_000_000 }, 50)
+    expect(h.pos.map(p => p.kategori)).toEqual(['Beban Iklan', 'Beban Gaji, Upah & Honorer'])
+    const [iklan, gaji] = h.pos
+    expect(iklan.target).toBeCloseTo(23_212_504)
+    const s = iklan.rows.reduce((a, r) => a + r.nominal, 0)
+    expect(s).toBeGreaterThanOrEqual(iklan.target)
+    expect(iklan.rows.every(r => r.kategori === 'Beban Iklan')).toBe(true)
+    expect(gaji.rows.reduce((a, r) => a + r.nominal, 0)).toBeGreaterThanOrEqual(25_000_000)
+    expect(h.rows.some(r => r.kategori === 'Beban Listrik dan Telekomunikasi')).toBe(false)
+    expect(h.total).toBe(96_425_008)
+    expect(h.rows.map(r => r.tgl)).toEqual([...h.rows].sort((a, b) => a.tgl.split('/').reverse().join('').localeCompare(b.tgl.split('/').reverse().join(''))).map(r => r.tgl))
+  })
+  it('Notepad menulis rincian per pos, Excel punya sheet Beban per pos', () => {
+    const h = pilihPerPos(rows, { 'Beban Iklan': 46_425_008, 'Beban Listrik dan Telekomunikasi': 12_691_329 }, 50)
+    const txt = notepadSampling({ beban: h })
+    expect(txt).toContain('Per pos (target 50% dari total tiap pos di laporan):')
+    expect(txt).toMatch(/Beban Iklan\s+\| total Rp46\.425\.008 \| target Rp23\.212\.504 \| sampel/)
+    expect(txt).toMatch(/Beban Listrik dan Telekomunikasi .*KURANG: yang terbaca di rekening koran hanya Rp1\.000\.000/)
+    const l = barisExcel({ beban: h })
+    const s = l.find(x => x.nama === 'Beban per pos')
+    expect(s.baris[1].slice(0, 3)).toEqual(['Beban Iklan', 46_425_008, 23_212_504])
+    expect(s.baris.at(-1)[1].rumus).toBe('SUM(B2:B3)')
   })
 })
