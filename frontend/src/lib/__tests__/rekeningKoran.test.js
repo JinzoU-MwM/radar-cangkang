@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { parseAngka, bacaTanggal, deteksiBank, tebakTahun, trxDariBaris, trxDariTabel, bacaCsv, namaDariKet,
   saringSampling, notepadSampling, susunBaris, bankDiKet, kategoriHpp, pilihTarget, urutkan, kopTeks,
-  bacaRekening, periksaRekening, ringkasPeriksa, alasanBuang, rincianBuang, buangGanda, bulanKosong, namaBulan, remarkSingkat } from '../rekeningKoran.js'
+  bacaRekening, periksaRekening, ringkasPeriksa, alasanBuang, rincianBuang, buangGanda, bulanKosong, namaBulan, remarkSingkat, barisExcel, berkasXlsx } from '../rekeningKoran.js'
+import { unzipSync, strFromU8 } from 'fflate'
 
 // Aturan lama (bulat jutaan untuk keduanya) dipakai tes yang sudah ada.
 const J = { kelipatan: 1_000_000 }
@@ -350,12 +351,15 @@ describe('remarkSingkat (nama rekaan)', () => {
     }
     for (const [a, b] of Object.entries(cek)) expect(remarkSingkat(a)).toBe(b)
   })
-  it('terlalu panjang: dipendekkan di ujung pada batas kata, awalnya tetap utuh', () => {
-    const a = '10:01:11 Transfer Dari Budi Santoso 8888244 IBIZ_123501000865563_20250101_20250131_ Created By IBBIZ 1776826874422421198 04/22/2026 10:01:11'
-    const r = remarkSingkat(a)
-    expect(r).toBe('Transfer Dari Budi Santoso 8888244 IBIZ_123501000865563_20250101_20250131_')
-    expect(r.length).toBeLessThanOrEqual(80)
-    expect(a).toContain(r)
+  it('nama PT/orang di ujung tidak dipotong; hanya ekor sistem IBIZ/Created By yang dibuang', () => {
+    expect(remarkSingkat('Transfer ke BANK MANDIRI (PERSERO), PT - 8890402 1550020152016 - Permata Kencana Mulia Pt'))
+      .toBe('Transfer ke BANK MANDIRI (PERSERO), PT - 8890402 1550020152016 - Permata Kencana Mulia Pt')
+    expect(remarkSingkat('Transfer ke BANK CENTRAL ASIA - 8890407 7510580308 - Eko Suprihono Se'))
+      .toBe('Transfer ke BANK CENTRAL ASIA - 8890407 7510580308 - Eko Suprihono Se')
+    expect(remarkSingkat('10:01:11 Transfer Dari Budi Santoso 8888244 IBIZ_123501000865563_20250101_20250131_ Created By IBBIZ 1776826874422421198 04/22/2026 10:01:11'))
+      .toBe('Transfer Dari Budi Santoso 8888244')
+    expect(remarkSingkat('Transfer ke BANK CENTRAL ASIA - 8890410 0053030502 - Mitra Wisata Pt IBIZ_123501000865563_20250501_20250531_ Created By IBBIZ 1776'))
+      .toBe('Transfer ke BANK CENTRAL ASIA - 8890410 0053030502 - Mitra Wisata Pt')
   })
   it('Notepad: remark dari rekening koran dan baris TOTAL di akhir tiap bagian', () => {
     const rows = [{ tgl: '06/01/2025', ket: '10:54:15 Transfer Dari Budi Santoso via BRImo 8888301', nominal: 67_500_000, arah: 'K' },
@@ -367,5 +371,35 @@ describe('remarkSingkat (nama rekaan)', () => {
     const panjang = notepadSampling({ pendapatan: { rows: [...rows, { tgl: '09/01/2025', ket: 'X'.repeat(120), nominal: 5e6, arah: 'K' }] }, hpp: { rows: [] } })
     const tabel = panjang.split('\r\n').filter(l => /^(\d\d\/|TOTAL)/.test(l))
     expect(new Set(tabel.map(l => l.length)).size).toBe(1)
+  })
+})
+
+describe('Excel (.xlsx)', () => {
+  const bagian = {
+    pendapatan: { rows: [{ tgl: '06/01/2025', ket: '10:54:15 Transfer Dari Budi Santoso via BRImo 8888301', nominal: 67_500_000, arah: 'K' },
+      { tgl: '16/01/2025', ket: 'RTGS#PT ALFA & SONS <JAYA> 0369891', nominal: 900_000_000, arah: 'K' }] },
+    hpp: { rows: [{ tgl: '05/02/2025', ket: 'Transfer ke BANK BNI - 8890401 - Garuda Indonesia', nominal: 207_611_730, arah: 'D', kategori: 'tiket' }] },
+  }
+  it('sheet Info, Pendapatan, HPP; tanggal dan nominal sebagai angka, baris TOTAL', () => {
+    const l = barisExcel(bagian, { dibuat: new Date(2026, 11, 8) })
+    expect(l.map(x => x.nama)).toEqual(['Info', 'Pendapatan', 'HPP'])
+    expect(l[0].baris[0]).toEqual(['SAMPLING REKENING KORAN'])
+    const p = l[1].baris
+    expect(p[0].map(c => c.v)).toEqual(['Tanggal', 'Remark', 'Credit', 'Kategori'])
+    expect(p[1]).toEqual([{ v: 45663, s: 2 }, 'Transfer Dari Budi Santoso via BRImo 8888301', 67_500_000, ''])
+    expect(p.at(-1)[1].v).toBe('2 transaksi')
+    expect(p.at(-1)[2].rumus).toBe('SUM(C2:C3)')
+    expect(l[2].baris[0][2].v).toBe('Debit')
+    expect(l[2].baris[1][3]).toBe('tiket')
+  })
+  it('berkas zip berisi XML yang benar dan aman (karakter khusus di-escape)', () => {
+    const z = unzipSync(berkasXlsx(bagian))
+    expect(Object.keys(z)).toEqual(expect.arrayContaining(['[Content_Types].xml', 'xl/workbook.xml', 'xl/styles.xml',
+      'xl/worksheets/sheet1.xml', 'xl/worksheets/sheet2.xml', 'xl/worksheets/sheet3.xml']))
+    expect(strFromU8(z['xl/workbook.xml'])).toContain('<sheet name="Pendapatan" sheetId="2" r:id="rId2"/>')
+    const s2 = strFromU8(z['xl/worksheets/sheet2.xml'])
+    expect(s2).toContain('RTGS#PT ALFA &amp; SONS &lt;JAYA&gt; 0369891')
+    expect(s2).toContain('<c r="C3" s="3"><v>900000000</v></c>')
+    expect(s2).toContain('<f>SUM(C2:C3)</f><v>967500000</v>')
   })
 })

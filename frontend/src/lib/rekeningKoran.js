@@ -12,6 +12,8 @@
 //   diinput, dihitung terpisah (pilihTarget).
 // Opsi lama: transaksi di bawah batas yang menyebut umroh (opsi.umroh, bawaan mati).
 
+import { zipSync, strToU8 } from 'fflate'
+
 export const SAMPLING = { besar: 5_000_000, kelipatan: null, bulatK: 1_000, bulatD: 0, kecil: 5_000_000, umroh: false, dari: '2025-01-01', sampai: '2025-12-31', persen: 50 }
 
 // Kategori HPP dari remark (urutan = prioritas tampil).
@@ -348,20 +350,16 @@ export function namaDariKet(ket) {
   return kata.join(' ').trim() || String(ket || '').trim()
 }
 
-// Remark untuk Notepad: teks asli rekening koran, tidak ada kata atau nomor yang dibuang dari tengah. Yang tidak ikut
-// hanya jam di depan (milik kolom tanggal) dan teks kaki halaman yang menempel pada transaksi terakhir di halaman
-// (mis. "Terbilang / In Words DUA RATUS ..."). Supaya tidak terlalu panjang, remark dipendekkan di ujung sampai
-// REMARK_MAKS huruf, dipotong di batas kata (permintaan tim 8 Des 2026: "harus sesuai rekening koran tapi jangan
-// terlalu panjang").
-export const REMARK_MAKS = 80
-export function remarkSingkat(ket, maks = REMARK_MAKS) {
-  const t = String(ket || '').replace(/^\s*\d{1,2}[:.]\d{2}(?:[:.]\d{2})?\s+/, '')
+// Remark untuk Notepad/Excel: teks asli rekening koran, tidak ada kata atau nomor yang dibuang dari tengah, dan nama
+// pengirim/penerima (PT atau orang) tidak dipotong. Yang tidak ikut hanya jam di depan (milik kolom tanggal), ekor
+// sistem di ujung ("IBIZ_... Created By IBBIZ <nomor> <tanggal> <jam>"), dan teks kaki halaman yang menempel pada
+// transaksi terakhir di halaman ("Terbilang / In Words DUA RATUS ..."). Permintaan tim 8 Des 2026.
+export function remarkSingkat(ket) {
+  return String(ket || '').replace(/^\s*\d{1,2}[:.]\d{2}(?:[:.]\d{2})?\s+/, '')
     .replace(/\s*\b(?:Terbilang|In\s+Words)\b.*$/i, '')
+    .replace(/\s+IBIZ_\S*.*$/i, '')
+    .replace(/\s*\bCreated\s+By\b.*$/i, '')
     .replace(/\s+/g, ' ').trim()
-  if (t.length <= maks) return t
-  const potong = t.slice(0, maks + 1)
-  const spasi = potong.lastIndexOf(' ')
-  return (spasi > maks / 2 ? potong.slice(0, spasi) : t.slice(0, maks)).trim()
 }
 
 // Bank lawan transaksi bila disebut di keterangan (mis. "BI-FAST ... BANK BRI"), selain bank rekening.
@@ -509,6 +507,60 @@ export function pilihTarget(rows, target, { toleransi = 0 } = {}) {
     pilih.push(r); jumlah += r.nominal
   }
   return urutTgl(pilih)
+}
+
+// Excel (.xlsx) dari hasil sampling, disusun langsung (Office Open XML) lalu di-zip dengan fflate; tidak ada data yang
+// dikirim ke server. Sheet: Info (kepala teks Notepad: berkas, pemeriksaan, periode, kriteria), Pendapatan, HPP.
+// Tanggal disimpan sebagai tanggal Excel (dd/mm/yyyy), nominal sebagai angka (#,##0), baris TOTAL memakai rumus SUM.
+const xmlAman = v => String(v ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '')
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+const serialExcel = tgl => {
+  const [d, m, y] = String(tgl).split('/').map(Number)
+  return y ? (Date.UTC(y, m - 1, d) - Date.UTC(1899, 11, 30)) / 86400000 : null
+}
+const KOLOM_XL = 'ABCDEFGH'
+function sheetXml(baris, lebar) {
+  const sel = (v, r, c) => {
+    const ref = KOLOM_XL[c] + r
+    if (v == null || v === '') return ''
+    if (typeof v === 'object' && v.rumus) return `<c r="${ref}" s="${v.s ?? 4}"><f>${xmlAman(v.rumus)}</f>${typeof v.v === 'number' ? `<v>${v.v}</v>` : ''}</c>`
+    if (typeof v === 'object') return `<c r="${ref}" s="${v.s}"${typeof v.v === 'number' ? '' : ' t="inlineStr"'}>${typeof v.v === 'number' ? `<v>${v.v}</v>` : `<is><t xml:space="preserve">${xmlAman(v.v)}</t></is>`}</c>`
+    if (typeof v === 'number') return `<c r="${ref}" s="3"><v>${v}</v></c>`
+    return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xmlAman(v)}</t></is></c>`
+  }
+  const rows = baris.map((b, i) => `<row r="${i + 1}">${b.map((v, c) => sel(v, i + 1, c)).join('')}</row>`).join('')
+  const cols = lebar.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${cols}</cols><sheetData>${rows}</sheetData></worksheet>`
+}
+// Isi sheet sebagai baris sel (untuk diuji tanpa membuka zip).
+export function barisExcel(bagian, { berkas = [], dibuat = new Date(), opsi = {}, kelengkapan = null } = {}) {
+  const kepala = notepadSampling({}, { berkas, dibuat, opsi, kelengkapan }).split('\r\n').filter(Boolean)
+  const lembar = [{ nama: 'Info', baris: kepala.map(l => [l]), lebar: [120] }]
+  for (const [k, nama, kol] of [['pendapatan', 'Pendapatan', 'Credit'], ['hpp', 'HPP', 'Debit']]) {
+    const rows = bagian?.[k]?.rows || []
+    const baris = [[{ v: 'Tanggal', s: 1 }, { v: 'Remark', s: 1 }, { v: kol, s: 1 }, { v: 'Kategori', s: 1 }]]
+    for (const r of rows) {
+      const serial = serialExcel(r.tgl)
+      baris.push([serial != null ? { v: serial, s: 2 } : r.tgl, remarkSingkat(r.ket), r.nominal, [r.kategori, r.alasan === 'umroh' ? 'umroh' : ''].filter(Boolean).join(', ')])
+    }
+    baris.push([{ v: 'TOTAL', s: 1 }, { v: `${rows.length} transaksi`, s: 1 }, rows.length ? { rumus: `SUM(C2:C${rows.length + 1})`, v: rows.reduce((a, r) => a + r.nominal, 0), s: 4 } : { v: 0, s: 4 }, ''])
+    const lr = Math.min(100, Math.max(12, ...rows.map(r => remarkSingkat(r.ket).length)))
+    lembar.push({ nama, baris, lebar: [12, lr, 18, 14] })
+  }
+  return lembar
+}
+export function berkasXlsx(bagian, info = {}) {
+  const lembar = barisExcel(bagian, info)
+  const f = {
+    '[Content_Types].xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${lembar.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`,
+    '_rels/.rels': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+    'xl/workbook.xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${lembar.map((l, i) => `<sheet name="${xmlAman(l.nama)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets><calcPr fullCalcOnLoad="1"/></workbook>`,
+    'xl/_rels/workbook.xml.rels': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${lembar.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${lembar.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
+    // Gaya: 0 biasa, 1 tebal, 2 tanggal dd/mm/yyyy, 3 angka #,##0, 4 angka tebal.
+    'xl/styles.xml': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="3" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="3" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/></cellXfs></styleSheet>',
+  }
+  lembar.forEach((l, i) => { f[`xl/worksheets/sheet${i + 1}.xml`] = sheetXml(l.baris, l.lebar) })
+  return zipSync(Object.fromEntries(Object.entries(f).map(([k, v]) => [k, strToU8(v)])))
 }
 
 export const rupiah = v => 'Rp' + Math.round(Number(v) || 0).toLocaleString('id-ID')
