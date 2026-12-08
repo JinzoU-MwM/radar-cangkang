@@ -611,3 +611,15 @@ describe('Desember sampai pertengahan', () => {
     expect(saringSampling([t('10/12/2025'), t('20/12/2025')], { sampai: '2025-12-31' }).map(r => r.tgl)).toEqual(['10/12/2025'])
   })
 })
+
+describe('haji tidak dimasukkan', () => {
+  it('remark haji dibuang, umroh tetap masuk', () => {
+    const t = (ket, arah = 'K') => ({ tgl: '05/02/2025', ket, nominal: 10_000_000, arah })
+    expect(alasanBuang(t('PELUNASAN HAJI PLUS AN BUDI'))).toBe('haji')
+    expect(alasanBuang(t('DP HAJI FURODA 2025'))).toBe('haji')
+    expect(alasanBuang(t('BAYAR VISA FURODA', 'D'))).toBe('haji')
+    expect(alasanBuang(t('PELUNASAN UMROH AN SITI'))).toBe('')
+    expect(alasanBuang(t('PAKET UMROH DAN HAJI'))).toBe('')
+    expect(alasanBuang(t('TRF DARI HAJIRAH'))).toBe('')
+  })
+})
