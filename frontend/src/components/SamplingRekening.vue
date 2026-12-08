@@ -106,6 +106,15 @@ function lepas(e) {
 const hapus = id => { berkas.value = berkas.value.filter(b => b.id !== id) }
 const kosongkan = () => { berkas.value = []; bankKetik.value = null }
 const adaTerkunci = computed(() => berkas.value.some(b => b.terkunci))
+// Ringkasan daftar berkas: daftarnya terbuka sendiri bila ada berkas yang gagal dibaca atau saldonya putus.
+const nCocok = computed(() => berkas.value.filter(b => b.periksa?.status === 'cocok').length)
+const adaMasalah = computed(() => berkas.value.some(b => b.galat || b.periksa?.status === 'periksa'))
+const ringkasBerkas = computed(() => {
+  const n = berkas.value.length, masalah = berkas.value.filter(b => b.galat || b.periksa?.status === 'periksa').length
+  if (masalah) return `${masalah} berkas perlu diperiksa`
+  if (nCocok.value === n) return 'semua COCOK (saldo nyambung)'
+  return `${nCocok.value} dari ${n} berkas COCOK, sisanya tidak bisa diperiksa`
+})
 async function bacaUlang() { for (const b of berkas.value.filter(x => x.terkunci)) await baca(b) }
 
 const opsi = computed(() => ({ besar: batas.value, bulatK: bulatK.value, bulatD: bulatD.value, dari: dari.value, sampai: sampai.value,
@@ -130,7 +139,11 @@ const bagian = computed(() => {
   }
   return { pendapatan: susun('K', totalPendapatan.value, persenPendapatan.value), hpp: susun('D', totalHpp.value, persenHpp.value) }
 })
-const teks = computed(() => berkas.value.length ? notepadSampling(bagian.value, { berkas: berkas.value.map(b => ({ ...b, bank: bank.value })), opsi: opsi.value, kelengkapan: kelengkapan.value }) : '')
+// Total pendapatan dan total HPP wajib diisi: tanpa keduanya sampel tidak dihitung dan hasil tidak ditampilkan.
+const adaTotalK = computed(() => (parseAngka(totalPendapatan.value) || 0) > 0)
+const adaTotalD = computed(() => (parseAngka(totalHpp.value) || 0) > 0)
+const siap = computed(() => adaTotalK.value && adaTotalD.value)
+const teks = computed(() => berkas.value.length && siap.value ? notepadSampling(bagian.value, { berkas: berkas.value.map(b => ({ ...b, bank: bank.value })), opsi: opsi.value, kelengkapan: kelengkapan.value }) : '')
 const nTrx = computed(() => berkas.value.reduce((s, b) => s + b.jumlah, 0))
 const jumlahDari = rows => rows.reduce((s, r) => s + r.nominal, 0)
 const pct = (a, b) => b > 0 ? `${(a / b * 100).toLocaleString('id-ID', { maximumFractionDigits: 1 })}%` : ''
@@ -169,40 +182,60 @@ async function salin() {
     <label v-if="berkas.length" class="cek small">Bank <input v-model="bank" class="field kecil" placeholder="mis. BRI" aria-label="Bank untuk semua berkas">
       <span class="muted">berlaku untuk semua berkas{{ bankKetik == null && bankAuto ? ' (terdeteksi otomatis, periksa)' : '' }}</span>
       <span v-if="bankKetik == null && (bankBeda || !bankAuto)" class="err">{{ bankBeda ? 'Berkas terdeteksi dari bank berbeda: ketik nama bank yang benar.' : 'Bank tidak terdeteksi: ketik nama bank.' }}</span></label>
-    <ul v-if="berkas.length" class="daftar small">
-      <li v-for="b in berkas" :key="b.id">
-        <b>{{ b.nama }}</b>
-        <span class="muted">{{ b.jumlah }} transaksi terbaca</span>
-        <span v-if="b.galat" class="err">{{ b.galat }}</span>
-        <button type="button" class="btn kecil" :aria-label="`Hapus ${b.nama}`" @click="hapus(b.id)">Hapus</button>
-        <div v-if="b.periksa" class="periksa" :class="b.periksa.status">
-          <span>{{ ringkasPeriksa(b.periksa) }}</span>
-          <ul v-if="b.periksa.putus.length">
-            <li v-for="(t, i) in b.periksa.putus.slice(0, 10)" :key="i">
-              {{ t.tgl }} · {{ (t.ket || '').slice(0, 60) }} · {{ rupiah(t.nominal) }} ({{ t.arah === 'K' ? 'credit' : 'debit' }}):
-              saldo tercetak {{ rupiah(t.saldo) }}, seharusnya {{ rupiah(t.harap) }}, selisih {{ rupiah(t.selisih) }}
-            </li>
-            <li v-if="b.periksa.putus.length > 10">dan {{ b.periksa.putus.length - 10 }} baris lain</li>
-          </ul>
-          <span v-if="b.periksa.status === 'periksa'" class="muted">Saldo putus berarti ada transaksi terlewat atau salah baca di antara baris itu dan baris sebelumnya: cocokkan dengan rekening koran aslinya.</span>
-        </div>
-      </li>
-      <li><button type="button" class="btn kecil" @click="kosongkan">Kosongkan semua</button></li>
-    </ul>
+    <details v-if="berkas.length" class="daftar small" :open="adaMasalah">
+      <summary>
+        <b>{{ berkas.length }} berkas</b> · {{ nTrx.toLocaleString('id-ID') }} transaksi terbaca ·
+        <span :class="adaMasalah ? 'err' : nCocok === berkas.length ? 'ok' : 'muted'">{{ ringkasBerkas }}</span>
+        <span class="muted">&nbsp;(klik untuk {{ adaMasalah ? 'menutup' : 'melihat' }} daftar)</span>
+      </summary>
+      <table class="berkas">
+        <tbody>
+          <template v-for="(b, n) in berkas" :key="b.id">
+            <tr>
+              <td class="muted num">{{ n + 1 }}.</td>
+              <td>{{ b.nama }}</td>
+              <td class="num muted">{{ b.jumlah }} trx</td>
+              <td :class="b.galat || b.periksa?.status === 'periksa' ? 'err' : b.periksa?.status === 'cocok' ? 'ok' : 'muted'">
+                {{ b.galat ? 'gagal dibaca' : b.periksa?.status === 'cocok' ? `COCOK ${b.periksa.cocok}/${b.periksa.diuji}` : b.periksa?.status === 'periksa' ? 'PERIKSA' : b.periksa ? 'tak bisa diperiksa' : 'membaca…' }}
+              </td>
+              <td><button type="button" class="btn kecil" :aria-label="`Hapus ${b.nama}`" @click="hapus(b.id)">Hapus</button></td>
+            </tr>
+            <tr v-if="b.galat || b.periksa?.status === 'periksa'">
+              <td></td>
+              <td colspan="4" class="rinci">
+                <span v-if="b.galat" class="err">{{ b.galat }}</span>
+                <template v-else>
+                  <span class="err">{{ ringkasPeriksa(b.periksa) }}</span>
+                  <ul v-if="b.periksa.putus.length">
+                    <li v-for="(t, i) in b.periksa.putus.slice(0, 10)" :key="i">
+                      {{ t.tgl }} · {{ (t.ket || '').slice(0, 60) }} · {{ rupiah(t.nominal) }} ({{ t.arah === 'K' ? 'credit' : 'debit' }}):
+                      saldo tercetak {{ rupiah(t.saldo) }}, seharusnya {{ rupiah(t.harap) }}, selisih {{ rupiah(t.selisih) }}
+                    </li>
+                    <li v-if="b.periksa.putus.length > 10">dan {{ b.periksa.putus.length - 10 }} baris lain</li>
+                  </ul>
+                  <span class="muted">Saldo putus berarti ada transaksi terlewat atau salah baca di antara baris itu dan baris sebelumnya: cocokkan dengan rekening koran aslinya.</span>
+                </template>
+              </td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+      <button type="button" class="btn kecil" @click="kosongkan">Kosongkan semua</button>
+    </details>
 
     <fieldset class="isian">
       <legend class="small">Target sampel</legend>
       <div class="baris-target">
-        <label class="cek small">Total pendapatan <input v-model="totalPendapatan" class="field angka" inputmode="numeric" placeholder="24.461.797.500"></label>
+        <label class="cek small">Total pendapatan <input v-model="totalPendapatan" class="field angka" :class="{ wajib: !adaTotalK }" inputmode="numeric" placeholder="24.461.797.500" required aria-required="true"></label>
         <label class="cek small">Sampel <input v-model.number="persenPendapatan" type="number" min="1" max="100" class="field pct" aria-label="Persen sampel pendapatan"> %</label>
         <label class="cek small">Bulat <select v-model.number="bulatK" class="field pilih" aria-label="Pola bulat pendapatan"><option v-for="[v, l] in POLA_BULAT" :key="v" :value="v">{{ l }}</option></select></label>
       </div>
       <div class="baris-target">
-        <label class="cek small">Total HPP <input v-model="totalHpp" class="field angka" inputmode="numeric" placeholder="22.800.930.196"></label>
+        <label class="cek small">Total HPP <input v-model="totalHpp" class="field angka" :class="{ wajib: !adaTotalD }" inputmode="numeric" placeholder="22.800.930.196" required aria-required="true"></label>
         <label class="cek small">Sampel <input v-model.number="persenHpp" type="number" min="1" max="100" class="field pct" aria-label="Persen sampel HPP"> %</label>
         <label class="cek small">Bulat <select v-model.number="bulatD" class="field pilih" aria-label="Pola bulat HPP"><option v-for="[v, l] in POLA_BULAT" :key="v" :value="v">{{ l }}</option></select></label>
       </div>
-      <span class="small muted">Pendapatan dan HPP dihitung sendiri-sendiri: masing-masing diambil tersebar per bulan sampai mencapai persentasenya dari totalnya, atau sedikit di atasnya (tidak kurang). Kosongkan total untuk menampilkan semua transaksi yang lolos.</span>
+      <span class="small muted">Pendapatan dan HPP dihitung sendiri-sendiri: masing-masing diambil tersebar per bulan sampai mencapai persentasenya dari totalnya, atau sedikit di atasnya (tidak kurang). Total pendapatan dan Total HPP wajib diisi.</span>
     </fieldset>
     <div class="alat">
       <label class="small cek">Periode <input v-model="dari" type="date" class="field tgl" aria-label="Periode dari"> s.d. <input v-model="sampai" type="date" class="field tgl" aria-label="Periode sampai"></label>
@@ -240,6 +273,8 @@ async function salin() {
           </table>
         </details>
       </div>
+      <p v-if="!siap" class="err">Isi {{ !adaTotalK && !adaTotalD ? 'Total pendapatan dan Total HPP' : !adaTotalK ? 'Total pendapatan' : 'Total HPP' }} di kotak Target sampel dulu. Hasil sampling muncul setelah keduanya diisi.</p>
+      <template v-else>
       <table class="ring small">
         <thead><tr><th></th><th class="num">Lolos saringan</th><th class="num">Sampel</th><th class="num">Target</th><th class="num">% dari total</th></tr></thead>
         <tbody>
@@ -262,6 +297,7 @@ async function salin() {
       <label for="smpteks" class="sr-only">Hasil teks</label>
       <textarea id="smpteks" class="hasil" :value="teks" readonly spellcheck="false" wrap="off"></textarea>
       <p class="small muted">Pembacaan otomatis bisa salah pada format bank yang belum dikenal (arah credit/debit). Cocokkan beberapa baris dengan rekening koran aslinya sebelum dipakai.</p>
+      </template>
     </template>
   </section>
 </template>
@@ -290,15 +326,17 @@ header p{margin:0}
 .field.tgl{min-width:0;width:150px}
 .field.angka{min-width:0;width:160px;font-family:var(--f-data);text-align:right}
 .field.pct{min-width:0;width:64px}
+.field.wajib{border-color:var(--strong);background:var(--strong-bg)}
 .field.pilih{min-width:0;width:auto}
 .baris-target{display:flex;gap:10px;align-items:center}
-.daftar{list-style:none;margin:0;padding:0;display:grid;gap:6px}
-.daftar li{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
-.periksa{flex-basis:100%;display:grid;gap:3px;padding-left:10px;border-left:3px solid var(--rule)}
-.periksa.cocok{border-color:var(--good);color:var(--good)}
-.periksa.periksa{border-color:var(--strong);color:var(--strong)}
-.periksa.tak-teruji{color:var(--ink-2)}
-.periksa ul{margin:0;padding-left:16px;color:var(--ink)}
+.ok{color:var(--good)}
+.daftar{border:1px solid var(--rule);border-radius:8px;padding:8px 12px}
+.daftar summary{cursor:pointer}
+.daftar[open] summary{margin-bottom:6px}
+.berkas{border-collapse:collapse;margin-bottom:6px}
+.berkas td{padding:2px 10px 2px 0;vertical-align:middle}
+.berkas .rinci{display:grid;gap:3px;padding:2px 0 6px 10px;border-left:3px solid var(--strong)}
+.berkas .rinci ul{margin:0;padding-left:16px;color:var(--ink)}
 .ring{border-collapse:collapse;max-width:760px}
 .lengkap{display:grid;gap:4px}.lengkap p{margin:0}.lengkap .ok{color:var(--good)}
 .lengkap summary{cursor:pointer}.lengkap ul{margin:4px 0;padding-left:18px}.lengkap .ring{margin-top:4px}
