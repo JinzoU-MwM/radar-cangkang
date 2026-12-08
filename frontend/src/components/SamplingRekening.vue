@@ -5,7 +5,7 @@
 // (lib/rekeningKoran.js); berkas tidak dikirim ke server.
 import { computed, ref } from 'vue'
 import { SAMPLING, KATEGORI_HPP, POLA_BULAT, susunBaris, bacaRekening, trxDariTabel, bacaCsv, deteksiBank, kopTeks, tebakTahun,
-  saringSampling, pilihTarget, urutkan, notepadSampling, periksaRekening, ringkasPeriksa, rincianBuang, buangGanda, bulanKosong, namaBulan, rupiah, parseAngka } from '../lib/rekeningKoran.js'
+  saringSampling, pilihTarget, urutkan, notepadSampling, berkasXlsx, periksaRekening, ringkasPeriksa, rincianBuang, buangGanda, bulanKosong, namaBulan, rupiah, parseAngka } from '../lib/rekeningKoran.js'
 
 // Nominal minimal diketik (mis. 5.000.000); kosong atau tidak terbaca = 0, semua nominal yang bulat masuk.
 // Pola bulat per bagian: pendapatan bawaan ribuan (3 angka terakhir 000), HPP bawaan tidak harus bulat.
@@ -148,14 +148,18 @@ const nTrx = computed(() => berkas.value.reduce((s, b) => s + b.jumlah, 0))
 const jumlahDari = rows => rows.reduce((s, r) => s + r.nominal, 0)
 const pct = (a, b) => b > 0 ? `${(a / b * 100).toLocaleString('id-ID', { maximumFractionDigits: 1 })}%` : ''
 
-function unduh() {
-  const url = URL.createObjectURL(new Blob([teks.value], { type: 'text/plain;charset=utf-8' }))
+function simpan(blob, nama) {
+  const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = 'sampling-pendapatan-hpp.txt'
+  a.download = nama
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
+const unduh = () => simpan(new Blob([teks.value], { type: 'text/plain;charset=utf-8' }), 'sampling-pendapatan-hpp.txt')
+// Excel: sheet Info, Pendapatan, HPP (tanggal dan nominal sebagai angka Excel, baris TOTAL).
+const unduhExcel = () => simpan(new Blob([berkasXlsx(bagian.value, { berkas: berkas.value.map(b => ({ ...b, bank: bank.value })), opsi: opsi.value, kelengkapan: kelengkapan.value })],
+  { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'sampling-pendapatan-hpp.xlsx')
 async function salin() {
   try { await navigator.clipboard.writeText(teks.value); tersalin.value = true; setTimeout(() => { tersalin.value = false }, 1500) } catch {}
 }
@@ -290,6 +294,7 @@ async function salin() {
       <p v-for="k in ['pendapatan', 'hpp']" v-show="bagian[k].total && bagian[k].layak < bagian[k].target" :key="k" class="small err">
         Transaksi {{ k }} yang lolos saringan ({{ rupiah(bagian[k].layak) }}) kurang dari target {{ rupiah(bagian[k].target) }}: tambahkan rekening koran lain atau longgarkan kriteria.</p>
       <div class="alat">
+        <button type="button" class="btn" @click="unduhExcel">Unduh Excel</button>
         <button type="button" class="btn" @click="unduh">Unduh .txt</button>
         <button type="button" class="btn" @click="salin">{{ tersalin ? 'Tersalin' : 'Salin teks' }}</button>
         <span class="small muted">{{ nTrx }} transaksi terbaca dari {{ berkas.length }} berkas</span>
