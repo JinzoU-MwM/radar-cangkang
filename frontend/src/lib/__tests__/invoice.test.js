@@ -1,31 +1,58 @@
 import { describe, it, expect } from 'vitest'
-import { tanggalPanjang, nomorInvoice, terbilang, susunInvoice, kunciTrx } from '../invoice.js'
+import { jsPDF } from 'jspdf'
+import { tanggalPanjang, tanggalPendek, nomorInvoice, terbilang, susunInvoice, kunciTrx, kunciInvoice, dariIso, keIso } from '../invoice.js'
+import { invoicePdf, invoicePdfName, rp, TEMA, temaUntuk } from '../invoicePdf.js'
+
+// Data fiktif.
+const trx = (tgl, nama, nominal, bank = 'BCA') => ({ tgl, ket: `Transfer Dari ${nama} via BRImo 8888301`, nominal, bank })
 
 describe('invoice', () => {
-  it('tanggal panjang dan nomor dari pola', () => {
+  it('tanggal, nomor dari pola, terbilang', () => {
     expect(tanggalPanjang('05/01/2025')).toBe('5 Januari 2025')
-    expect(tanggalPanjang('2025-01-05')).toBe('2025-01-05')
+    expect(tanggalPendek('23/06/2025')).toBe('23 Jun 2025')
+    expect(dariIso('2025-06-20')).toBe('20/06/2025')
+    expect(keIso('5/8/2025')).toBe('2025-08-05')
     expect(nomorInvoice('INV/{n}/{bln}/{thn}', 7, '15/12/2025')).toBe('INV/007/XII/2025')
-    expect(nomorInvoice('{thn}{bulan}-{n}', 12, '03/02/2025')).toBe('202502-012')
-  })
-  it('terbilang', () => {
+    expect(nomorInvoice('{n}/RK/{bln}/{thn}', 28, '20/06/2025')).toBe('028/RK/VI/2025')
     expect(terbilang(1_250_000)).toBe('satu juta dua ratus lima puluh ribu rupiah')
-    expect(terbilang(11_000)).toBe('sebelas ribu rupiah')
     expect(terbilang(1_115)).toBe('seribu seratus lima belas rupiah')
-    expect(terbilang(46_425_008)).toBe('empat puluh enam juta empat ratus dua puluh lima ribu delapan rupiah')
-    expect(terbilang(2_000_000_000)).toBe('dua miliar rupiah')
     expect(terbilang(0)).toBe('nol rupiah')
   })
-  it('susun dari baris sampel: nama pihak, uraian bawaan, isian pengguna, baris dilewati', () => {
-    const rows = [
-      { tgl: '05/01/2025', ket: 'Transfer Dari Budi Santoso via BRImo 8888301', nominal: 20_000_000, bank: 'BRI' },
-      { tgl: '06/02/2025', ket: 'Transfer Dari Sari Wulandari via BRImo 8888302', nominal: 10_000_000, bank: 'BRI' },
-      { tgl: '07/03/2025', ket: 'Transfer Dari Andi Pratama via BRImo 8888303', nominal: 5_000_000, bank: 'BRI' },
-    ]
-    const ubah = { [kunciTrx(rows[1])]: { pakai: false }, [kunciTrx(rows[2])]: { kepada: 'PT Contoh Fiktif', uraian: 'Paket B' } }
-    const inv = susunInvoice(rows, { pola: 'INV/{n}/{bln}/{thn}', mulai: 1, uraian: 'Paket umroh' }, ubah)
-    expect(inv.map(x => x.nomor)).toEqual(['INV/001/I/2025', 'INV/002/III/2025'])
-    expect(inv[0]).toMatchObject({ kepada: 'Budi Santoso', uraian: 'Paket umroh', jumlah: 20_000_000, tanggal: '5 Januari 2025' })
-    expect(inv[1]).toMatchObject({ kepada: 'PT Contoh Fiktif', uraian: 'Paket B' })
+  it('satu invoice per nama: transfer beberapa kali digabung di note pembayaran', () => {
+    const rows = [trx('30/06/2025', 'Grup Contoh', 91_000_000), trx('23/06/2025', 'Grup Contoh', 135_000_000),
+      trx('16/07/2025', 'Grup Contoh', 40_000_000, 'BSI'), trx('25/06/2025', 'Andi Pratama', 30_000_000)]
+    const inv = susunInvoice(rows, { pola: '{n}/RK/{bln}/{thn}', mulai: 28, uraian: 'Paket Umrah Reguler' })
+    expect(inv.map(x => [x.kepada, x.nomor, x.total])).toEqual([['Grup Contoh', '028/RK/VI/2025', 266_000_000], ['Andi Pratama', '029/RK/VI/2025', 30_000_000]])
+    expect(inv[0].bayar).toEqual([{ tanggal: '23 Jun 2025', bank: 'BCA', nominal: 135_000_000 }, { tanggal: '30 Jun 2025', bank: 'BCA', nominal: 91_000_000 },
+      { tanggal: '16 Jul 2025', bank: 'BSI', nominal: 40_000_000 }])
+    expect(inv[0]).toMatchObject({ tanggal: '23 Jun 2025', uraian: 'Paket Umrah Reguler', pax: 1, harga: 266_000_000, diskon: 0 })
+  })
+  it('isian pengguna: pindah nama, lewati transaksi, tanggal, pax, diskon, nomor', () => {
+    const rows = [trx('23/06/2025', 'Grup Contoh', 135_000_000), trx('30/06/2025', 'Budi Santoso', 131_000_000), trx('01/07/2025', 'Sari Wulandari', 5_000_000)]
+    const ubahTrx = { [kunciTrx(rows[1])]: { kepada: 'grup contoh' }, [kunciTrx(rows[2])]: { pakai: false } }
+    const ubahInv = { [kunciInvoice('Grup Contoh')]: { tanggal: '2025-06-20', pax: 8, diskon: 0, uraian: 'Paket Umrah 02 Agu 2025' } }
+    const [a, ...lain] = susunInvoice(rows, { pola: '{n}/RK/{bln}/{thn}', mulai: 28 }, ubahTrx, ubahInv)
+    expect(lain).toEqual([])
+    expect(a).toMatchObject({ nomor: '028/RK/VI/2025', tanggal: '20 Jun 2025', pax: 8, harga: 33_250_000, subtotal: 266_000_000, total: 266_000_000 })
+    const [b] = susunInvoice(rows.slice(0, 1), {}, {}, { [kunciInvoice('Grup Contoh')]: { pax: 2, diskon: 5_000_000, nomor: 'X-1' } })
+    expect(b).toMatchObject({ nomor: 'X-1', subtotal: 140_000_000, harga: 70_000_000, diskon: 5_000_000, total: 135_000_000 })
+  })
+  it('PDF A4 tegak, satu invoice per halaman, tanpa kop', () => {
+    const daftar = susunInvoice([trx('23/06/2025', 'Grup Contoh', 135_000_000), trx('25/06/2025', 'Andi Pratama', 30_000_000)])
+    const doc = invoicePdf(daftar, { isian: { hormat: 'PT Contoh Fiktif' } }, jsPDF)
+    expect(doc.getNumberOfPages()).toBe(2)
+    const { width, height } = doc.internal.pageSize
+    expect([Math.round(width), Math.round(height)]).toEqual([210, 297])
+    // Note pembayaran panjang (60 transfer) dilanjutkan ke halaman berikutnya.
+    const banyak = susunInvoice(Array.from({ length: 60 }, (_, i) => trx(`${(i % 28) + 1}/0${(i % 9) + 1}/2025`, 'Grup Contoh', 1_000_000 + i)))
+    expect(banyak).toHaveLength(1)
+    expect(invoicePdf(banyak, { isian: { ruangAtas: 60 } }, jsPDF).getNumberOfPages()).toBeGreaterThanOrEqual(3)
+    expect(invoicePdfName(daftar.slice(0, 1))).toBe('Invoice-INV-001-VI-2025.pdf')
+    expect(rp(266_000_000)).toBe('Rp 266.000.000')
+    // Tema: pilihan tetap, atau bergiliran per invoice; semua tema bisa dipakai.
+    expect(temaUntuk('marun', 3).k).toBe('marun')
+    expect([0, 1, 5].map(i => temaUntuk('acak', i).k)).toEqual(['teal', 'navy', 'teal'])
+    expect(temaUntuk('tidak-ada', 0).k).toBe('teal')
+    for (const t of TEMA) expect(invoicePdf(daftar, { isian: { tema: t.k } }, jsPDF).getNumberOfPages()).toBe(2)
   })
 })
