@@ -623,3 +623,21 @@ describe('haji tidak dimasukkan', () => {
     expect(alasanBuang(t('TRF DARI HAJIRAH'))).toBe('')
   })
 })
+
+describe('minimal tidak dipakai', () => {
+  it('besar 0: semua nominal masuk, Notepad menulis "tidak dipakai"', () => {
+    const t = { tgl: '05/02/2025', ket: 'TRF MASUK', nominal: 250_000, arah: 'K' }
+    expect(alasanBuang(t, { besarK: 0 })).toBe('')
+    expect(alasanBuang(t, { besarK: 5_000_000 })).toBe('di bawah minimal')
+    expect(notepadSampling({}, { opsi: { besarK: 0, besarD: 5_000_000 } })).toContain('Kriteria : minimal pendapatan tidak dipakai; minimal HPP Rp5.000.000;')
+  })
+})
+
+describe('sampel tidak dipakai', () => {
+  it('Notepad menulis "Sampel tidak dipakai" dan tidak menulis target', () => {
+    const rows = saringSampling([{ tgl: '05/02/2025', ket: 'TRF MASUK', nominal: 10_000_000, arah: 'K' }])
+    const txt = notepadSampling({ pendapatan: { rows, total: 40_000_000, semua: true, persen: null, target: 0 } })
+    expect(txt).toContain('Sampel tidak dipakai: semua transaksi pendapatan yang lolos saringan diambil (25% dari total diinput Rp40.000.000)')
+    expect(txt).not.toContain('target null')
+  })
+})
