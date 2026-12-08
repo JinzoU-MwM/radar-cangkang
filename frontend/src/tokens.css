@@ -21,6 +21,7 @@
   --f-display:"Barlow Condensed","Arial Narrow",sans-serif;
   --f-body:"Barlow",system-ui,-apple-system,"Segoe UI",sans-serif;
   --f-data:"Barlow",system-ui,sans-serif;
+  --f-mono:Consolas,"Cascadia Mono","Courier New",monospace;
   /* Lingkaran ikon tautan keluar & panah urut, digambar sebagai SVG (bukan glyph unicode). */
   --ic-out:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 2.5h5v5M9.5 2.5 3 9'/%3E%3C/svg%3E");
   --ic-sort:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 12'%3E%3Cpath d='M5 1 8.5 5h-7zM5 11 1.5 7h7z'/%3E%3C/svg%3E");

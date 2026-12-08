@@ -15,6 +15,8 @@ import AkumulasiInsider from '../components/AkumulasiInsider.vue'
 import PemburuSpike from '../components/PemburuSpike.vue'
 // POV (dulu tab di IHSG) kini tab halaman di samping Wawasan; dimuat saat tab dibuka.
 const PovView = defineAsyncComponent(() => import('./PovView.vue'))
+// Sampling rekening koran (pdf.js dan pembaca Excel ikut dimuat hanya saat tab dibuka).
+const SamplingRekening = defineAsyncComponent(() => import('../components/SamplingRekening.vue'))
 
 const data = ref(null), err = ref('')
 onMounted(() => api.get('/api/rekomendasi').then(v => { data.value = v }, e => { err.value = e.message || String(e) }))
@@ -31,7 +33,7 @@ const kel = ref('non')
 const KELOMPOK_HAL = [
   { g: 'Radar', tabs: [{ k: 'rek', nama: 'Rekomendasi Harian' }, { k: 'akumulasi', nama: 'Akumulasi Insider' }, { k: 'spike', nama: 'Pemburu Spike' }] },
   { g: 'Pasar', tabs: [{ k: 'ihsg', nama: 'IHSG' }, { k: 'rt', nama: 'Running Trade' }, { k: 'harmonic', nama: 'Harmonic Pattern' }] },
-  { g: 'Analisa', tabs: [{ k: 'pov', nama: 'POV' }, { k: 'wawasan', nama: 'Wawasan' }] },
+  { g: 'Analisa', tabs: [{ k: 'pov', nama: 'POV' }, { k: 'wawasan', nama: 'Wawasan' }, { k: 'sampling', nama: 'Sampling' }] },
 ]
 const HALAMAN = KELOMPOK_HAL.flatMap(x => x.tabs)
 const route = useRoute(), router = useRouter()
@@ -69,6 +71,7 @@ const pct = (a, b) => a && b ? `${a >= b ? '+' : ''}${n1((a / b - 1) * 100)}%` :
     <AkumulasiInsider v-else-if="hal === 'akumulasi'" />
     <PemburuSpike v-else-if="hal === 'spike'" />
     <PovView v-else-if="hal === 'pov'" tertanam />
+    <SamplingRekening v-else-if="hal === 'sampling'" />
     <RunningTradeView v-else-if="hal === 'rt'" tertanam />
     <HarmonicView v-else-if="hal === 'harmonic'" tertanam />
     <SeasonalityView v-else-if="hal === 'ihsg'" />
