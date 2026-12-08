@@ -4,10 +4,12 @@
 // debit). Sampel diarahkan ke persentase masing-masing total pendapatan dan total HPP yang diinput (bawaan 50%). Dibaca seluruhnya di browser
 // (lib/rekeningKoran.js); berkas tidak dikirim ke server.
 import { computed, ref } from 'vue'
-import { SAMPLING, KATEGORI_HPP, susunBaris, bacaRekening, trxDariTabel, bacaCsv, deteksiBank, kopTeks, tebakTahun,
+import { SAMPLING, KATEGORI_HPP, POLA_BULAT, susunBaris, bacaRekening, trxDariTabel, bacaCsv, deteksiBank, kopTeks, tebakTahun,
   saringSampling, pilihTarget, urutkan, notepadSampling, periksaRekening, ringkasPeriksa, rincianBuang, buangGanda, bulanKosong, namaBulan, rupiah, parseAngka } from '../lib/rekeningKoran.js'
 
-// Nominal minimal diketik (mis. 5.000.000); kosong atau tidak terbaca = 0, semua nominal bulat jutaan masuk.
+// Nominal minimal diketik (mis. 5.000.000); kosong atau tidak terbaca = 0, semua nominal yang bulat masuk.
+// Pola bulat per bagian: pendapatan bawaan ribuan (3 angka terakhir 000), HPP bawaan tidak harus bulat.
+const bulatK = ref(SAMPLING.bulatK), bulatD = ref(SAMPLING.bulatD)
 const batasTeks = ref(SAMPLING.besar.toLocaleString('id-ID'))
 const batas = computed(() => Math.max(0, parseAngka(batasTeks.value) || 0))
 const dari = ref(SAMPLING.dari), sampai = ref(SAMPLING.sampai)
@@ -106,7 +108,7 @@ const kosongkan = () => { berkas.value = []; bankKetik.value = null }
 const adaTerkunci = computed(() => berkas.value.some(b => b.terkunci))
 async function bacaUlang() { for (const b of berkas.value.filter(x => x.terkunci)) await baca(b) }
 
-const opsi = computed(() => ({ besar: batas.value, dari: dari.value, sampai: sampai.value,
+const opsi = computed(() => ({ besar: batas.value, bulatK: bulatK.value, bulatD: bulatD.value, dari: dari.value, sampai: sampai.value,
   hanyaKategori: hanyaKategori.value }))
 // Transaksi yang sama di dua berkas (periode tumpang tindih) dihitung sekali.
 const unik = computed(() => buangGanda(berkas.value))
@@ -193,12 +195,14 @@ async function salin() {
       <div class="baris-target">
         <label class="cek small">Total pendapatan <input v-model="totalPendapatan" class="field angka" inputmode="numeric" placeholder="24.461.797.500"></label>
         <label class="cek small">Sampel <input v-model.number="persenPendapatan" type="number" min="1" max="100" class="field pct" aria-label="Persen sampel pendapatan"> %</label>
+        <label class="cek small">Bulat <select v-model.number="bulatK" class="field pilih" aria-label="Pola bulat pendapatan"><option v-for="[v, l] in POLA_BULAT" :key="v" :value="v">{{ l }}</option></select></label>
       </div>
       <div class="baris-target">
         <label class="cek small">Total HPP <input v-model="totalHpp" class="field angka" inputmode="numeric" placeholder="22.800.930.196"></label>
         <label class="cek small">Sampel <input v-model.number="persenHpp" type="number" min="1" max="100" class="field pct" aria-label="Persen sampel HPP"> %</label>
+        <label class="cek small">Bulat <select v-model.number="bulatD" class="field pilih" aria-label="Pola bulat HPP"><option v-for="[v, l] in POLA_BULAT" :key="v" :value="v">{{ l }}</option></select></label>
       </div>
-      <span class="small muted">Pendapatan dan HPP dihitung sendiri-sendiri: masing-masing diambil tersebar per bulan sampai mendekati persentasenya dari totalnya, tidak lebih. Kosongkan total untuk menampilkan semua transaksi yang lolos.</span>
+      <span class="small muted">Pendapatan dan HPP dihitung sendiri-sendiri: masing-masing diambil tersebar per bulan sampai mencapai persentasenya dari totalnya, atau sedikit di atasnya (tidak kurang). Kosongkan total untuk menampilkan semua transaksi yang lolos.</span>
     </fieldset>
     <div class="alat">
       <label class="small cek">Periode <input v-model="dari" type="date" class="field tgl" aria-label="Periode dari"> s.d. <input v-model="sampai" type="date" class="field tgl" aria-label="Periode sampai"></label>
@@ -210,7 +214,7 @@ async function salin() {
       </div>
       <label class="small cek"><input v-model="hanyaKategori" type="checkbox"> HPP hanya yang berkategori</label>
     </div>
-    <p class="small muted kriteria">Masuk: nominal ≥ {{ rupiah(batas) }} yang bulat jutaan, enam angka terakhir harus 000.000 (10.000.000 masuk; 10.000.100, 10.000.800, 10.000.999, atau 10.500.000 tidak). Dibuang: setoran tunai, refund/pengembalian dana, pindah buku/pemindahan dana. HPP yang remark-nya menyebut {{ KATEGORI_HPP.map(k => k[0]).join(', ') }} diberi tanda kategori dan didahulukan.</p>
+    <p class="small muted kriteria">Masuk: nominal ≥ {{ rupiah(batas) }}. Bulat ribuan = tiga angka terakhir 000 (pola 000.000 dan 000.000.000 ikut masuk; 10.250.000 masuk, 10.000.800 tidak); jutaan = enam angka terakhir 000.000; miliaran = sembilan angka terakhir 000.000.000. Dibuang: setoran tunai, refund/pengembalian dana, pindah buku/pemindahan dana. HPP yang remark-nya menyebut {{ KATEGORI_HPP.map(k => k[0]).join(', ') }} diberi tanda kategori dan didahulukan.</p>
 
     <template v-if="nTrx">
       <div class="lengkap small">
@@ -243,8 +247,8 @@ async function salin() {
             <th scope="row">{{ nama }}</th>
             <td class="num">{{ bagian[k].nLayak }} · {{ rupiah(bagian[k].layak) }}</td>
             <td class="num">{{ bagian[k].rows.length }} · {{ rupiah(jumlahDari(bagian[k].rows)) }}</td>
-            <td class="num">{{ bagian[k].target ? `${bagian[k].persen}% · ${rupiah(bagian[k].target)}` : '–' }}</td>
-            <td class="num">{{ pct(jumlahDari(bagian[k].rows), bagian[k].total) || '–' }}</td>
+            <td class="num" :class="{ muted: !bagian[k].target }">{{ bagian[k].target ? `${bagian[k].persen}% · ${rupiah(bagian[k].target)}` : `isi total ${k === 'hpp' ? 'HPP' : k} di atas` }}</td>
+            <td class="num" :class="{ muted: !bagian[k].total }">{{ pct(jumlahDari(bagian[k].rows), bagian[k].total) || '–' }}</td>
           </tr>
         </tbody>
       </table>
@@ -286,6 +290,7 @@ header p{margin:0}
 .field.tgl{min-width:0;width:150px}
 .field.angka{min-width:0;width:160px;font-family:var(--f-data);text-align:right}
 .field.pct{min-width:0;width:64px}
+.field.pilih{min-width:0;width:auto}
 .baris-target{display:flex;gap:10px;align-items:center}
 .daftar{list-style:none;margin:0;padding:0;display:grid;gap:6px}
 .daftar li{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
