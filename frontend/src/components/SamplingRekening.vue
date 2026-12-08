@@ -16,7 +16,7 @@ const dari = ref(SAMPLING.dari), sampai = ref(SAMPLING.sampai)
 const persenPendapatan = ref(SAMPLING.persen), persenHpp = ref(SAMPLING.persen)
 const totalPendapatan = ref(''), totalHpp = ref('')   // angka dari laporan keuangan, mis. 24.461.797.500
 const hanyaKategori = ref(false)
-// Urutan baris hasil: tanggal, nominal terbesar, atau keduanya (urut tanggal, dalam tanggal sama terbesar dulu).
+// Urutan baris hasil: tanggal, nominal terbesar, atau keduanya (per bulan, dalam bulan sama terbesar dulu).
 const urut = ref({ tanggal: true, nominal: false })
 // Sakelar urut: minimal satu tetap aktif.
 function sakelar(k) {
@@ -210,7 +210,7 @@ async function salin() {
       <div class="seg" role="group" aria-label="Urutkan hasil">
         <span class="small muted">Urutkan</span>
         <button v-for="[k, l] in [['tanggal', 'Tanggal'], ['nominal', 'Nominal terbesar']]" :key="k" type="button" :aria-pressed="String(urut[k])" @click="sakelar(k)">{{ l }}</button>
-        <span v-if="urut.tanggal && urut.nominal" class="small muted">per tanggal, terbesar dulu</span>
+        <span v-if="urut.tanggal && urut.nominal" class="small muted">per bulan, terbesar dulu</span>
       </div>
       <label class="small cek"><input v-model="hanyaKategori" type="checkbox"> HPP hanya yang berkategori</label>
     </div>
