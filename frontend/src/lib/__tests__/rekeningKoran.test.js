@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseAngka, bacaTanggal, deteksiBank, tebakTahun, trxDariBaris, trxDariTabel, bacaCsv, namaDariKet,
   saringSampling, notepadSampling, susunBaris, bankDiKet, kategoriHpp, pilihTarget, urutkan, kopTeks,
-  bacaRekening, periksaRekening, ringkasPeriksa, alasanBuang, rincianBuang, buangGanda, bulanKosong, namaBulan } from '../rekeningKoran.js'
+  bacaRekening, periksaRekening, ringkasPeriksa, alasanBuang, rincianBuang, buangGanda, bulanKosong, namaBulan, remarkSingkat } from '../rekeningKoran.js'
 
 // Aturan lama (bulat jutaan untuk keduanya) dipakai tes yang sudah ada.
 const J = { kelipatan: 1_000_000 }
@@ -335,5 +335,30 @@ describe('kelengkapan: dibuang, ganda, bulan kosong', () => {
     expect(teks).toContain('TIDAK ADA transaksi di Mar 2025')
     expect(teks).toContain('Ganda    : 2 transaksi')
     expect(teks).toContain('Dibuang  : refund 3')
+  })
+})
+
+describe('remarkSingkat (nama rekaan)', () => {
+  it('sama dengan rekening koran, hanya jam, nomor panjang, dan ekor IBIZ yang dibuang', () => {
+    const cek = {
+      '10:54:15 Transfer BI-Fast dari Bank Lain - SITI 8888669': 'Transfer BI-Fast dari Bank Lain - SITI',
+      '09:15:00 Transfer Dari Budi Santoso via BRImo 8888301': 'Transfer Dari Budi Santoso via BRImo',
+      '17:30:34 Transfer Dari Rina L Wati via BRImo 8888471': 'Transfer Dari Rina L Wati via BRImo',
+      '13:07:51 RTGS#PT ALFA JAYA ABADI 0369891': 'RTGS#PT ALFA JAYA ABADI',
+      '11:46:06 RTGS#PT ALFA JAYA ABA#BSMDIDJA 0369891': 'RTGS#PT ALFA JAYA ABA#BSMDIDJA',
+      '10:08:11 Transfer Dari Budi Santoso 8888244 IBIZ_123501000865563_20250101_20250131_ Created By IBBIZ 1776': 'Transfer Dari Budi Santoso',
+      'Transfer ke BANK CENTRAL ASIA - 8890410 0053030502 - Mitra Wisata Pt IBIZ_123501000865563_20250501_20250531_ Created By IBBIZ 1776': 'Transfer ke BANK CENTRAL ASIA - Mitra Wisata Pt',
+      'Transfer ke BANK NEGARA INDONESIA - PT 8890401 (PERSERO - 6666612005 - Langit Aviasi Indonesia': 'Transfer ke BANK NEGARA INDONESIA - PT (PERSERO - Langit Aviasi Indonesia',
+      'TRSF E-BANKING DB 0811/FTSCY/WS2 PT TRAVEL BERKAH': 'TRSF E-BANKING DB 0811/FTSCY/WS2 PT TRAVEL BERKAH',
+      '12:37:09 - ; ESB:INDS:0002800D:0e659044842b 4829051': '; ESB:INDS:0002800D:0e659044842b',
+    }
+    for (const [a, b] of Object.entries(cek)) expect(remarkSingkat(a)).toBe(b)
+  })
+  it('Notepad: remark dari rekening koran dan baris TOTAL di akhir tiap bagian', () => {
+    const rows = [{ tgl: '06/01/2025', ket: '10:54:15 Transfer Dari Budi Santoso via BRImo 8888301', nominal: 67_500_000, arah: 'K' },
+      { tgl: '08/01/2025', ket: 'RTGS#PT ALFA JAYA 0369891', nominal: 900_000_000, arah: 'K' }]
+    const txt = notepadSampling({ pendapatan: { rows }, hpp: { rows: [] } })
+    expect(txt).toMatch(/06\/01\/2025 \| Transfer Dari Budi Santoso via BRImo\s+\|\s+Rp67\.500\.000/)
+    expect(txt).toMatch(/TOTAL\s+\| 2 transaksi\s+\|\s+Rp967\.500\.000/)
   })
 })
