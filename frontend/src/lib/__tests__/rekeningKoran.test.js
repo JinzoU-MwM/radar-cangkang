@@ -383,30 +383,26 @@ describe('Excel (.xlsx)', () => {
   }
   it('sheet Info, Pendapatan, HPP; tanggal dan nominal sebagai angka, baris TOTAL', () => {
     const l = barisExcel(bagian, { dibuat: new Date(2026, 11, 8) })
-    expect(l.map(x => x.nama)).toEqual(['Info', 'Pendapatan', 'HPP', 'Beban Usaha', 'Per nama'])
+    expect(l.map(x => x.nama)).toEqual(['Info', 'Pendapatan', 'HPP', 'Beban Usaha'])
     expect(l[0].baris[0]).toEqual(['SAMPLING REKENING KORAN'])
     const p = l[1].baris
-    expect(p[0].map(c => c.v)).toEqual(['Tanggal', 'Remark', 'Nama', 'Credit', 'Kategori'])
-    expect(p[1]).toEqual([{ v: 45663, s: 2 }, 'Transfer Dari Budi Santoso via BRImo 8888301', 'Budi Santoso', 67_500_000, ''])
+    expect(p[0].map(c => c.v)).toEqual(['Tanggal', 'Remark', 'Credit', 'Kategori', 'Nama'])
+    expect(p[1]).toEqual([{ v: 45663, s: 2 }, 'Transfer Dari Budi Santoso via BRImo 8888301', 67_500_000, '', 'Budi Santoso'])
     expect(p.at(-1)[1].v).toBe('2 transaksi')
-    expect(p.at(-1)[3].rumus).toBe('SUM(D2:D3)')
-    expect(l[2].baris[0][3].v).toBe('Debit')
-    expect(l[2].baris[1][4]).toBe('tiket')
-    expect(l[2].baris[1][2]).toBe('Garuda Indonesia')
-    // Rekap per nama.
-    const rekap = l[4].baris
-    expect(rekap[0][0].v).toBe('PENDAPATAN (credit) per pengirim')
-    expect(rekap.find(r => r[0] === 'PT ALFA & SONS <JAYA>')).toEqual(['PT ALFA & SONS <JAYA>', 1, 900_000_000])
+    expect(p.at(-1)[2].rumus).toBe('SUM(C2:C3)')
+    expect(l[2].baris[0][2].v).toBe('Debit')
+    expect(l[2].baris[1][3]).toBe('tiket')
+    expect(l[2].baris[1][4]).toBe('Garuda Indonesia')
   })
   it('berkas zip berisi XML yang benar dan aman (karakter khusus di-escape)', () => {
     const z = unzipSync(berkasXlsx(bagian))
     expect(Object.keys(z)).toEqual(expect.arrayContaining(['[Content_Types].xml', 'xl/workbook.xml', 'xl/styles.xml',
-      'xl/worksheets/sheet1.xml', 'xl/worksheets/sheet2.xml', 'xl/worksheets/sheet3.xml', 'xl/worksheets/sheet4.xml', 'xl/worksheets/sheet5.xml']))
+      'xl/worksheets/sheet1.xml', 'xl/worksheets/sheet2.xml', 'xl/worksheets/sheet3.xml', 'xl/worksheets/sheet4.xml']))
     expect(strFromU8(z['xl/workbook.xml'])).toContain('<sheet name="Pendapatan" sheetId="2" r:id="rId2"/>')
     const s2 = strFromU8(z['xl/worksheets/sheet2.xml'])
     expect(s2).toContain('RTGS#PT ALFA &amp; SONS &lt;JAYA&gt; 0369891')
-    expect(s2).toContain('<c r="D3" s="3"><v>900000000</v></c>')
-    expect(s2).toContain('<f>SUM(D2:D3)</f><v>967500000</v>')
+    expect(s2).toContain('<c r="C3" s="3"><v>900000000</v></c>')
+    expect(s2).toContain('<f>SUM(C2:C3)</f><v>967500000</v>')
   })
 })
 
@@ -471,7 +467,7 @@ describe('beban usaha dan kategori', () => {
     expect(txt).toMatch(/PEMBAYARAN GAJI KARYAWAN FEB \[Beban Gaji, Upah & Honorer\]/)
     const l = barisExcel({ beban: { rows } })
     expect(l[3].nama).toBe('Beban Usaha')
-    expect(l[3].baris[1][4]).toBe('Beban Gaji, Upah & Honorer')
+    expect(l[3].baris[1][3]).toBe('Beban Gaji, Upah & Honorer')
   })
 })
 
