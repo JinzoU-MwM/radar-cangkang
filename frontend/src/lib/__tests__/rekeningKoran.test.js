@@ -127,10 +127,11 @@ describe('urutkan', () => {
     expect(urutkan(r).map(x => x.tgl)).toEqual(['01/01/2025', '01/02/2025', '05/03/2025'])
     expect(urutkan(r, 'nominal').map(x => x.tgl)).toEqual(['01/02/2025', '01/01/2025', '05/03/2025'])
   })
-  it('keduanya: urut tanggal, dalam tanggal yang sama terbesar dulu', () => {
-    const r = [{ tgl: '02/01/2025', nominal: 5e6 }, { tgl: '01/01/2025', nominal: 7e6 }, { tgl: '02/01/2025', nominal: 9e6 }]
-    expect(urutkan(r, { tanggal: true, nominal: true }).map(x => x.nominal)).toEqual([7e6, 9e6, 5e6])
-    expect(urutkan(r, { tanggal: false, nominal: true }).map(x => x.nominal)).toEqual([9e6, 7e6, 5e6])
+  it('keduanya: per bulan, dalam bulan yang sama terbesar dulu', () => {
+    const r = [{ tgl: '02/01/2025', nominal: 5e6 }, { tgl: '01/01/2025', nominal: 7e6 }, { tgl: '02/01/2025', nominal: 9e6 }, { tgl: '01/02/2025', nominal: 90e6 }, { tgl: '20/01/2025', nominal: 7e6 }]
+    expect(urutkan(r, { tanggal: true, nominal: true }).map(x => [x.tgl, x.nominal])).toEqual([
+      ['02/01/2025', 9e6], ['01/01/2025', 7e6], ['20/01/2025', 7e6], ['02/01/2025', 5e6], ['01/02/2025', 90e6]])
+    expect(urutkan(r, { tanggal: false, nominal: true }).map(x => x.nominal)).toEqual([90e6, 9e6, 7e6, 7e6, 5e6])
   })
 })
 

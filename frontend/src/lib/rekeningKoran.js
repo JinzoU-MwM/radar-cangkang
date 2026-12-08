@@ -499,12 +499,14 @@ export const rupiah = v => 'Rp' + Math.round(Number(v) || 0).toLocaleString('id-
 const tglKunci = s => { const [d, m, y] = String(s).split('/'); return `${y || '0000'}${m}${d}` }
 
 // Urutan tampil hasil: 'tanggal' (lama ke baru), 'nominal' (terbesar dulu, sama besar urut tanggal), atau keduanya
-// ({ tanggal: true, nominal: true }: urut tanggal, dalam tanggal yang sama nominal terbesar dulu).
+// ({ tanggal: true, nominal: true }: per bulan urut Jan–Des, dalam bulan yang sama nominal terbesar dulu, sama besar
+// urut tanggal; permintaan tim 8 Des 2026).
 export function urutkan(rows, urut = 'tanggal') {
   const u = typeof urut === 'string' ? { tanggal: urut === 'tanggal', nominal: urut === 'nominal' } : urut
   const tgl = (x, y) => tglKunci(x.tgl).localeCompare(tglKunci(y.tgl))
   const nom = (x, y) => y.nominal - x.nominal
-  return [...rows].sort(u.tanggal && u.nominal ? (x, y) => tgl(x, y) || nom(x, y) : u.nominal ? (x, y) => nom(x, y) || tgl(x, y) : tgl)
+  const bln = (x, y) => tglKunci(x.tgl).slice(0, 6).localeCompare(tglKunci(y.tgl).slice(0, 6))
+  return [...rows].sort(u.tanggal && u.nominal ? (x, y) => bln(x, y) || nom(x, y) || tgl(x, y) : u.nominal ? (x, y) => nom(x, y) || tgl(x, y) : tgl)
 }
 
 // Hasil akhir untuk Notepad (CRLF): bagian PENDAPATAN (Tanggal | Remark | Credit) dan HPP (Tanggal | Remark | Debit).
