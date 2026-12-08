@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { parseAngka, bacaTanggal, deteksiBank, tebakTahun, trxDariBaris, trxDariTabel, bacaCsv, namaDariKet,
   saringSampling, notepadSampling, susunBaris, bankDiKet, kategoriHpp, pilihTarget, urutkan, kopTeks,
-  bacaRekening, periksaRekening, ringkasPeriksa, alasanBuang, rincianBuang, buangGanda, bulanKosong, namaBulan, remarkSingkat, barisExcel, berkasXlsx } from '../rekeningKoran.js'
+  bacaRekening, periksaRekening, ringkasPeriksa, alasanBuang, rincianBuang, buangGanda, bulanKosong, namaBulan, remarkSingkat, barisExcel, berkasXlsx,
+  namaPihak, kelompokNama, bagianTrx } from '../rekeningKoran.js'
 import { unzipSync, strFromU8 } from 'fflate'
 
 // Aturan lama (bulat jutaan untuk keduanya) dipakai tes yang sudah ada.
@@ -150,9 +151,9 @@ describe('kategori HPP', () => {
     expect(kategoriHpp('SALDO LAMA')).toBe('')
   })
   it('opsi hanyaKategori membuang debit tanpa kategori', () => {
-    const t = [{ tgl: '05/02/2025', ket: 'GAJI', nominal: 10e6, arah: 'D' }, { tgl: '06/02/2025', ket: 'HOTEL MADINAH', nominal: 20e6, arah: 'D' },
-      { tgl: '07/02/2025', ket: 'TRF MASUK', nominal: 30e6, arah: 'K' }]
-    expect(saringSampling(t, { hanyaKategori: true }).map(r => r.ket)).toEqual(['HOTEL MADINAH', 'TRF MASUK'])
+    const t = [{ tgl: '05/02/2025', ket: 'TRF KE PT X', nominal: 10e6, arah: 'D' }, { tgl: '06/02/2025', ket: 'HOTEL MADINAH', nominal: 20e6, arah: 'D' },
+      { tgl: '07/02/2025', ket: 'TRF MASUK', nominal: 30e6, arah: 'K' }, { tgl: '08/02/2025', ket: 'GAJI KARYAWAN', nominal: 40e6, arah: 'D' }]
+    expect(saringSampling(t, { hanyaKategori: true }).map(r => r.ket)).toEqual(['HOTEL MADINAH', 'TRF MASUK', 'GAJI KARYAWAN'])
   })
 })
 
@@ -382,24 +383,106 @@ describe('Excel (.xlsx)', () => {
   }
   it('sheet Info, Pendapatan, HPP; tanggal dan nominal sebagai angka, baris TOTAL', () => {
     const l = barisExcel(bagian, { dibuat: new Date(2026, 11, 8) })
-    expect(l.map(x => x.nama)).toEqual(['Info', 'Pendapatan', 'HPP'])
+    expect(l.map(x => x.nama)).toEqual(['Info', 'Pendapatan', 'HPP', 'Beban Usaha', 'Per nama'])
     expect(l[0].baris[0]).toEqual(['SAMPLING REKENING KORAN'])
     const p = l[1].baris
-    expect(p[0].map(c => c.v)).toEqual(['Tanggal', 'Remark', 'Credit', 'Kategori'])
-    expect(p[1]).toEqual([{ v: 45663, s: 2 }, 'Transfer Dari Budi Santoso via BRImo 8888301', 67_500_000, ''])
+    expect(p[0].map(c => c.v)).toEqual(['Tanggal', 'Remark', 'Nama', 'Credit', 'Kategori'])
+    expect(p[1]).toEqual([{ v: 45663, s: 2 }, 'Transfer Dari Budi Santoso via BRImo 8888301', 'Budi Santoso', 67_500_000, ''])
     expect(p.at(-1)[1].v).toBe('2 transaksi')
-    expect(p.at(-1)[2].rumus).toBe('SUM(C2:C3)')
-    expect(l[2].baris[0][2].v).toBe('Debit')
-    expect(l[2].baris[1][3]).toBe('tiket')
+    expect(p.at(-1)[3].rumus).toBe('SUM(D2:D3)')
+    expect(l[2].baris[0][3].v).toBe('Debit')
+    expect(l[2].baris[1][4]).toBe('tiket')
+    expect(l[2].baris[1][2]).toBe('Garuda Indonesia')
+    // Rekap per nama.
+    const rekap = l[4].baris
+    expect(rekap[0][0].v).toBe('PENDAPATAN (credit) per pengirim')
+    expect(rekap.find(r => r[0] === 'PT ALFA & SONS <JAYA>')).toEqual(['PT ALFA & SONS <JAYA>', 1, 900_000_000])
   })
   it('berkas zip berisi XML yang benar dan aman (karakter khusus di-escape)', () => {
     const z = unzipSync(berkasXlsx(bagian))
     expect(Object.keys(z)).toEqual(expect.arrayContaining(['[Content_Types].xml', 'xl/workbook.xml', 'xl/styles.xml',
-      'xl/worksheets/sheet1.xml', 'xl/worksheets/sheet2.xml', 'xl/worksheets/sheet3.xml']))
+      'xl/worksheets/sheet1.xml', 'xl/worksheets/sheet2.xml', 'xl/worksheets/sheet3.xml', 'xl/worksheets/sheet4.xml', 'xl/worksheets/sheet5.xml']))
     expect(strFromU8(z['xl/workbook.xml'])).toContain('<sheet name="Pendapatan" sheetId="2" r:id="rId2"/>')
     const s2 = strFromU8(z['xl/worksheets/sheet2.xml'])
     expect(s2).toContain('RTGS#PT ALFA &amp; SONS &lt;JAYA&gt; 0369891')
-    expect(s2).toContain('<c r="C3" s="3"><v>900000000</v></c>')
-    expect(s2).toContain('<f>SUM(C2:C3)</f><v>967500000</v>')
+    expect(s2).toContain('<c r="D3" s="3"><v>900000000</v></c>')
+    expect(s2).toContain('<f>SUM(D2:D3)</f><v>967500000</v>')
+  })
+})
+
+describe('nama pihak dan kelompok (nama rekaan)', () => {
+  it('nama pengirim/penerima dari remark', () => {
+    const cek = {
+      'Transfer ke BANK MANDIRI (PERSERO), PT - 8890402 1550020152016 - Garuda Indonesia': 'Garuda Indonesia',
+      '09:15:00 Transfer Dari Budi Santoso via BRImo 8888301': 'Budi Santoso',
+      'Transfer BI-Fast dari Bank Lain - SITI 8888669': 'SITI',
+      'RTGS#PT ALFA JAYA ABA#BSMDIDJA 0369891': 'PT ALFA JAYA ABA',
+      'DARI TONO 5616052': 'TONO',
+      'PTA TO GARUDA INDONESIA 8890405': 'GARUDA INDONESIA',
+      '12:37:09 - ; ESB:INDS:0002800D:0e659044842b 4829051': '(tanpa nama)',
+    }
+    for (const [a, b] of Object.entries(cek)) expect(namaPihak(a)).toBe(b)
+  })
+  it('nama sama dikelompokkan (huruf besar/kecil, PT, nama terpotong), urut total terbesar', () => {
+    const r = [
+      { tgl: '01/01/2025', ket: 'Transfer ke BANK BCA - 8890401 - Tom Valasindo Pt', nominal: 100e6, arah: 'D' },
+      { tgl: '02/01/2025', ket: 'Transfer ke BANK BCA - 8890402 - Tom Valasindo', nominal: 50e6, arah: 'D' },
+      { tgl: '03/01/2025', ket: 'Transfer ke BANK BNI - 8890403 - Elkasaas Wisata Timu', nominal: 70e6, arah: 'D' },
+      { tgl: '04/01/2025', ket: 'Transfer ke BANK BNI - 8890404 - Pt Elkasaas Wisata Timur Tengah', nominal: 90e6, arah: 'D' },
+      { tgl: '05/01/2025', ket: 'Transfer ke BANK BNI - 8890405 - Garuda Indonesia', nominal: 10e6, arah: 'D' },
+    ]
+    const g = kelompokNama(r)
+    expect(g.map(x => [x.nama, x.rows.length, x.total])).toEqual([
+      ['Pt Elkasaas Wisata Timur Tengah', 2, 160e6], ['Tom Valasindo Pt', 2, 150e6], ['Garuda Indonesia', 1, 10e6]])
+    const u = urutkan(r, { tanggal: true, nominal: false, nama: true })
+    expect(u.map(x => x.kelompok)).toEqual(['Pt Elkasaas Wisata Timur Tengah', 'Pt Elkasaas Wisata Timur Tengah', 'Tom Valasindo Pt', 'Tom Valasindo Pt', 'Garuda Indonesia'])
+    expect(u.map(x => x.tgl).slice(0, 2)).toEqual(['03/01/2025', '04/01/2025'])
+    const txt = notepadSampling({ hpp: { rows: u } })
+    expect(txt).toMatch(/Subtotal Pt Elkasaas Wisata Timur Tengah \(2 transaksi\)\s+\|\s+Rp160\.000\.000/)
+    expect(txt).toMatch(/TOTAL\s+\| 5 transaksi\s+\|\s+Rp320\.000\.000/)
+    // Label subtotal tidak terpotong dan kolom tetap rata.
+    const tabel = txt.split('\r\n').filter(l => /^(\d\d\/|TOTAL|\s{10} \| Subtotal)/.test(l))
+    expect(new Set(tabel.map(l => l.length)).size).toBe(1)
+  })
+})
+
+describe('beban usaha dan kategori', () => {
+  const t = (ket, arah = 'D') => ({ tgl: '05/02/2025', ket, nominal: 10e6, arah })
+  it('debit operasional ke beban usaha, sisanya HPP; kategori selalu terisi', () => {
+    expect(bagianTrx(t('PEMBAYARAN GAJI KARYAWAN FEB'))).toBe('beban')
+    expect(bagianTrx(t('BAYAR LISTRIK PLN KANTOR'))).toBe('beban')
+    expect(bagianTrx(t('PERLENGKAPAN KANTOR ATK'))).toBe('beban')
+    expect(bagianTrx(t('PERLENGKAPAN KOPER JAMAAH'))).toBe('hpp')
+    expect(bagianTrx(t('Transfer ke BANK BNI - 8890401 - Garuda Indonesia'))).toBe('hpp')
+    expect(bagianTrx(t('TRF MASUK', 'K'))).toBe('pendapatan')
+    const h = saringSampling([t('PEMBAYARAN GAJI KARYAWAN FEB'), t('Transfer ke BANK BNI - 8890401 - Garuda Indonesia'),
+      t('Transfer ke BANK BCA - 8890402 - Tom Valasindo Pt'), t('Transfer ke BANK BCA - 8890403 - Budi Santoso'),
+      t('Transfer ke BANK BCA - 8890404 - Langit Aviasi Indonesia'), t('Transfer ke BANK BCA - 8890405 - Mitra Wisata'),
+      t('Transfer Dari Budi Santoso via BRImo 8888301', 'K'), t('RTGS#PT ALFA JAYA 0369891', 'K')])
+    expect(h.map(r => [r.bagian, r.kategori])).toEqual([
+      ['beban', 'Beban Gaji, Upah & Honorer'], ['hpp', 'tiket'], ['hpp', 'vendor'], ['hpp', 'perorangan'],
+      ['hpp', 'tiket'], ['hpp', 'vendor'], ['pendapatan', 'perorangan'], ['pendapatan', 'badan usaha']])
+  })
+  it('Notepad dan Excel punya bagian BEBAN USAHA', () => {
+    const rows = saringSampling([t('PEMBAYARAN GAJI KARYAWAN FEB')])
+    const txt = notepadSampling({ pendapatan: { rows: [] }, hpp: { rows: [] }, beban: { rows, total: 20e6, persen: 50, target: 10e6 } })
+    expect(txt).toMatch(/=== BEBAN USAHA: 1 transaksi, total Rp10\.000\.000 ===/)
+    expect(txt).toContain('Total beban usaha diinput Rp20.000.000, target 50% = Rp10.000.000')
+    expect(txt).toMatch(/PEMBAYARAN GAJI KARYAWAN FEB \[Beban Gaji, Upah & Honorer\]/)
+    const l = barisExcel({ beban: { rows } })
+    expect(l[3].nama).toBe('Beban Usaha')
+    expect(l[3].baris[1][4]).toBe('Beban Gaji, Upah & Honorer')
+  })
+})
+
+describe('kategori HPP tambahan', () => {
+  it('handling, asuransi, stiker, batik; Batik Air tetap tiket', () => {
+    const d = ket => saringSampling([{ tgl: '05/02/2025', ket, nominal: 10e6, arah: 'D' }])[0]
+    expect(d('BIAYA HANDLING JAMAAH').kategori).toBe('handling')
+    expect(d('ASURANSI JAMAAH FEB').kategori).toBe('asuransi')
+    expect(d('CETAK STIKER KOPER').kategori).toBe('perlengkapan')
+    expect(d('KAIN BATIK JAMAAH').kategori).toBe('perlengkapan')
+    expect(d('TIKET BATIK AIR CGK').kategori).toBe('tiket')
+    expect(d('PENGIRIMAN KOPER JAMAAH').bagian).toBe('hpp')
   })
 })
