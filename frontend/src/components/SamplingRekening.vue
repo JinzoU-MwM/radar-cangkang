@@ -15,7 +15,16 @@ const persen = ref(SAMPLING.persen)
 const totalPendapatan = ref(''), totalHpp = ref('')   // angka dari laporan keuangan, mis. 24.461.797.500
 const hanyaKategori = ref(false)
 const urut = ref('tanggal')        // urutan baris hasil: 'tanggal' | 'nominal' (terbesar dulu)
-const berkas = ref([])          // [{ id, nama, bank, jumlah, trx, galat, file }]
+const berkas = ref([])          // [{ id, nama, bank (terdeteksi), jumlah, trx, galat, file }]
+// Satu bank untuk semua berkas (rekening koran yang diunggah bersama biasanya dari bank yang sama): otomatis dari bank
+// yang paling sering terdeteksi, atau yang diketik pengguna.
+const bankKetik = ref(null)
+const bankAuto = computed(() => {
+  const n = {}
+  for (const b of berkas.value) if (b.bank) n[b.bank] = (n[b.bank] || 0) + 1
+  return Object.entries(n).sort((a, c) => c[1] - a[1])[0]?.[0] || ''
+})
+const bank = computed({ get: () => bankKetik.value ?? bankAuto.value, set: v => { bankKetik.value = v } })
 const sandi = ref('')           // kata sandi PDF e-statement, diketik pengguna dan hanya dipakai di browser
 const memuat = ref(0)
 const seret = ref(false)
@@ -35,7 +44,7 @@ async function bacaPdf(file) {
   }
   const baris = susunBaris(items)
   const semua = baris.map(b => b.text).join('\n')
-  return { bank: deteksiBank(semua), trx: trxDariBaris(baris, { tahun: tebakTahun(semua) }) }
+  return { bank: deteksiBank(file.name.toUpperCase().replace(/[_.-]/g, ' ')) || deteksiBank(semua), trx: trxDariBaris(baris, { tahun: tebakTahun(semua) }) }
 }
 
 async function bacaTabel(file) {
@@ -45,7 +54,7 @@ async function bacaTabel(file) {
     rows = (await readXlsx(file)).map(r => r.map(v => v ?? ''))
   } else rows = bacaCsv(await file.text())
   const teks = rows.slice(0, 15).map(r => r.join(' ')).join('\n')
-  return { bank: deteksiBank(teks + ' ' + file.name.toUpperCase()), trx: trxDariTabel(rows, { tahun: tebakTahun(teks) }) }
+  return { bank: deteksiBank(file.name.toUpperCase().replace(/[_.-]/g, ' ')) || deteksiBank(teks), trx: trxDariTabel(rows, { tahun: tebakTahun(teks) }) }
 }
 
 async function baca(b) {
@@ -83,13 +92,13 @@ function lepas(e) {
   tambah([...(e.dataTransfer?.files || [])])
 }
 const hapus = id => { berkas.value = berkas.value.filter(b => b.id !== id) }
-const kosongkan = () => { berkas.value = [] }
+const kosongkan = () => { berkas.value = []; bankKetik.value = null }
 const adaTerkunci = computed(() => berkas.value.some(b => b.terkunci))
 async function bacaUlang() { for (const b of berkas.value.filter(x => x.terkunci)) await baca(b) }
 
 const opsi = computed(() => ({ besar: batas.value, dari: dari.value, sampai: sampai.value,
   persen: persen.value, hanyaKategori: hanyaKategori.value }))
-const semua = computed(() => berkas.value.flatMap(b => saringSampling(b.trx, opsi.value).map(r => ({ ...r, bank: b.bank }))))
+const semua = computed(() => berkas.value.flatMap(b => saringSampling(b.trx, opsi.value).map(r => ({ ...r, bank: bank.value }))))
 const bagian = computed(() => {
   const susun = (arah, totalTeks) => {
     const total = parseAngka(totalTeks) || 0
@@ -99,7 +108,7 @@ const bagian = computed(() => {
   }
   return { pendapatan: susun('K', totalPendapatan.value), hpp: susun('D', totalHpp.value) }
 })
-const teks = computed(() => berkas.value.length ? notepadSampling(bagian.value, { berkas: berkas.value, opsi: opsi.value }) : '')
+const teks = computed(() => berkas.value.length ? notepadSampling(bagian.value, { berkas: berkas.value.map(b => ({ ...b, bank: bank.value })), opsi: opsi.value }) : '')
 const nTrx = computed(() => berkas.value.reduce((s, b) => s + b.jumlah, 0))
 const jumlahDari = rows => rows.reduce((s, r) => s + r.nominal, 0)
 const pct = (a, b) => b > 0 ? `${(a / b * 100).toLocaleString('id-ID', { maximumFractionDigits: 1 })}%` : ''
@@ -135,10 +144,11 @@ async function salin() {
       <input id="smpsandi" v-model="sandi" type="password" class="field" autocomplete="off">
       <button type="button" class="btn" @click="bacaUlang">Baca ulang</button>
     </div>
+    <label v-if="berkas.length" class="cek small">Bank <input v-model="bank" class="field kecil" placeholder="mis. BRI" aria-label="Bank untuk semua berkas">
+      <span class="muted">berlaku untuk semua berkas{{ bankKetik == null && bankAuto ? ' (terdeteksi otomatis)' : '' }}</span></label>
     <ul v-if="berkas.length" class="daftar small">
       <li v-for="b in berkas" :key="b.id">
         <b>{{ b.nama }}</b>
-        <label class="cek">Bank <input v-model="b.bank" class="field kecil" :aria-label="`Bank untuk ${b.nama}`"></label>
         <span class="muted">{{ b.jumlah }} transaksi terbaca</span>
         <span v-if="b.galat" class="err">{{ b.galat }}</span>
         <button type="button" class="btn kecil" :aria-label="`Hapus ${b.nama}`" @click="hapus(b.id)">Hapus</button>
