@@ -747,7 +747,8 @@ export function notepadSampling(bagian, { berkas = [], dibuat = new Date(), opsi
   }
   if (o.dari || o.sampai) L.push(`Periode  : ${o.dari ? fmt(o.dari) : 'awal'} s.d. ${o.sampai ? fmt(o.sampai) : 'akhir'}`)
   const kK = o.kelipatan ?? o.bulatK, kD = o.kelipatan ?? o.bulatD, kB = o.kelipatan ?? o.bulatB ?? o.bulatD
-  L.push(`Kriteria : minimal pendapatan ${rupiah(o.besarK ?? o.besar)}; minimal HPP ${rupiah(o.besarD ?? o.besar)}; beban usaha tanpa minimal; bulat pendapatan: ${namaBulat(kK)}; bulat HPP: ${namaBulat(kD)}; bulat beban usaha: ${namaBulat(kB)}${o.umroh ? `; di bawah ${rupiah(o.kecil)} bila keterangan umroh` : ''}`)
+  const minTeks = n => n > 0 ? rupiah(n) : 'tidak dipakai'
+  L.push(`Kriteria : minimal pendapatan ${minTeks(o.besarK ?? o.besar)}; minimal HPP ${minTeks(o.besarD ?? o.besar)}; beban usaha tanpa minimal; bulat pendapatan: ${namaBulat(kK)}; bulat HPP: ${namaBulat(kD)}; bulat beban usaha: ${namaBulat(kB)}${o.umroh ? `; di bawah ${rupiah(o.kecil)} bila keterangan umroh` : ''}`)
   L.push('Tidak dimasukkan: setoran tunai, refund/pengembalian dana, pindah buku/pemindahan dana, transaksi haji (hanya umroh)')
   if (kelengkapan) {
     const kl = kelengkapan
@@ -765,7 +766,8 @@ export function notepadSampling(bagian, { berkas = [], dibuat = new Date(), opsi
     const jumlah = g.reduce((s, r) => s + r.nominal, 0)
     L.push('')
     L.push(`=== ${judul}: ${g.length} transaksi, total ${rupiah(jumlah)} ===`)
-    if (b.total > 0) L.push(`Total ${judul.toLowerCase()} diinput ${rupiah(b.total)}, target ${b.persen ?? o.persen}% = ${rupiah(b.target)}; sampel ${(jumlah / b.total * 100).toLocaleString('id-ID', { maximumFractionDigits: 1 })}% dari total`)
+    if (b.semua) L.push(`Sampel tidak dipakai: semua transaksi ${judul.toLowerCase()} yang lolos saringan diambil${b.total > 0 ? ` (${(jumlah / b.total * 100).toLocaleString('id-ID', { maximumFractionDigits: 1 })}% dari total diinput ${rupiah(b.total)})` : ''}`)
+    else if (b.total > 0) L.push(`Total ${judul.toLowerCase()} diinput ${rupiah(b.total)}, target ${b.persen ?? o.persen}% = ${rupiah(b.target)}; sampel ${(jumlah / b.total * 100).toLocaleString('id-ID', { maximumFractionDigits: 1 })}% dari total`)
     if (k === 'hpp') L.push('Kategori didahulukan: tiket/PNR, hotel, visa, land arrangement (LA), manasik, handling, asuransi, perlengkapan, vendor')
     if (k === 'beban' && b.pos?.length) {
       // Rincian per pos: total laporan, target, dan sampel tiap pos.
