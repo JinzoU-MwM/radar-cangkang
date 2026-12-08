@@ -551,3 +551,26 @@ describe('minimal terpisah pendapatan dan HPP', () => {
     expect(notepadSampling({}, { opsi: o })).toContain('Kriteria : minimal pendapatan Rp10.000.000; minimal HPP Rp2.000.000; beban usaha tanpa minimal;')
   })
 })
+
+describe('beberapa bank', () => {
+  const t = (tgl, bank, nominal) => ({ tgl, ket: 'Transfer Dari Budi Santoso via BRImo 8888301', nominal, arah: 'K', bank })
+  it('hasil dipisah per bank: Notepad sub-bagian per bank, Excel sheet per bank', () => {
+    const rows = saringSampling([t('05/01/2025', 'BSI', 20_000_000), t('06/01/2025', 'BRI', 10_000_000), t('07/01/2025', 'BRI', 5_000_000)])
+    expect(rows.map(r => r.bank)).toEqual(['BSI', 'BRI', 'BRI'])
+    const txt = notepadSampling({ pendapatan: { rows } })
+    const a = txt.indexOf('--- PENDAPATAN BRI: 2 transaksi, total Rp15.000.000 ---'), b = txt.indexOf('--- PENDAPATAN BSI: 1 transaksi, total Rp20.000.000 ---')
+    expect(a).toBeGreaterThan(0)
+    expect(b).toBeGreaterThan(a)
+    expect(txt).toContain('TOTAL PENDAPATAN SEMUA BANK: 3 transaksi, Rp35.000.000')
+    const l = barisExcel({ pendapatan: { rows } })
+    expect(l.map(x => x.nama).slice(0, 4)).toEqual(['Info', 'Pendapatan BRI', 'Pendapatan BSI', 'HPP'])
+    expect(l[1].baris.at(-1)[2].v).toBe(15_000_000)
+  })
+  it('satu bank: tanpa pemisahan; bulan kosong per bank', () => {
+    const rows = saringSampling([t('05/01/2025', 'BRI', 10_000_000)])
+    expect(notepadSampling({ pendapatan: { rows } })).not.toContain('SEMUA BANK')
+    expect(barisExcel({ pendapatan: { rows } })[1].nama).toBe('Pendapatan')
+    const txt = notepadSampling({}, { kelengkapan: { bulanKosong: ['2025-02'], bulanKosongBank: [{ bank: 'BSI', bulan: ['2025-02'] }] } })
+    expect(txt).toContain('Bulan    : TIDAK ADA transaksi di BSI: Feb 2025')
+  })
+})

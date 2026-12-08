@@ -639,15 +639,20 @@ export function barisExcel(bagian, { berkas = [], dibuat = new Date(), opsi = {}
   const kepala = notepadSampling({}, { berkas, dibuat, opsi, kelengkapan }).split('\r\n').filter(Boolean)
   const lembar = [{ nama: 'Info', baris: kepala.map(l => [l]), lebar: [120] }]
   for (const [k, nama, kol] of [['pendapatan', 'Pendapatan', 'Credit'], ['hpp', 'HPP', 'Debit'], ['beban', 'Beban Usaha', 'Debit']]) {
-    const rows = bagian?.[k]?.rows || []
-    const baris = [[{ v: 'Tanggal', s: 1 }, { v: 'Remark', s: 1 }, { v: kol, s: 1 }, { v: 'Kategori', s: 1 }, { v: 'Nama', s: 1 }]]
-    for (const r of rows) {
-      const serial = serialExcel(r.tgl)
-      baris.push([serial != null ? { v: serial, s: 2 } : r.tgl, remarkSingkat(r.ket), r.nominal, [r.kategori, r.alasan === 'umroh' ? 'umroh' : ''].filter(Boolean).join(', '), r.kelompok ?? namaPihak(r.ket)])
+    const semua = bagian?.[k]?.rows || []
+    // Lebih dari satu bank: satu sheet per bank (mis. "Pendapatan BRI", "Pendapatan BSI").
+    const banks = bankDari(semua)
+    const grup = banks.length > 1 ? banks.map(bk => [`${nama} ${bk || 'tanpa bank'}`.slice(0, 31), semua.filter(r => (r.bank || '') === bk)]) : [[nama, semua]]
+    for (const [namaLembar, rows] of grup) {
+      const baris = [[{ v: 'Tanggal', s: 1 }, { v: 'Remark', s: 1 }, { v: kol, s: 1 }, { v: 'Kategori', s: 1 }, { v: 'Nama', s: 1 }]]
+      for (const r of rows) {
+        const serial = serialExcel(r.tgl)
+        baris.push([serial != null ? { v: serial, s: 2 } : r.tgl, remarkSingkat(r.ket), r.nominal, [r.kategori, r.alasan === 'umroh' ? 'umroh' : ''].filter(Boolean).join(', '), r.kelompok ?? namaPihak(r.ket)])
+      }
+      baris.push([{ v: 'TOTAL', s: 1 }, { v: `${rows.length} transaksi`, s: 1 }, rows.length ? { rumus: `SUM(C2:C${rows.length + 1})`, v: rows.reduce((a, r) => a + r.nominal, 0), s: 4 } : { v: 0, s: 4 }, '', ''])
+      const lr = Math.min(100, Math.max(12, ...rows.map(r => remarkSingkat(r.ket).length)))
+      lembar.push({ nama: namaLembar, baris, lebar: [12, lr, 18, 14, 32] })
     }
-    baris.push([{ v: 'TOTAL', s: 1 }, { v: `${rows.length} transaksi`, s: 1 }, rows.length ? { rumus: `SUM(C2:C${rows.length + 1})`, v: rows.reduce((a, r) => a + r.nominal, 0), s: 4 } : { v: 0, s: 4 }, '', ''])
-    const lr = Math.min(100, Math.max(12, ...rows.map(r => remarkSingkat(r.ket).length)))
-    lembar.push({ nama, baris, lebar: [12, lr, 18, 14, 32] })
   }
   // Rekap beban usaha per pos (bila total per pos diisi).
   const pos = bagian?.beban?.pos || []
@@ -708,7 +713,8 @@ export function notepadSampling(bagian, { berkas = [], dibuat = new Date(), opsi
   if (kelengkapan) {
     const kl = kelengkapan
     if (kl.total != null) L.push(`Hitungan : ${kl.total} transaksi = ${kl.lolos} lolos saringan + ${Object.values(kl.dibuang || {}).reduce((x, n) => x + n, 0)} dibuang`)
-    if (kl.bulanKosong) L.push(`Bulan    : ${kl.bulanKosong.length ? `TIDAK ADA transaksi di ${kl.bulanKosong.map(namaBulan).join(', ')}` : 'semua bulan dalam periode ada transaksinya'}`)
+    if (kl.bulanKosongBank?.length) L.push(`Bulan    : TIDAK ADA transaksi di ${kl.bulanKosongBank.map(x => `${x.bank || 'tanpa bank'}: ${x.bulan.map(namaBulan).join(', ')}`).join('; ')}`)
+    else if (kl.bulanKosong) L.push(`Bulan    : ${kl.bulanKosong.length ? `TIDAK ADA transaksi di ${kl.bulanKosong.map(namaBulan).join(', ')}` : 'semua bulan dalam periode ada transaksinya'}`)
     if (kl.ganda) L.push(`Ganda    : ${kl.ganda} transaksi sama muncul di dua berkas, dihitung sekali`)
     const h = Object.entries(kl.dibuang || {})
     if (h.length) L.push(`Dibuang  : ${h.map(([a, n]) => `${a} ${n}`).join(', ')}`)
@@ -734,26 +740,42 @@ export function notepadSampling(bagian, { berkas = [], dibuat = new Date(), opsi
       }
     } else if (k === 'beban') L.push(`Kategori: ${KATEGORI_BEBAN.map(x => x[0].replace(/^Beban /, '')).join(', ')}`)
     if (!g.length) { L.push('(tidak ada)'); continue }
-    const labelSub = r => `Subtotal ${r.kelompok} (${g.filter(x => x.kelompok === r.kelompok).length} transaksi)`
-    const lr = Math.max(6, ...g.map(r => remarkDari(r).length), ...g.filter(r => r.kelompok != null).map(r => labelSub(r).length))
-    const lc = Math.max(kol.length, rupiah(jumlah).length, ...g.map(r => rupiah(r.nominal).length))
-    const kepala = ['Tanggal   ', 'Remark'.padEnd(lr), kol.padStart(lc)].join(' | ')
-    L.push(kepala)
-    L.push('-'.repeat(kepala.length))
-    g.forEach((r, i) => {
-      L.push([r.tgl.padEnd(10), remarkDari(r).padEnd(lr), rupiah(r.nominal).padStart(lc)].join(' | '))
-      // Akhir kelompok nama: baris subtotal.
-      if (r.kelompok != null && g[i + 1]?.kelompok !== r.kelompok) {
-        const isi = g.filter(x => x.kelompok === r.kelompok)
-        L.push([''.padEnd(10), labelSub(r).padEnd(lr), rupiah(isi.reduce((a, x) => a + x.nominal, 0)).padStart(lc)].join(' | '))
-        L.push('')
-      }
-    })
-    L.push('-'.repeat(kepala.length))
-    L.push(['TOTAL'.padEnd(10), `${g.length} transaksi`.padEnd(lr), rupiah(jumlah).padStart(lc)].join(' | '))
-    L.push('='.repeat(kepala.length))
+    // Lebih dari satu bank: hasil dipisah per bank (masing-masing dengan total), lalu total semua bank.
+    const banks = bankDari(g)
+    if (banks.length < 2) { tabelNotepad(L, g, kol); continue }
+    for (const bk of banks) {
+      const gb = g.filter(r => (r.bank || '') === bk)
+      L.push('')
+      L.push(`--- ${judul} ${bk || '(tanpa bank)'}: ${gb.length} transaksi, total ${rupiah(gb.reduce((a, r) => a + r.nominal, 0))} ---`)
+      tabelNotepad(L, gb, kol)
+    }
+    L.push(`TOTAL ${judul} SEMUA BANK: ${g.length} transaksi, ${rupiah(jumlah)}`)
   }
   return L.join('\r\n') + '\r\n'
+}
+// Bank yang ada di baris hasil, urut nama (tanpa bank paling akhir).
+export const bankDari = rows => [...new Set((rows || []).map(r => r.bank || ''))].sort((a, b) => (!a) - (!b) || a.localeCompare(b))
+// Tabel Notepad satu kelompok baris: kepala, baris (dengan subtotal per nama bila dikelompokkan), TOTAL.
+function tabelNotepad(L, g, kol) {
+  const jumlah = g.reduce((s, r) => s + r.nominal, 0)
+  const labelSub = r => `Subtotal ${r.kelompok} (${g.filter(x => x.kelompok === r.kelompok).length} transaksi)`
+  const lr = Math.max(6, ...g.map(r => remarkDari(r).length), ...g.filter(r => r.kelompok != null).map(r => labelSub(r).length))
+  const lc = Math.max(kol.length, rupiah(jumlah).length, ...g.map(r => rupiah(r.nominal).length))
+  const kepala = ['Tanggal   ', 'Remark'.padEnd(lr), kol.padStart(lc)].join(' | ')
+  L.push(kepala)
+  L.push('-'.repeat(kepala.length))
+  g.forEach((r, i) => {
+    L.push([r.tgl.padEnd(10), remarkDari(r).padEnd(lr), rupiah(r.nominal).padStart(lc)].join(' | '))
+    // Akhir kelompok nama: baris subtotal.
+    if (r.kelompok != null && g[i + 1]?.kelompok !== r.kelompok) {
+      const isi = g.filter(x => x.kelompok === r.kelompok)
+      L.push([''.padEnd(10), labelSub(r).padEnd(lr), rupiah(isi.reduce((a, x) => a + x.nominal, 0)).padStart(lc)].join(' | '))
+      L.push('')
+    }
+  })
+  L.push('-'.repeat(kepala.length))
+  L.push(['TOTAL'.padEnd(10), `${g.length} transaksi`.padEnd(lr), rupiah(jumlah).padStart(lc)].join(' | '))
+  L.push('='.repeat(kepala.length))
 }
 const remarkDari = r => remarkSingkat(r.ket) + (r.kategori && (r.bagian === 'beban' || (r.prioritas ?? r.bagian !== 'pendapatan')) ? ` [${r.kategori}]` : '') + (r.alasan === 'umroh' ? ' [umroh]' : '')
 

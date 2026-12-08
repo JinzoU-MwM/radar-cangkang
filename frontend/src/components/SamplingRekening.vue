@@ -31,17 +31,14 @@ function sakelar(k) {
   if (baru.tanggal || baru.nominal) urut.value = baru
 }
 const berkas = ref([])          // [{ id, nama, bank (terdeteksi), jumlah, trx, galat, file }]
-// Satu bank untuk semua berkas (rekening koran yang diunggah bersama biasanya dari bank yang sama): otomatis dari bank
-// yang paling sering terdeteksi, atau yang diketik pengguna.
-const bankKetik = ref(null)
-const bankAuto = computed(() => {
+// Bank per berkas: terdeteksi otomatis dari nama berkas/kop, bisa diubah di daftar berkas. Rekening koran dari beberapa
+// bank boleh diunggah bersama; tiap transaksi membawa bank berkasnya.
+const perBank = computed(() => {
   const n = {}
-  for (const b of berkas.value) if (b.bank) n[b.bank] = (n[b.bank] || 0) + 1
-  return Object.entries(n).sort((a, c) => c[1] - a[1])[0]?.[0] || ''
+  for (const b of berkas.value) { const k = b.bank?.trim() || ''; n[k] = (n[k] || 0) + 1 }
+  return Object.entries(n).filter(([k]) => k).sort((a, c) => c[1] - a[1])
 })
-const bank = computed({ get: () => bankKetik.value ?? bankAuto.value, set: v => { bankKetik.value = v } })
-// Berkas yang terdeteksi berbeda bank: isian otomatis tidak bisa dipercaya, minta diisi manual.
-const bankBeda = computed(() => new Set(berkas.value.map(b => b.bank).filter(Boolean)).size > 1)
+const tanpaBank = computed(() => berkas.value.filter(b => !b.galat && b.jumlah && !b.bank?.trim()).length)
 const sandi = ref('')           // kata sandi PDF e-statement, diketik pengguna dan hanya dipakai di browser
 const memuat = ref(0)
 const seret = ref(false)
@@ -111,7 +108,7 @@ function lepas(e) {
   tambah([...(e.dataTransfer?.files || [])])
 }
 const hapus = id => { berkas.value = berkas.value.filter(b => b.id !== id) }
-const kosongkan = () => { berkas.value = []; bankKetik.value = null }
+const kosongkan = () => { berkas.value = [] }
 const adaTerkunci = computed(() => berkas.value.some(b => b.terkunci))
 // Ringkasan daftar berkas: daftarnya terbuka sendiri bila ada berkas yang gagal dibaca atau saldonya putus.
 const nCocok = computed(() => berkas.value.filter(b => b.periksa?.status === 'cocok').length)
@@ -128,13 +125,19 @@ const opsi = computed(() => ({ besarK: batasK.value, besarD: batasD.value, bulat
   hanyaKategori: hanyaKategori.value }))
 // Transaksi yang sama di dua berkas (periode tumpang tindih) dihitung sekali.
 const unik = computed(() => buangGanda(berkas.value))
-const trxUnik = computed(() => unik.value.perBerkas.flat())
-const semua = computed(() => saringSampling(trxUnik.value, opsi.value).map(r => ({ ...r, bank: bank.value })))
+const trxUnik = computed(() => unik.value.perBerkas.flatMap((a, i) => a.map(t => ({ ...t, bank: berkas.value[i]?.bank?.trim() || '' }))))
+const semua = computed(() => saringSampling(trxUnik.value, opsi.value))
 // Kelengkapan: bulan tanpa transaksi dalam periode, transaksi ganda, dan yang dibuang beserta alasannya.
-const kosong = computed(() => bulanKosong(trxUnik.value, dari.value, sampai.value))
+// Bulan kosong dihitung per bank: bulan yang ada di satu bank tidak menutupi bulan yang hilang di bank lain.
+const kosongBank = computed(() => {
+  const banks = [...new Set(trxUnik.value.map(t => t.bank))]
+  return banks.map(bank => ({ bank, bulan: bulanKosong(trxUnik.value.filter(t => t.bank === bank), dari.value, sampai.value) }))
+    .filter(x => x.bulan.length)
+})
+const kosong = computed(() => [...new Set(kosongBank.value.flatMap(x => x.bulan))].sort())
 const buang = computed(() => rincianBuang(trxUnik.value, opsi.value))
 const nBuang = computed(() => Object.values(buang.value.hitung).reduce((a, n) => a + n, 0))
-const kelengkapan = computed(() => ({ bulanKosong: kosong.value, ganda: unik.value.ganda.length, dibuang: buang.value.hitung,
+const kelengkapan = computed(() => ({ bulanKosong: kosong.value, bulanKosongBank: perBank.value.length > 1 ? kosongBank.value : null, ganda: unik.value.ganda.length, dibuang: buang.value.hitung,
   total: trxUnik.value.length, lolos: semua.value.length }))
 const bagian = computed(() => {
   const susun = (bag, totalTeks, persenTeks) => {
@@ -155,7 +158,7 @@ const adaTotalB = computed(() => totalBebanPos.value > 0)
 const siap = computed(() => adaTotalK.value && adaTotalD.value && adaTotalB.value)
 const belumDiisi = computed(() => [['Total pendapatan', adaTotalK.value], ['Total HPP', adaTotalD.value], ['total minimal satu pos beban usaha', adaTotalB.value]]
   .filter(x => !x[1]).map(x => x[0]))
-const teks = computed(() => berkas.value.length && siap.value ? notepadSampling(bagian.value, { berkas: berkas.value.map(b => ({ ...b, bank: bank.value })), opsi: opsi.value, kelengkapan: kelengkapan.value }) : '')
+const teks = computed(() => berkas.value.length && siap.value ? notepadSampling(bagian.value, { berkas: berkas.value, opsi: opsi.value, kelengkapan: kelengkapan.value }) : '')
 const nTrx = computed(() => berkas.value.reduce((s, b) => s + b.jumlah, 0))
 const jumlahDari = rows => rows.reduce((s, r) => s + r.nominal, 0)
 const pct = (a, b) => b > 0 ? `${(a / b * 100).toLocaleString('id-ID', { maximumFractionDigits: 1 })}%` : ''
@@ -170,7 +173,7 @@ function simpan(blob, nama) {
 }
 const unduh = () => simpan(new Blob([teks.value], { type: 'text/plain;charset=utf-8' }), 'sampling-pendapatan-hpp.txt')
 // Excel: sheet Info, Pendapatan, HPP (tanggal dan nominal sebagai angka Excel, baris TOTAL).
-const unduhExcel = () => simpan(new Blob([berkasXlsx(bagian.value, { berkas: berkas.value.map(b => ({ ...b, bank: bank.value })), opsi: opsi.value, kelengkapan: kelengkapan.value })],
+const unduhExcel = () => simpan(new Blob([berkasXlsx(bagian.value, { berkas: berkas.value, opsi: opsi.value, kelengkapan: kelengkapan.value })],
   { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'sampling-pendapatan-hpp.xlsx')
 async function salin() {
   try { await navigator.clipboard.writeText(teks.value); tersalin.value = true; setTimeout(() => { tersalin.value = false }, 1500) } catch {}
@@ -195,9 +198,10 @@ async function salin() {
       <input id="smpsandi" v-model="sandi" type="password" class="field" autocomplete="off">
       <button type="button" class="btn" @click="bacaUlang">Baca ulang</button>
     </div>
-    <label v-if="berkas.length" class="cek small">Bank <input v-model="bank" class="field kecil" placeholder="mis. BRI" aria-label="Bank untuk semua berkas">
-      <span class="muted">berlaku untuk semua berkas{{ bankKetik == null && bankAuto ? ' (terdeteksi otomatis, periksa)' : '' }}</span>
-      <span v-if="bankKetik == null && (bankBeda || !bankAuto)" class="err">{{ bankBeda ? 'Berkas terdeteksi dari bank berbeda: ketik nama bank yang benar.' : 'Bank tidak terdeteksi: ketik nama bank.' }}</span></label>
+    <p v-if="berkas.length" class="small">Bank:
+      <span v-if="perBank.length">{{ perBank.map(([k, n]) => `${k} (${n} berkas)`).join(', ') }}</span>
+      <span class="muted"> · terdeteksi otomatis per berkas, ubah di daftar berkas bila keliru</span>
+      <span v-if="tanpaBank" class="err"> · {{ tanpaBank }} berkas belum ada banknya: isi di daftar berkas</span></p>
     <details v-if="berkas.length" class="daftar small" :open="adaMasalah">
       <summary>
         <b>{{ berkas.length }} berkas</b> · {{ nTrx.toLocaleString('id-ID') }} transaksi terbaca ·
@@ -210,6 +214,7 @@ async function salin() {
             <tr>
               <td class="muted num">{{ n + 1 }}.</td>
               <td>{{ b.nama }}</td>
+              <td><input v-model="b.bank" class="field bank" :class="{ wajib: !b.bank?.trim() && b.jumlah }" placeholder="bank" :aria-label="`Bank ${b.nama}`"></td>
               <td class="num muted">{{ b.jumlah }} trx</td>
               <td :class="b.galat || b.periksa?.status === 'periksa' ? 'err' : b.periksa?.status === 'cocok' ? 'ok' : 'muted'">
                 {{ b.galat ? 'gagal dibaca' : b.periksa?.status === 'cocok' ? `COCOK ${b.periksa.cocok}/${b.periksa.diuji}` : b.periksa?.status === 'periksa' ? 'PERIKSA' : b.periksa ? 'tak bisa diperiksa' : 'membaca…' }}
@@ -218,7 +223,7 @@ async function salin() {
             </tr>
             <tr v-if="b.galat || b.periksa?.status === 'periksa'">
               <td></td>
-              <td colspan="4" class="rinci">
+              <td colspan="5" class="rinci">
                 <span v-if="b.galat" class="err">{{ b.galat }}</span>
                 <template v-else>
                   <span class="err">{{ ringkasPeriksa(b.periksa) }}</span>
@@ -279,7 +284,7 @@ async function salin() {
       <div class="lengkap small">
         <p>{{ trxUnik.length }} transaksi terbaca{{ unik.ganda.length ? ' (setelah ganda dibuang)' : '' }} = {{ semua.length }} lolos saringan + {{ nBuang }} dibuang.</p>
         <p :class="kosong.length ? 'err' : 'ok'">{{ kosong.length
-          ? `Tidak ada transaksi di ${kosong.map(namaBulan).join(', ')}: rekening koran bulan itu belum diunggah atau gagal dibaca.`
+          ? `Tidak ada transaksi di ${perBank.length > 1 ? kosongBank.map(x => `${x.bank || 'tanpa bank'}: ${x.bulan.map(namaBulan).join(', ')}`).join('; ') : kosong.map(namaBulan).join(', ')}: rekening koran bulan itu belum diunggah atau gagal dibaca.`
           : 'Semua bulan dalam periode ada transaksinya.' }}</p>
         <details v-if="unik.ganda.length">
           <summary class="err">{{ unik.ganda.length }} transaksi sama muncul di dua berkas (periode tumpang tindih), dihitung sekali</summary>
@@ -359,6 +364,7 @@ header p{margin:0}
 .btn.kecil{padding:2px 8px;font-size:12px}
 .field{min-width:180px}
 .field.kecil{min-width:0;width:110px}
+.field.bank{min-width:0;width:72px;padding:1px 6px}
 .field.tgl{min-width:0;width:150px}
 .field.angka{min-width:0;width:160px;font-family:var(--f-data);text-align:right}
 .field.pct{min-width:0;width:64px}
