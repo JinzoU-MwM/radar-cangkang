@@ -453,6 +453,8 @@ const kelipatanDi = (t, o) => o.kelipatan ?? (t.arah === 'K' ? o.bulatK : bagian
 export const POLA_BULAT = [[1e9, 'miliaran (000.000.000)'], [1e6, 'jutaan (000.000)'], [1e3, 'ribuan (000)'], [0, 'tidak harus']]
 const namaBulat = k => POLA_BULAT.find(p => p[0] === (k || 0))?.[1] || `kelipatan ${rupiah(k)}`
 export const dikecualikan = t => KECUALI_RX.test(t.ket || '') || REFUND_RX.test(t.ket || '')
+// Nominal minimal: pendapatan (credit) besarK, HPP (debit) besarD; tanpa isian keduanya memakai besar.
+export const minimalDi = (t, o) => t.arah === 'K' ? (o.besarK ?? o.besar) : (o.besarD ?? o.besar)
 const tglIso = s => { const [d, m, y] = String(s).split('/'); return y ? `${y}-${m}-${d}` : '' }
 
 // Saring transaksi (bawaan SAMPLING; opsi menimpa). Hasil per transaksi: + nama, kategori (debit), alasan
@@ -464,7 +466,7 @@ export function saringSampling(trx, opsi = {}) {
     if (o.arah && t.arah !== o.arah) continue
     if (alasanBuang(t, o)) continue
     const bag = bagianTrx(t)
-    const alasan = bag === 'beban' || (t.nominal >= o.besar && bulat(t.nominal, kelipatanDi(t, o))) ? 'besar' : 'umroh'
+    const alasan = bag === 'beban' || (t.nominal >= minimalDi(t, o) && bulat(t.nominal, kelipatanDi(t, o))) ? 'besar' : 'umroh'
     const kHpp = t.arah === 'D' ? kategoriHpp(t.ket) : ''
     const kategori = bag === 'pendapatan' ? (BADAN_USAHA_RX.test(namaPihak(t.ket)) ? 'badan usaha' : 'perorangan')
       : bag === 'beban' ? kategoriBeban(t.ket) : kHpp || (BADAN_USAHA_RX.test(namaPihak(t.ket)) ? 'vendor' : 'perorangan')
@@ -489,7 +491,7 @@ export function alasanBuang(t, opsi = {}) {
   // Beban usaha tidak memakai nominal minimal: yang dicari debit yang berkaitan dengan beban, berapa pun nominalnya.
   const beban = t.arah === 'D' && bagianTrx(t) === 'beban'
   if (!umroh) {
-    if (!beban && t.nominal < o.besar) return 'di bawah minimal'
+    if (!beban && t.nominal < minimalDi(t, o)) return 'di bawah minimal'
     if (!bulat(t.nominal, kelipatanDi(t, o))) return 'tidak bulat'
   }
   if (o.hanyaKategori && t.arah === 'D' && !kategoriHpp(ket) && !kategoriBeban(ket)) return 'HPP tanpa kategori'
@@ -505,7 +507,7 @@ export function rincianBuang(trx, opsi = {}) {
     const a = alasanBuang(t, o)
     if (!a) continue
     hitung[a] = (hitung[a] || 0) + 1
-    if (t.nominal >= o.besar) baris.push({ ...t, alasanBuang: a })
+    if (t.nominal >= minimalDi(t, o)) baris.push({ ...t, alasanBuang: a })
   }
   return { hitung, baris: baris.sort((x, y) => tglKunci(x.tgl).localeCompare(tglKunci(y.tgl))) }
 }
@@ -701,7 +703,7 @@ export function notepadSampling(bagian, { berkas = [], dibuat = new Date(), opsi
   }
   if (o.dari || o.sampai) L.push(`Periode  : ${o.dari ? fmt(o.dari) : 'awal'} s.d. ${o.sampai ? fmt(o.sampai) : 'akhir'}`)
   const kK = o.kelipatan ?? o.bulatK, kD = o.kelipatan ?? o.bulatD, kB = o.kelipatan ?? o.bulatB ?? o.bulatD
-  L.push(`Kriteria : nominal >= ${rupiah(o.besar)} (beban usaha tanpa minimal); bulat pendapatan: ${namaBulat(kK)}; bulat HPP: ${namaBulat(kD)}; bulat beban usaha: ${namaBulat(kB)}${o.umroh ? `; di bawah ${rupiah(o.kecil)} bila keterangan umroh` : ''}`)
+  L.push(`Kriteria : minimal pendapatan ${rupiah(o.besarK ?? o.besar)}; minimal HPP ${rupiah(o.besarD ?? o.besar)}; beban usaha tanpa minimal; bulat pendapatan: ${namaBulat(kK)}; bulat HPP: ${namaBulat(kD)}; bulat beban usaha: ${namaBulat(kB)}${o.umroh ? `; di bawah ${rupiah(o.kecil)} bila keterangan umroh` : ''}`)
   L.push('Tidak dimasukkan: setoran tunai, refund/pengembalian dana, pindah buku/pemindahan dana')
   if (kelengkapan) {
     const kl = kelengkapan

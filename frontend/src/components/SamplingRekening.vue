@@ -10,8 +10,10 @@ import { SAMPLING, KATEGORI_HPP, KATEGORI_BEBAN, POLA_BULAT, susunBaris, bacaRek
 // Nominal minimal diketik (mis. 5.000.000); kosong atau tidak terbaca = 0, semua nominal yang bulat masuk.
 // Pola bulat per bagian: pendapatan bawaan ribuan (3 angka terakhir 000), HPP bawaan tidak harus bulat.
 const bulatK = ref(SAMPLING.bulatK), bulatD = ref(SAMPLING.bulatD), bulatB = ref(SAMPLING.bulatB)
-const batasTeks = ref(SAMPLING.besar.toLocaleString('id-ID'))
-const batas = computed(() => Math.max(0, parseAngka(batasTeks.value) || 0))
+// Minimal terpisah untuk pendapatan dan HPP; beban usaha tanpa minimal.
+const batasKTeks = ref(SAMPLING.besar.toLocaleString('id-ID')), batasDTeks = ref(SAMPLING.besar.toLocaleString('id-ID'))
+const batasK = computed(() => Math.max(0, parseAngka(batasKTeks.value) || 0))
+const batasD = computed(() => Math.max(0, parseAngka(batasDTeks.value) || 0))
 const dari = ref(SAMPLING.dari), sampai = ref(SAMPLING.sampai)
 const persenPendapatan = ref(SAMPLING.persen), persenHpp = ref(SAMPLING.persen), persenBeban = ref(SAMPLING.persen)
 const totalPendapatan = ref(''), totalHpp = ref('')   // angka dari laporan keuangan, mis. 24.461.797.500
@@ -122,7 +124,7 @@ const ringkasBerkas = computed(() => {
 })
 async function bacaUlang() { for (const b of berkas.value.filter(x => x.terkunci)) await baca(b) }
 
-const opsi = computed(() => ({ besar: batas.value, bulatK: bulatK.value, bulatD: bulatD.value, bulatB: bulatB.value, dari: dari.value, sampai: sampai.value,
+const opsi = computed(() => ({ besarK: batasK.value, besarD: batasD.value, bulatK: bulatK.value, bulatD: bulatD.value, bulatB: bulatB.value, dari: dari.value, sampai: sampai.value,
   hanyaKategori: hanyaKategori.value }))
 // Transaksi yang sama di dua berkas (periode tumpang tindih) dihitung sekali.
 const unik = computed(() => buangGanda(berkas.value))
@@ -242,11 +244,13 @@ async function salin() {
       <div class="baris-target">
         <label class="cek small">Total pendapatan <input v-model="totalPendapatan" class="field angka" :class="{ wajib: !adaTotalK }" inputmode="numeric" placeholder="24.461.797.500" required aria-required="true"></label>
         <label class="cek small">Sampel <input v-model.number="persenPendapatan" type="number" min="1" max="100" class="field pct" aria-label="Persen sampel pendapatan"> %</label>
+        <label class="cek small">Minimal Rp <input v-model="batasKTeks" class="field angka" inputmode="numeric" placeholder="5.000.000" aria-label="Nominal minimal pendapatan"></label>
         <label class="cek small">Bulat <select v-model.number="bulatK" class="field pilih" aria-label="Pola bulat pendapatan"><option v-for="[v, l] in POLA_BULAT" :key="v" :value="v">{{ l }}</option></select></label>
       </div>
       <div class="baris-target">
         <label class="cek small">Total HPP <input v-model="totalHpp" class="field angka" :class="{ wajib: !adaTotalD }" inputmode="numeric" placeholder="22.800.930.196" required aria-required="true"></label>
         <label class="cek small">Sampel <input v-model.number="persenHpp" type="number" min="1" max="100" class="field pct" aria-label="Persen sampel HPP"> %</label>
+        <label class="cek small">Minimal Rp <input v-model="batasDTeks" class="field angka" inputmode="numeric" placeholder="5.000.000" aria-label="Nominal minimal HPP"></label>
         <label class="cek small">Bulat <select v-model.number="bulatD" class="field pilih" aria-label="Pola bulat HPP"><option v-for="[v, l] in POLA_BULAT" :key="v" :value="v">{{ l }}</option></select></label>
       </div>
       <div class="baris-target">
@@ -262,7 +266,6 @@ async function salin() {
     </fieldset>
     <div class="alat">
       <label class="small cek">Periode <input v-model="dari" type="date" class="field tgl" aria-label="Periode dari"> s.d. <input v-model="sampai" type="date" class="field tgl" aria-label="Periode sampai"></label>
-      <label class="small cek">Minimal Rp <input v-model="batasTeks" class="field angka" inputmode="numeric" placeholder="5.000.000" aria-label="Nominal minimal"></label>
       <div class="seg" role="group" aria-label="Urutkan hasil">
         <span class="small muted">Urutkan</span>
         <button v-for="[k, l] in [['tanggal', 'Tanggal'], ['nominal', 'Nominal terbesar'], ['nama', 'Nama']]" :key="k" type="button" :aria-pressed="String(urut[k])" @click="sakelar(k)">{{ l }}</button>
@@ -270,7 +273,7 @@ async function salin() {
       </div>
       <label class="small cek"><input v-model="hanyaKategori" type="checkbox"> HPP hanya yang berkategori</label>
     </div>
-    <p class="small muted kriteria">Masuk: nominal ≥ {{ rupiah(batas) }}; beban usaha diambil berapa pun nominalnya. Bulat ribuan = tiga angka terakhir 000 (pola 000.000 dan 000.000.000 ikut masuk; 10.250.000 masuk, 10.000.800 tidak); jutaan = enam angka terakhir 000.000; miliaran = sembilan angka terakhir 000.000.000. Dibuang: setoran tunai, refund/pengembalian dana, pindah buku/pemindahan dana. HPP yang remark-nya menyebut {{ KATEGORI_HPP.map(k => k[0]).join(', ') }} diberi tanda kategori dan didahulukan. Debit untuk {{ KATEGORI_BEBAN.map(k => k[0].replace(/^Beban /, '').toLowerCase()).join('; ') }} masuk beban usaha; debit lain masuk HPP (tanpa kata kunci: vendor bila penerimanya badan usaha, perorangan bila orang).</p>
+    <p class="small muted kriteria">Masuk: pendapatan ≥ {{ rupiah(batasK) }}, HPP ≥ {{ rupiah(batasD) }}; beban usaha diambil berapa pun nominalnya. Bulat ribuan = tiga angka terakhir 000 (pola 000.000 dan 000.000.000 ikut masuk; 10.250.000 masuk, 10.000.800 tidak); jutaan = enam angka terakhir 000.000; miliaran = sembilan angka terakhir 000.000.000. Dibuang: setoran tunai, refund/pengembalian dana, pindah buku/pemindahan dana. HPP yang remark-nya menyebut {{ KATEGORI_HPP.map(k => k[0]).join(', ') }} diberi tanda kategori dan didahulukan. Debit untuk {{ KATEGORI_BEBAN.map(k => k[0].replace(/^Beban /, '').toLowerCase()).join('; ') }} masuk beban usaha; debit lain masuk HPP (tanpa kata kunci: vendor bila penerimanya badan usaha, perorangan bila orang).</p>
 
     <template v-if="nTrx">
       <div class="lengkap small">
@@ -284,7 +287,7 @@ async function salin() {
         </details>
         <details>
           <summary>Dibuang: {{ Object.entries(buang.hitung).map(([a, n]) => `${a} ${n}`).join(', ') || 'tidak ada' }}</summary>
-          <p class="muted">Daftar di bawah hanya yang nominalnya ≥ {{ rupiah(batas) }}, supaya bisa dicek tidak ada yang salah buang.</p>
+          <p class="muted">Daftar di bawah hanya yang nominalnya di atas minimal (pendapatan {{ rupiah(batasK) }}, HPP {{ rupiah(batasD) }}), supaya bisa dicek tidak ada yang salah buang.</p>
           <table v-if="buang.baris.length" class="ring">
             <thead><tr><th>Tanggal</th><th>Remark</th><th>Arah</th><th class="num">Nominal</th><th>Alasan</th></tr></thead>
             <tbody>
@@ -361,7 +364,8 @@ header p{margin:0}
 .field.pct{min-width:0;width:64px}
 .field.wajib{border-color:var(--strong);background:var(--strong-bg)}
 .field.pilih{min-width:0;width:auto}
-.baris-target{display:flex;gap:10px;align-items:center}
+.baris-target{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.baris-target > label{white-space:nowrap}
 .grid-pos{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:6px 12px}
 .grid-pos label{justify-content:space-between}
 .ring .pos th{font-weight:normal;padding-left:18px}
