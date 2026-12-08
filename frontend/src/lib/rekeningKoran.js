@@ -673,6 +673,7 @@ export function barisExcel(bagian, { berkas = [], dibuat = new Date(), opsi = {}
   const kepala = notepadSampling({}, { berkas, dibuat, opsi, kelengkapan }).split('\r\n').filter(Boolean)
   const lembar = [{ nama: 'Info', baris: kepala.map(l => [l]), lebar: [120] }]
   for (const [k, nama, kol] of [['pendapatan', 'Pendapatan', 'Credit'], ['hpp', 'HPP', 'Debit'], ['beban', 'Beban Usaha', 'Debit']]) {
+    if (bagian && bagian[k] === null) continue   // bagian tidak dipakai (mis. beban usaha tidak dicentang)
     const semua = bagian?.[k]?.rows || []
     // Lebih dari satu bank: satu sheet per bank (mis. "Pendapatan BRI", "Pendapatan BSI").
     const banks = bankDari(semua)
@@ -748,7 +749,7 @@ export function notepadSampling(bagian, { berkas = [], dibuat = new Date(), opsi
   if (o.dari || o.sampai) L.push(`Periode  : ${o.dari ? fmt(o.dari) : 'awal'} s.d. ${o.sampai ? fmt(o.sampai) : 'akhir'}`)
   const kK = o.kelipatan ?? o.bulatK, kD = o.kelipatan ?? o.bulatD, kB = o.kelipatan ?? o.bulatB ?? o.bulatD
   const minTeks = n => n > 0 ? rupiah(n) : 'tidak dipakai'
-  L.push(`Kriteria : minimal pendapatan ${minTeks(o.besarK ?? o.besar)}; minimal HPP ${minTeks(o.besarD ?? o.besar)}; beban usaha tanpa minimal; bulat pendapatan: ${namaBulat(kK)}; bulat HPP: ${namaBulat(kD)}; bulat beban usaha: ${namaBulat(kB)}${o.umroh ? `; di bawah ${rupiah(o.kecil)} bila keterangan umroh` : ''}`)
+  L.push(`Kriteria : minimal pendapatan ${minTeks(o.besarK ?? o.besar)}; minimal HPP ${minTeks(o.besarD ?? o.besar)}${bagian.beban === null ? '' : '; beban usaha tanpa minimal'}; bulat pendapatan: ${namaBulat(kK)}; bulat HPP: ${namaBulat(kD)}${bagian.beban === null ? '; beban usaha tidak dipakai' : `; bulat beban usaha: ${namaBulat(kB)}`}${o.umroh ? `; di bawah ${rupiah(o.kecil)} bila keterangan umroh` : ''}`)
   L.push('Tidak dimasukkan: setoran tunai, refund/pengembalian dana, pindah buku/pemindahan dana, transaksi haji (hanya umroh)')
   if (kelengkapan) {
     const kl = kelengkapan

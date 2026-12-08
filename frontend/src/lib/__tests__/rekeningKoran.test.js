@@ -641,3 +641,14 @@ describe('sampel tidak dipakai', () => {
     expect(txt).not.toContain('target null')
   })
 })
+
+describe('beban usaha opsional', () => {
+  it('beban null: tidak ada bagian BEBAN USAHA di Notepad dan Excel', () => {
+    const rows = saringSampling([{ tgl: '05/02/2025', ket: 'TRF MASUK', nominal: 10_000_000, arah: 'K' }])
+    const bag = { pendapatan: { rows }, hpp: { rows: [] }, beban: null }
+    expect(notepadSampling(bag)).not.toContain('BEBAN USAHA')
+    expect(notepadSampling(bag)).toContain('; beban usaha tidak dipakai')
+    expect(notepadSampling(bag)).not.toContain('bulat beban usaha')
+    expect(barisExcel(bag).map(x => x.nama)).toEqual(['Info', 'Pendapatan', 'HPP'])
+  })
+})
