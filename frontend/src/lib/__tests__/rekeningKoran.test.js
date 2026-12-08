@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseAngka, bacaTanggal, deteksiBank, tebakTahun, trxDariBaris, trxDariTabel, bacaCsv, namaDariKet,
   saringSampling, notepadSampling, susunBaris, bankDiKet, kategoriHpp, pilihTarget, urutkan, kopTeks,
-  bacaRekening, periksaRekening, ringkasPeriksa } from '../rekeningKoran.js'
+  bacaRekening, periksaRekening, ringkasPeriksa, alasanBuang, rincianBuang, buangGanda, bulanKosong, namaBulan } from '../rekeningKoran.js'
 
 describe('parseAngka', () => {
   it('format Inggris dan Indonesia', () => {
@@ -270,5 +270,48 @@ describe('periksaRekening (kesinambungan saldo)', () => {
   it('contoh BCA di atas nyambung', () => {
     const { trx, info } = bacaRekening(BCA, { tahun: 2025 })
     expect(periksaRekening(trx, info).putus).toEqual([])
+  })
+})
+
+describe('kelengkapan: dibuang, ganda, bulan kosong', () => {
+  const t = (tgl, ket, nominal, arah = 'K', saldo = null) => ({ tgl, ket, nominal, arah, saldo })
+  it('alasan dibuang', () => {
+    expect(alasanBuang(t('02/01/2025', 'SETORAN TUNAI CABANG', 10e6))).toBe('setoran tunai')
+    expect(alasanBuang(t('02/01/2025', 'PEMINDAHBUKUAN KE GIRO', 10e6))).toBe('pindah buku')
+    expect(alasanBuang(t('02/01/2025', 'REFUND JAMAAH', 10e6, 'D'))).toBe('refund')
+    expect(alasanBuang(t('02/01/2024', 'TRF PT A', 10e6))).toBe('di luar periode')
+    expect(alasanBuang(t('02/01/2025', 'TRF PT A', 4e6))).toBe('di bawah minimal')
+    expect(alasanBuang(t('02/01/2025', 'TRF PT A', 10_000_800))).toBe('tidak bulat')
+    expect(alasanBuang(t('02/01/2025', 'TRF PT A', 10e6, ''))).toBe('arah tak terbaca')
+    expect(alasanBuang(t('02/01/2025', 'TRF PT A', 10e6, 'D'), { hanyaKategori: true })).toBe('HPP tanpa kategori')
+    expect(alasanBuang(t('02/01/2025', 'TRF PT A', 10e6))).toBe('')
+  })
+  it('rincian: hitung per alasan, daftar hanya yang >= minimal', () => {
+    const r = rincianBuang([t('02/01/2025', 'SETORAN TUNAI', 20e6), t('03/01/2025', 'TRF', 1e6), t('04/01/2025', 'TRF', 12_500_000), t('05/01/2025', 'TRF', 9e6)])
+    expect(r.hitung).toEqual({ 'setoran tunai': 1, 'di bawah minimal': 1, 'tidak bulat': 1 })
+    expect(r.baris.map(x => [x.tgl, x.alasanBuang])).toEqual([['02/01/2025', 'setoran tunai'], ['04/01/2025', 'tidak bulat']])
+  })
+  it('ganda antar berkas dibuang dari berkas kemudian; dalam satu berkas tidak', () => {
+    const a = t('31/03/2025', 'TRF PT A', 10e6, 'K', 50e6), b = t('01/04/2025', 'TRF PT B', 7e6, 'K', 57e6)
+    const g = buangGanda([
+      { nama: 'jan-mar.pdf', trx: [a, { ...a }] },
+      { nama: 'mar-jun.pdf', trx: [{ ...a, ket: 'TRF  PT A' }, b] },
+    ])
+    expect(g.perBerkas.map(x => x.length)).toEqual([2, 1])
+    expect(g.ganda).toHaveLength(1)
+    expect(g.ganda[0]).toMatchObject({ berkas: 'mar-jun.pdf', sama: 'jan-mar.pdf' })
+  })
+  it('bulan kosong dalam periode', () => {
+    const trx = ['15/01/2025', '02/02/2025', '30/04/2025'].map(d => t(d, 'X', 1))
+    expect(bulanKosong(trx, '2025-01-01', '2025-05-31')).toEqual(['2025-03', '2025-05'])
+    expect(bulanKosong(trx, '2025-01-01', '2025-02-28')).toEqual([])
+    expect(namaBulan('2025-03')).toBe('Mar 2025')
+  })
+  it('kepala Notepad memuat kelengkapan', () => {
+    const teks = notepadSampling({ pendapatan: { rows: [] }, hpp: { rows: [] } },
+      { kelengkapan: { bulanKosong: ['2025-03'], ganda: 2, dibuang: { refund: 3 } } })
+    expect(teks).toContain('TIDAK ADA transaksi di Mar 2025')
+    expect(teks).toContain('Ganda    : 2 transaksi')
+    expect(teks).toContain('Dibuang  : refund 3')
   })
 })

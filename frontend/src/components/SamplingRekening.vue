@@ -5,7 +5,7 @@
 // (lib/rekeningKoran.js); berkas tidak dikirim ke server.
 import { computed, ref } from 'vue'
 import { SAMPLING, KATEGORI_HPP, susunBaris, bacaRekening, trxDariTabel, bacaCsv, deteksiBank, kopTeks, tebakTahun,
-  saringSampling, pilihTarget, urutkan, notepadSampling, periksaRekening, ringkasPeriksa, rupiah, parseAngka } from '../lib/rekeningKoran.js'
+  saringSampling, pilihTarget, urutkan, notepadSampling, periksaRekening, ringkasPeriksa, rincianBuang, buangGanda, bulanKosong, namaBulan, rupiah, parseAngka } from '../lib/rekeningKoran.js'
 
 // Nominal minimal diketik (mis. 5.000.000); kosong atau tidak terbaca = 0, semua nominal bulat jutaan masuk.
 const batasTeks = ref(SAMPLING.besar.toLocaleString('id-ID'))
@@ -108,7 +108,16 @@ async function bacaUlang() { for (const b of berkas.value.filter(x => x.terkunci
 
 const opsi = computed(() => ({ besar: batas.value, dari: dari.value, sampai: sampai.value,
   hanyaKategori: hanyaKategori.value }))
-const semua = computed(() => berkas.value.flatMap(b => saringSampling(b.trx, opsi.value).map(r => ({ ...r, bank: bank.value }))))
+// Transaksi yang sama di dua berkas (periode tumpang tindih) dihitung sekali.
+const unik = computed(() => buangGanda(berkas.value))
+const trxUnik = computed(() => unik.value.perBerkas.flat())
+const semua = computed(() => saringSampling(trxUnik.value, opsi.value).map(r => ({ ...r, bank: bank.value })))
+// Kelengkapan: bulan tanpa transaksi dalam periode, transaksi ganda, dan yang dibuang beserta alasannya.
+const kosong = computed(() => bulanKosong(trxUnik.value, dari.value, sampai.value))
+const buang = computed(() => rincianBuang(trxUnik.value, opsi.value))
+const nBuang = computed(() => Object.values(buang.value.hitung).reduce((a, n) => a + n, 0))
+const kelengkapan = computed(() => ({ bulanKosong: kosong.value, ganda: unik.value.ganda.length, dibuang: buang.value.hitung,
+  total: trxUnik.value.length, lolos: semua.value.length }))
 const bagian = computed(() => {
   const susun = (arah, totalTeks, persenTeks) => {
     const total = parseAngka(totalTeks) || 0
@@ -119,7 +128,7 @@ const bagian = computed(() => {
   }
   return { pendapatan: susun('K', totalPendapatan.value, persenPendapatan.value), hpp: susun('D', totalHpp.value, persenHpp.value) }
 })
-const teks = computed(() => berkas.value.length ? notepadSampling(bagian.value, { berkas: berkas.value.map(b => ({ ...b, bank: bank.value })), opsi: opsi.value }) : '')
+const teks = computed(() => berkas.value.length ? notepadSampling(bagian.value, { berkas: berkas.value.map(b => ({ ...b, bank: bank.value })), opsi: opsi.value, kelengkapan: kelengkapan.value }) : '')
 const nTrx = computed(() => berkas.value.reduce((s, b) => s + b.jumlah, 0))
 const jumlahDari = rows => rows.reduce((s, r) => s + r.nominal, 0)
 const pct = (a, b) => b > 0 ? `${(a / b * 100).toLocaleString('id-ID', { maximumFractionDigits: 1 })}%` : ''
@@ -204,6 +213,29 @@ async function salin() {
     <p class="small muted kriteria">Masuk: nominal ≥ {{ rupiah(batas) }} yang bulat jutaan, enam angka terakhir harus 000.000 (10.000.000 masuk; 10.000.100, 10.000.800, 10.000.999, atau 10.500.000 tidak). Dibuang: setoran tunai, refund/pengembalian dana, pindah buku/pemindahan dana. HPP yang remark-nya menyebut {{ KATEGORI_HPP.map(k => k[0]).join(', ') }} diberi tanda kategori dan didahulukan.</p>
 
     <template v-if="nTrx">
+      <div class="lengkap small">
+        <p>{{ trxUnik.length }} transaksi terbaca{{ unik.ganda.length ? ' (setelah ganda dibuang)' : '' }} = {{ semua.length }} lolos saringan + {{ nBuang }} dibuang.</p>
+        <p :class="kosong.length ? 'err' : 'ok'">{{ kosong.length
+          ? `Tidak ada transaksi di ${kosong.map(namaBulan).join(', ')}: rekening koran bulan itu belum diunggah atau gagal dibaca.`
+          : 'Semua bulan dalam periode ada transaksinya.' }}</p>
+        <details v-if="unik.ganda.length">
+          <summary class="err">{{ unik.ganda.length }} transaksi sama muncul di dua berkas (periode tumpang tindih), dihitung sekali</summary>
+          <ul><li v-for="(t, i) in unik.ganda" :key="i">{{ t.tgl }} · {{ (t.ket || '').slice(0, 60) }} · {{ rupiah(t.nominal) }}: di {{ t.berkas }}, sama dengan {{ t.sama }}</li></ul>
+        </details>
+        <details>
+          <summary>Dibuang: {{ Object.entries(buang.hitung).map(([a, n]) => `${a} ${n}`).join(', ') || 'tidak ada' }}</summary>
+          <p class="muted">Daftar di bawah hanya yang nominalnya ≥ {{ rupiah(batas) }}, supaya bisa dicek tidak ada yang salah buang.</p>
+          <table v-if="buang.baris.length" class="ring">
+            <thead><tr><th>Tanggal</th><th>Remark</th><th>Arah</th><th class="num">Nominal</th><th>Alasan</th></tr></thead>
+            <tbody>
+              <tr v-for="(t, i) in buang.baris" :key="i">
+                <td>{{ t.tgl }}</td><td>{{ (t.ket || '').slice(0, 70) }}</td><td>{{ t.arah === 'K' ? 'credit' : t.arah === 'D' ? 'debit' : '?' }}</td>
+                <td class="num">{{ rupiah(t.nominal) }}</td><td>{{ t.alasanBuang }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </details>
+      </div>
       <table class="ring small">
         <thead><tr><th></th><th class="num">Lolos saringan</th><th class="num">Sampel</th><th class="num">Target</th><th class="num">% dari total</th></tr></thead>
         <tbody>
@@ -263,6 +295,8 @@ header p{margin:0}
 .periksa.tak-teruji{color:var(--ink-2)}
 .periksa ul{margin:0;padding-left:16px;color:var(--ink)}
 .ring{border-collapse:collapse;max-width:760px}
+.lengkap{display:grid;gap:4px}.lengkap p{margin:0}.lengkap .ok{color:var(--good)}
+.lengkap summary{cursor:pointer}.lengkap ul{margin:4px 0;padding-left:18px}.lengkap .ring{margin-top:4px}
 .ring th,.ring td{padding:5px 10px;border-bottom:1px solid var(--rule-2);text-align:left}
 .ring thead th{color:var(--ink-2);font-weight:600}
 .num{text-align:right;font-family:var(--f-data)}
