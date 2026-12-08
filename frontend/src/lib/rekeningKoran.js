@@ -146,6 +146,33 @@ export function kopTeks(baris) {
   return out.join('\n')
 }
 
+// Nomor rekening dari kop ("No. Rekening : 0123-01-000123-30-1", "Account No 1234567890") atau, bila tidak ada, deretan
+// angka 8-20 digit di nama berkas. Hasil apa adanya (tanda hubung dipertahankan) atau ''.
+export function nomorRekening(teks) {
+  const t = String(teks || '').replace(/\s+/g, ' ')
+  const m = t.match(/(?:NO(?:MOR)?\.?\s*(?:REK(?:ENING)?|ACC(?:OUNT)?|A\/C)|ACCOUNT\s*(?:NO|NUMBER)\.?|NOMOR\s*REKENING|REKENING)\s*[:.]?\s*(\d[\d .-]{6,26}\d)/i)
+  if (m) {
+    const n = m[1].trim().replace(/\s+/g, ' ')
+    const digit = n.replace(/\D/g, '')
+    if (digit.length >= 8 && digit.length <= 20) return /[ ]/.test(n) && !/-/.test(n) ? digit : n
+  }
+  const f = t.match(/(?:^|\D)(\d{8,20})(?!\d)/)
+  return f ? f[1] : ''
+}
+// Label akun untuk pengelompokan hasil: bank + nomor rekening (dua rekening di bank yang sama dipisah).
+export const akunDari = r => [r?.bank, r?.rekening].filter(Boolean).join(' ')
+// Nama bank lengkap untuk hasil (kode yang tidak dikenal ditulis apa adanya).
+const NAMA_BANK = { BCA: 'Bank Central Asia', MANDIRI: 'Bank Mandiri', BRI: 'Bank Rakyat Indonesia', BNI: 'Bank Negara Indonesia',
+  BSI: 'Bank Syariah Indonesia', 'CIMB NIAGA': 'Bank CIMB Niaga', PERMATA: 'Bank Permata', DANAMON: 'Bank Danamon',
+  BTN: 'Bank Tabungan Negara', OCBC: 'Bank OCBC NISP', MAYBANK: 'Maybank Indonesia', PANIN: 'Bank Panin', MEGA: 'Bank Mega',
+  BJB: 'Bank BJB', SEABANK: 'SeaBank', JAGO: 'Bank Jago', MUAMALAT: 'Bank Muamalat' }
+export const namaBankLengkap = kode => {
+  const k = String(kode || '').trim(), n = NAMA_BANK[k.toUpperCase()]
+  return n ? (n.toUpperCase().includes(k.toUpperCase()) ? n : `${n} (${k.toUpperCase()})`) : k
+}
+// "Bank Syariah Indonesia (BSI), rekening 7009998887".
+export const labelAkun = r => `${namaBankLengkap(r?.bank) || '(bank belum diisi)'}${r?.rekening ? `, rekening ${r.rekening}` : ''}`
+
 export function tebakTahun(teks) {
   const t = String(teks || '')
   const m = /PERIODE[^\n]{0,60}?\b(20\d{2})\b/i.exec(t) || /\b(20\d{2})\b/.exec(t)
@@ -621,7 +648,7 @@ const serialExcel = tgl => {
   return y ? (Date.UTC(y, m - 1, d) - Date.UTC(1899, 11, 30)) / 86400000 : null
 }
 const KOLOM_XL = 'ABCDEFGH'
-function sheetXml(baris, lebar) {
+function sheetXml(baris, lebar, beku = 1) {
   const sel = (v, r, c) => {
     const ref = KOLOM_XL[c] + r
     if (v == null || v === '') return ''
@@ -632,7 +659,7 @@ function sheetXml(baris, lebar) {
   }
   const rows = baris.map((b, i) => `<row r="${i + 1}">${b.map((v, c) => sel(v, i + 1, c)).join('')}</row>`).join('')
   const cols = lebar.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${cols}</cols><sheetData>${rows}</sheetData></worksheet>`
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="${beku}" topLeftCell="A${beku + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${cols}</cols><sheetData>${rows}</sheetData></worksheet>`
 }
 // Isi sheet sebagai baris sel (untuk diuji tanpa membuka zip).
 export function barisExcel(bagian, { berkas = [], dibuat = new Date(), opsi = {}, kelengkapan = null } = {}) {
@@ -642,16 +669,21 @@ export function barisExcel(bagian, { berkas = [], dibuat = new Date(), opsi = {}
     const semua = bagian?.[k]?.rows || []
     // Lebih dari satu bank: satu sheet per bank (mis. "Pendapatan BRI", "Pendapatan BSI").
     const banks = bankDari(semua)
-    const grup = banks.length > 1 ? banks.map(bk => [`${nama} ${bk || 'tanpa bank'}`.slice(0, 31), semua.filter(r => (r.bank || '') === bk)]) : [[nama, semua]]
+    // Nama sheet maks. 31 karakter: bank + 4 digit akhir rekening (nomor lengkap ada di sheet Info).
+    const namaSheet = bk => { const r = semua.find(x => akunDari(x) === bk); return `${nama} ${r?.bank || 'tanpa bank'}${r?.rekening ? ` ${r.rekening.replace(/\D/g, '').slice(-4)}` : ''}`.slice(0, 31) }
+    const grup = banks.length > 1 ? banks.map(bk => [namaSheet(bk), semua.filter(r => akunDari(r) === bk)]) : [[nama, semua]]
     for (const [namaLembar, rows] of grup) {
-      const baris = [[{ v: 'Tanggal', s: 1 }, { v: 'Remark', s: 1 }, { v: kol, s: 1 }, { v: 'Kategori', s: 1 }, { v: 'Nama', s: 1 }]]
+      // Sheet per bank: baris 1 nama bank dan nomor rekening lengkap, baris 2 kepala kolom.
+      const judul = banks.length > 1 ? [[{ v: labelAkun(rows[0]), s: 1 }]] : []
+      const a = judul.length + 2
+      const baris = [...judul, [{ v: 'Tanggal', s: 1 }, { v: 'Remark', s: 1 }, { v: kol, s: 1 }, { v: 'Kategori', s: 1 }, { v: 'Nama', s: 1 }]]
       for (const r of rows) {
         const serial = serialExcel(r.tgl)
         baris.push([serial != null ? { v: serial, s: 2 } : r.tgl, remarkSingkat(r.ket), r.nominal, [r.kategori, r.alasan === 'umroh' ? 'umroh' : ''].filter(Boolean).join(', '), r.kelompok ?? namaPihak(r.ket)])
       }
-      baris.push([{ v: 'TOTAL', s: 1 }, { v: `${rows.length} transaksi`, s: 1 }, rows.length ? { rumus: `SUM(C2:C${rows.length + 1})`, v: rows.reduce((a, r) => a + r.nominal, 0), s: 4 } : { v: 0, s: 4 }, '', ''])
+      baris.push([{ v: 'TOTAL', s: 1 }, { v: `${rows.length} transaksi`, s: 1 }, rows.length ? { rumus: `SUM(C${a}:C${rows.length + a - 1})`, v: rows.reduce((x, r) => x + r.nominal, 0), s: 4 } : { v: 0, s: 4 }, '', ''])
       const lr = Math.min(100, Math.max(12, ...rows.map(r => remarkSingkat(r.ket).length)))
-      lembar.push({ nama: namaLembar, baris, lebar: [12, lr, 18, 14, 32] })
+      lembar.push({ nama: namaLembar, baris, lebar: [12, lr, 18, 14, 32], beku: judul.length + 1 })
     }
   }
   // Rekap beban usaha per pos (bila total per pos diisi).
@@ -676,7 +708,7 @@ export function berkasXlsx(bagian, info = {}) {
     // Gaya: 0 biasa, 1 tebal, 2 tanggal dd/mm/yyyy, 3 angka #,##0, 4 angka tebal.
     'xl/styles.xml': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="3" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="3" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/></cellXfs></styleSheet>',
   }
-  lembar.forEach((l, i) => { f[`xl/worksheets/sheet${i + 1}.xml`] = sheetXml(l.baris, l.lebar) })
+  lembar.forEach((l, i) => { f[`xl/worksheets/sheet${i + 1}.xml`] = sheetXml(l.baris, l.lebar, l.beku) })
   return zipSync(Object.fromEntries(Object.entries(f).map(([k, v]) => [k, strToU8(v)])))
 }
 
@@ -703,7 +735,7 @@ export function notepadSampling(bagian, { berkas = [], dibuat = new Date(), opsi
   const fmt = iso => String(iso).split('-').reverse().join('/')
   const L = ['SAMPLING REKENING KORAN', `Dibuat   : ${dibuat.toLocaleString('id-ID')}`]
   for (const b of berkas) {
-    L.push(`Berkas   : ${b.nama}${b.bank ? ` (${b.bank})` : ''}, ${b.jumlah} transaksi terbaca`)
+    L.push(`Berkas   : ${b.nama}${akunDari(b) ? ` (${labelAkun(b)})` : ''}, ${b.jumlah} transaksi terbaca`)
     if (b.periksa) L.push(`           ${ringkasPeriksa(b.periksa)}`)
   }
   if (o.dari || o.sampai) L.push(`Periode  : ${o.dari ? fmt(o.dari) : 'awal'} s.d. ${o.sampai ? fmt(o.sampai) : 'akhir'}`)
@@ -744,9 +776,9 @@ export function notepadSampling(bagian, { berkas = [], dibuat = new Date(), opsi
     const banks = bankDari(g)
     if (banks.length < 2) { tabelNotepad(L, g, kol); continue }
     for (const bk of banks) {
-      const gb = g.filter(r => (r.bank || '') === bk)
+      const gb = g.filter(r => akunDari(r) === bk)
       L.push('')
-      L.push(`--- ${judul} ${bk || '(tanpa bank)'}: ${gb.length} transaksi, total ${rupiah(gb.reduce((a, r) => a + r.nominal, 0))} ---`)
+      L.push(`--- ${judul} ${labelAkun(gb[0])}: ${gb.length} transaksi, total ${rupiah(gb.reduce((a, r) => a + r.nominal, 0))} ---`)
       tabelNotepad(L, gb, kol)
     }
     L.push(`TOTAL ${judul} SEMUA BANK: ${g.length} transaksi, ${rupiah(jumlah)}`)
@@ -754,7 +786,7 @@ export function notepadSampling(bagian, { berkas = [], dibuat = new Date(), opsi
   return L.join('\r\n') + '\r\n'
 }
 // Bank yang ada di baris hasil, urut nama (tanpa bank paling akhir).
-export const bankDari = rows => [...new Set((rows || []).map(r => r.bank || ''))].sort((a, b) => (!a) - (!b) || a.localeCompare(b))
+export const bankDari = rows => [...new Set((rows || []).map(akunDari))].sort((a, b) => (!a) - (!b) || a.localeCompare(b))
 // Tabel Notepad satu kelompok baris: kepala, baris (dengan subtotal per nama bila dikelompokkan), TOTAL.
 function tabelNotepad(L, g, kol) {
   const jumlah = g.reduce((s, r) => s + r.nominal, 0)

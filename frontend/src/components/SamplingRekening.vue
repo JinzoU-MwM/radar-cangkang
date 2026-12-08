@@ -4,7 +4,7 @@
 // debit). Sampel diarahkan ke persentase masing-masing total pendapatan dan total HPP yang diinput (bawaan 50%). Dibaca seluruhnya di browser
 // (lib/rekeningKoran.js); berkas tidak dikirim ke server.
 import { computed, ref } from 'vue'
-import { SAMPLING, KATEGORI_HPP, KATEGORI_BEBAN, POLA_BULAT, susunBaris, bacaRekening, trxDariTabel, bacaCsv, deteksiBank, kopTeks, tebakTahun,
+import { SAMPLING, KATEGORI_HPP, KATEGORI_BEBAN, POLA_BULAT, susunBaris, bacaRekening, trxDariTabel, bacaCsv, deteksiBank, kopTeks, nomorRekening, akunDari, tebakTahun,
   saringSampling, pilihTarget, pilihPerPos, urutkan, notepadSampling, berkasXlsx, periksaRekening, ringkasPeriksa, rincianBuang, buangGanda, bulanKosong, namaBulan, rupiah, parseAngka } from '../lib/rekeningKoran.js'
 
 // Nominal minimal diketik (mis. 5.000.000); kosong atau tidak terbaca = 0, semua nominal yang bulat masuk.
@@ -31,11 +31,11 @@ function sakelar(k) {
   if (baru.tanggal || baru.nominal) urut.value = baru
 }
 const berkas = ref([])          // [{ id, nama, bank (terdeteksi), jumlah, trx, galat, file }]
-// Bank per berkas: terdeteksi otomatis dari nama berkas/kop, bisa diubah di daftar berkas. Rekening koran dari beberapa
+// Bank per berkas: terdeteksi otomatis dari kop (isi rekening koran), cadangannya nama berkas; bisa diubah di daftar berkas. Rekening koran dari beberapa
 // bank boleh diunggah bersama; tiap transaksi membawa bank berkasnya.
 const perBank = computed(() => {
   const n = {}
-  for (const b of berkas.value) { const k = b.bank?.trim() || ''; n[k] = (n[k] || 0) + 1 }
+  for (const b of berkas.value) { const k = akunDari({ bank: b.bank?.trim(), rekening: b.rekening?.trim() }); n[k] = (n[k] || 0) + 1 }
   return Object.entries(n).filter(([k]) => k).sort((a, c) => c[1] - a[1])
 })
 const tanpaBank = computed(() => berkas.value.filter(b => !b.galat && b.jumlah && !b.bank?.trim()).length)
@@ -59,7 +59,9 @@ async function bacaPdf(file) {
   const baris = susunBaris(items)
   const semua = baris.map(b => b.text).join('\n')
   const { trx, info } = bacaRekening(baris, { tahun: tebakTahun(semua) })
-  return { bank: deteksiBank(file.name.toUpperCase().replace(/[_.-]/g, ' ')) || deteksiBank(kopTeks(baris)), trx, info }
+  // Bank dan nomor rekening dari isi kop rekening koran dulu; nama berkas hanya cadangan.
+  return { bank: deteksiBank(kopTeks(baris)) || deteksiBank(file.name.toUpperCase().replace(/[_.-]/g, ' ')),
+    rekening: nomorRekening(kopTeks(baris)) || nomorRekening(file.name), trx, info }
 }
 
 async function bacaTabel(file) {
@@ -69,14 +71,15 @@ async function bacaTabel(file) {
     rows = (await readXlsx(file)).map(r => r.map(v => v ?? ''))
   } else rows = bacaCsv(await file.text())
   const teks = rows.slice(0, 15).map(r => r.join(' ')).join('\n')
-  return { bank: deteksiBank(file.name.toUpperCase().replace(/[_.-]/g, ' ')) || deteksiBank(kopTeks(rows.map(r => r.join(' ')))), trx: trxDariTabel(rows, { tahun: tebakTahun(teks) }), info: {} }
+  return { bank: deteksiBank(kopTeks(rows.map(r => r.join(' ')))) || deteksiBank(file.name.toUpperCase().replace(/[_.-]/g, ' ')),
+    rekening: nomorRekening(kopTeks(rows.map(r => r.join(' ')))) || nomorRekening(file.name), trx: trxDariTabel(rows, { tahun: tebakTahun(teks) }), info: {} }
 }
 
 async function baca(b) {
   memuat.value++
   try {
     const r = /\.pdf$/i.test(b.nama) ? await bacaPdf(b.file) : await bacaTabel(b.file)
-    Object.assign(b, { bank: r.bank, jumlah: r.trx.length, trx: r.trx, terkunci: false,
+    Object.assign(b, { bank: r.bank, rekening: r.rekening, jumlah: r.trx.length, trx: r.trx, terkunci: false,
       periksa: r.trx.length ? periksaRekening(r.trx, r.info) : null,
       galat: r.trx.length ? '' : 'Tidak ada transaksi terbaca. PDF hasil scan (gambar) belum didukung; coba unduh mutasi CSV/Excel.' })
   } catch (e) {
@@ -93,7 +96,7 @@ async function tambah(files) {
   for (const f of files) {
     if (!DITERIMA.test(f.name)) continue
     berkas.value = berkas.value.filter(b => b.nama !== f.name)
-    const b = { id: ++nomor, nama: f.name, bank: '', jumlah: 0, trx: [], galat: '', terkunci: false, periksa: null, file: f }
+    const b = { id: ++nomor, nama: f.name, bank: '', rekening: '', jumlah: 0, trx: [], galat: '', terkunci: false, periksa: null, file: f }
     berkas.value.push(b)
     baru.push(berkas.value.at(-1))
   }
@@ -125,13 +128,13 @@ const opsi = computed(() => ({ besarK: batasK.value, besarD: batasD.value, bulat
   hanyaKategori: hanyaKategori.value }))
 // Transaksi yang sama di dua berkas (periode tumpang tindih) dihitung sekali.
 const unik = computed(() => buangGanda(berkas.value))
-const trxUnik = computed(() => unik.value.perBerkas.flatMap((a, i) => a.map(t => ({ ...t, bank: berkas.value[i]?.bank?.trim() || '' }))))
+const trxUnik = computed(() => unik.value.perBerkas.flatMap((a, i) => a.map(t => ({ ...t, bank: berkas.value[i]?.bank?.trim() || '', rekening: berkas.value[i]?.rekening?.trim() || '' }))))
 const semua = computed(() => saringSampling(trxUnik.value, opsi.value))
 // Kelengkapan: bulan tanpa transaksi dalam periode, transaksi ganda, dan yang dibuang beserta alasannya.
 // Bulan kosong dihitung per bank: bulan yang ada di satu bank tidak menutupi bulan yang hilang di bank lain.
 const kosongBank = computed(() => {
-  const banks = [...new Set(trxUnik.value.map(t => t.bank))]
-  return banks.map(bank => ({ bank, bulan: bulanKosong(trxUnik.value.filter(t => t.bank === bank), dari.value, sampai.value) }))
+  const banks = [...new Set(trxUnik.value.map(akunDari))]
+  return banks.map(bank => ({ bank, bulan: bulanKosong(trxUnik.value.filter(t => akunDari(t) === bank), dari.value, sampai.value) }))
     .filter(x => x.bulan.length)
 })
 const kosong = computed(() => [...new Set(kosongBank.value.flatMap(x => x.bulan))].sort())
@@ -198,7 +201,7 @@ async function salin() {
       <input id="smpsandi" v-model="sandi" type="password" class="field" autocomplete="off">
       <button type="button" class="btn" @click="bacaUlang">Baca ulang</button>
     </div>
-    <p v-if="berkas.length" class="small">Bank:
+    <p v-if="berkas.length" class="small">Bank dan rekening:
       <span v-if="perBank.length">{{ perBank.map(([k, n]) => `${k} (${n} berkas)`).join(', ') }}</span>
       <span class="muted"> · terdeteksi otomatis per berkas, ubah di daftar berkas bila keliru</span>
       <span v-if="tanpaBank" class="err"> · {{ tanpaBank }} berkas belum ada banknya: isi di daftar berkas</span></p>
@@ -214,7 +217,8 @@ async function salin() {
             <tr>
               <td class="muted num">{{ n + 1 }}.</td>
               <td>{{ b.nama }}</td>
-              <td><input v-model="b.bank" class="field bank" :class="{ wajib: !b.bank?.trim() && b.jumlah }" placeholder="bank" :aria-label="`Bank ${b.nama}`"></td>
+              <td class="akun"><input v-model="b.bank" class="field bank" :class="{ wajib: !b.bank?.trim() && b.jumlah }" placeholder="bank" :aria-label="`Bank ${b.nama}`">
+                <input v-model="b.rekening" class="field rek" placeholder="no. rekening" :aria-label="`Nomor rekening ${b.nama}`"></td>
               <td class="num muted">{{ b.jumlah }} trx</td>
               <td :class="b.galat || b.periksa?.status === 'periksa' ? 'err' : b.periksa?.status === 'cocok' ? 'ok' : 'muted'">
                 {{ b.galat ? 'gagal dibaca' : b.periksa?.status === 'cocok' ? `COCOK ${b.periksa.cocok}/${b.periksa.diuji}` : b.periksa?.status === 'periksa' ? 'PERIKSA' : b.periksa ? 'tak bisa diperiksa' : 'membaca…' }}
@@ -365,6 +369,8 @@ header p{margin:0}
 .field{min-width:180px}
 .field.kecil{min-width:0;width:110px}
 .field.bank{min-width:0;width:72px;padding:1px 6px}
+.field.rek{min-width:0;width:150px;padding:1px 6px}
+.akun{white-space:nowrap}
 .field.tgl{min-width:0;width:150px}
 .field.angka{min-width:0;width:160px;font-family:var(--f-data);text-align:right}
 .field.pct{min-width:0;width:64px}
