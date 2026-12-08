@@ -274,7 +274,7 @@ async function salin() {
       <span class="small muted">Pendapatan, HPP, dan beban usaha dihitung sendiri-sendiri: masing-masing diambil tersebar per bulan sampai mencapai persentasenya dari totalnya, atau sedikit di atasnya (tidak kurang). Ketiga total wajib diisi; untuk beban usaha isi pos yang ada di laporan (pos kosong tidak diambil). Beban penyusutan tidak ada di rekening koran.</span>
     </fieldset>
     <div class="alat">
-      <label class="small cek">Periode <input v-model="dari" type="date" class="field tgl" aria-label="Periode dari"> s.d. <input v-model="sampai" type="date" class="field tgl" aria-label="Periode sampai"></label>
+      <label class="small cek">Periode <input v-model="dari" type="date" class="field tgl" aria-label="Periode dari"> s.d. <input v-model="sampai" type="date" class="field tgl" aria-label="Periode sampai"> <span class="muted">(transaksi Desember setelah tanggal 15 tidak dimasukkan)</span></label>
       <div class="seg" role="group" aria-label="Urutkan hasil">
         <span class="small muted">Urutkan</span>
         <button v-for="[k, l] in [['tanggal', 'Tanggal'], ['nominal', 'Nominal terbesar'], ['nama', 'Nama']]" :key="k" type="button" :aria-pressed="String(urut[k])" @click="sakelar(k)">{{ l }}</button>
