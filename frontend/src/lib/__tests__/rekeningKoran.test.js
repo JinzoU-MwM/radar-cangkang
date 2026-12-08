@@ -3,6 +3,9 @@ import { parseAngka, bacaTanggal, deteksiBank, tebakTahun, trxDariBaris, trxDari
   saringSampling, notepadSampling, susunBaris, bankDiKet, kategoriHpp, pilihTarget, urutkan, kopTeks,
   bacaRekening, periksaRekening, ringkasPeriksa, alasanBuang, rincianBuang, buangGanda, bulanKosong, namaBulan } from '../rekeningKoran.js'
 
+// Aturan lama (bulat jutaan untuk keduanya) dipakai tes yang sudah ada.
+const J = { kelipatan: 1_000_000 }
+
 describe('parseAngka', () => {
   it('format Inggris dan Indonesia', () => {
     expect(parseAngka('15,000,000.00')).toBe(15000000)
@@ -72,7 +75,7 @@ describe('trxDariBaris (BCA)', () => {
     expect(trx[6]).toMatchObject({ nominal: 25000000, arah: 'D' })
   })
   it('saring: bulat ≥5 jt; tanpa setor tunai, pindah buku, refund, angka berekor', () => {
-    const h = saringSampling(trx)
+    const h = saringSampling(trx, J)
     expect(h.map(r => [r.tgl, r.nama, r.nominal, r.arah])).toEqual([
       ['02/11/2025', 'ANDI SUSANTO', 15000000, 'K'],
       ['08/11/2025', 'PT TRAVEL BERKAH', 25000000, 'D'],
@@ -81,7 +84,7 @@ describe('trxDariBaris (BCA)', () => {
     // 12,5 jt tidak bulat pada kelipatan 1 jt, tetapi bulat pada kelipatan 500 rb.
     expect(saringSampling(trx, { kelipatan: 500_000 }).map(r => r.nominal)).toContain(12500000)
     // Opsi lama: umroh di bawah batas.
-    expect(saringSampling(trx, { umroh: true }).map(r => r.nominal)).toContain(2500000)
+    expect(saringSampling(trx, { umroh: true, ...J }).map(r => r.nominal)).toContain(2500000)
     expect(saringSampling(trx, { arah: 'K' }).map(r => r.nominal)).toEqual([15000000, 6000000])
     // Kategori HPP dari remark ("TRAVEL" = vendor).
     expect(h[1].kategori).toBe('vendor')
@@ -89,7 +92,7 @@ describe('trxDariBaris (BCA)', () => {
   it('periode: di luar 2025 atau tanpa tahun tidak masuk', () => {
     expect(saringSampling(trxDariBaris(BCA, { tahun: 2026 }))).toEqual([])
     expect(saringSampling(trxDariBaris(BCA.slice(1)))).toEqual([])
-    expect(saringSampling(trxDariBaris(BCA, { tahun: 2026 }), { dari: '', sampai: '' })).toHaveLength(3)
+    expect(saringSampling(trxDariBaris(BCA, { tahun: 2026 }), { dari: '', sampai: '', ...J })).toHaveLength(3)
   })
 })
 
@@ -97,7 +100,15 @@ describe('bulat jutaan', () => {
   it('enam angka terakhir harus 000.000', () => {
     const t = [10_000_000, 10_000_100, 10_000_800, 10_000_999, 10_500_000, 10_000_000.5, 25_000_000]
       .map((nominal, i) => ({ tgl: `0${i + 1}/03/2025`, ket: 'TRF', nominal, arah: 'K' }))
-    expect(saringSampling(t).map(r => r.nominal)).toEqual([10_000_000, 25_000_000])
+    expect(saringSampling(t, J).map(r => r.nominal)).toEqual([10_000_000, 25_000_000])
+  })
+  it('bawaan: pendapatan bulat ribuan (000, 000.000, 000.000.000), HPP tidak harus bulat', () => {
+    const n = [10_000_000, 10_250_000, 10_000_800, 2_000_000_000, 10_000_000.5]
+    const k = n.map((nominal, i) => ({ tgl: `0${i + 1}/03/2025`, ket: 'TRF', nominal, arah: 'K' }))
+    expect(saringSampling(k).map(r => r.nominal)).toEqual([10_000_000, 10_250_000, 2_000_000_000])
+    expect(saringSampling(k.map(t => ({ ...t, arah: 'D' }))).map(r => r.nominal)).toEqual(n)
+    expect(saringSampling(k, { bulatK: 1e9 }).map(r => r.nominal)).toEqual([2_000_000_000])
+    expect(saringSampling(k.map(t => ({ ...t, arah: 'D' })), { bulatD: 1e6 }).map(r => r.nominal)).toEqual([10_000_000, 2_000_000_000])
   })
 })
 
@@ -147,38 +158,45 @@ describe('pilihTarget (±50% dari total yang diinput)', () => {
   // 12 bulan × 3 transaksi: 10, 20, 30 jt (total 720 jt).
   const rows = []
   for (let m = 1; m <= 12; m++) for (const v of [10, 20, 30]) rows.push({ tgl: `${String(v / 10).padStart(2, '0')}/${String(m).padStart(2, '0')}/2025`, ket: 'X', nominal: v * 1e6, arah: 'K' })
-  it('tidak melewati target, mendekatinya, tersebar ke semua bulan, urut tanggal', () => {
+  it('mencapai target atau sedikit di atasnya, tersebar ke semua bulan, urut tanggal', () => {
     const p = pilihTarget(rows, 720e6 * 0.5)
     const jumlah = p.reduce((s, r) => s + r.nominal, 0)
-    expect(jumlah).toBeLessThanOrEqual(360e6)
-    expect(jumlah).toBeGreaterThan(340e6)
+    expect(jumlah).toBeGreaterThanOrEqual(360e6)
+    expect(jumlah).toBeLessThan(360e6 + 10e6)
     expect(new Set(p.map(r => r.tgl.slice(3, 5))).size).toBe(12)
     const kunci = p.map(r => r.tgl.split('/').reverse().join(''))
     expect(kunci).toEqual([...kunci].sort())
   })
   it('yang berkategori didahulukan; tanpa target semua baris', () => {
     const r = [{ tgl: '01/01/2025', nominal: 30e6, kategori: '' }, { tgl: '02/01/2025', nominal: 20e6, kategori: 'hotel' }]
-    expect(pilihTarget(r, 25e6).map(x => x.kategori)).toEqual(['hotel'])
+    expect(pilihTarget(r, 20e6).map(x => x.kategori)).toEqual(['hotel'])
+    // Kurang 5 jt setelah yang muat diambil: ditutup transaksi berikutnya, tidak berhenti di bawah target.
+    expect(pilihTarget(r, 25e6)).toHaveLength(2)
     expect(pilihTarget(r, 0)).toHaveLength(2)
   })
-  it('contoh laporan: pendapatan Rp24.461.797.500, sampel paling banyak 50%', () => {
+  it('contoh laporan: pendapatan Rp24.461.797.500, sampel 50% atau sedikit di atasnya', () => {
     const banyak = Array.from({ length: 400 }, (_, i) => ({ tgl: `${String(i % 28 + 1).padStart(2, '0')}/${String(i % 12 + 1).padStart(2, '0')}/2025`, nominal: (5 + (i * 7) % 90) * 1e6, arah: 'K' }))
     const target = 24_461_797_500 * 0.5
     const jumlah = pilihTarget(banyak, target).reduce((s, r) => s + r.nominal, 0)
-    expect(jumlah).toBeLessThanOrEqual(target)
-    expect(jumlah).toBeGreaterThan(target - 5e6)
+    expect(jumlah).toBeGreaterThanOrEqual(target)
+    expect(jumlah).toBeLessThan(target + 5e6)
+  })
+  it('transaksi tidak cukup: semua diambil', () => {
+    const r = [{ tgl: '01/01/2025', nominal: 10e6 }, { tgl: '01/02/2025', nominal: 20e6 }]
+    expect(pilihTarget(r, 100e6)).toHaveLength(2)
   })
 })
 
 describe('notepad', () => {
   const trx = trxDariBaris(BCA, { tahun: 2025 })
   it('PENDAPATAN: Tanggal | Remark | Credit; HPP: Tanggal | Remark | Debit; CRLF', () => {
-    const h = saringSampling(trx)
+    const h = saringSampling(trx, J)
     const pend = h.filter(r => r.arah === 'K'), hpp = h.filter(r => r.arah === 'D')
     const txt = notepadSampling({ pendapatan: { rows: pend, total: 42e6, target: 21e6 }, hpp: { rows: hpp, total: 100e6, persen: 25, target: 25e6 } },
       { berkas: [{ nama: 'bca-nov.pdf', bank: 'BCA', jumlah: trx.length }], dibuat: new Date(2026, 11, 8) })
     expect(txt).toContain('\r\n')
     expect(txt).toContain('Periode  : 01/01/2025 s.d. 31/12/2025')
+    expect(notepadSampling({}, {})).toContain('bulat pendapatan: ribuan (000); bulat HPP: tidak harus')
     expect(txt).toMatch(/=== PENDAPATAN: 2 transaksi, total Rp21\.000\.000 ===/)
     expect(txt).toContain('Total pendapatan diinput Rp42.000.000, target 50% = Rp21.000.000; sampel 50% dari total')
     expect(txt).toMatch(/Tanggal\s+\| Remark\s+\|\s+Credit/)
@@ -287,7 +305,7 @@ describe('kelengkapan: dibuang, ganda, bulan kosong', () => {
     expect(alasanBuang(t('02/01/2025', 'TRF PT A', 10e6))).toBe('')
   })
   it('rincian: hitung per alasan, daftar hanya yang >= minimal', () => {
-    const r = rincianBuang([t('02/01/2025', 'SETORAN TUNAI', 20e6), t('03/01/2025', 'TRF', 1e6), t('04/01/2025', 'TRF', 12_500_000), t('05/01/2025', 'TRF', 9e6)])
+    const r = rincianBuang([t('02/01/2025', 'SETORAN TUNAI', 20e6), t('03/01/2025', 'TRF', 1e6), t('04/01/2025', 'TRF', 12_500_000), t('05/01/2025', 'TRF', 9e6)], J)
     expect(r.hitung).toEqual({ 'setoran tunai': 1, 'di bawah minimal': 1, 'tidak bulat': 1 })
     expect(r.baris.map(x => [x.tgl, x.alasanBuang])).toEqual([['02/01/2025', 'setoran tunai'], ['04/01/2025', 'tidak bulat']])
   })

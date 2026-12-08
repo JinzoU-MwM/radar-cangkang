@@ -2,8 +2,9 @@
 // Semua berjalan di browser; berkas tidak dikirim ke server. Kriteria (permintaan tim, 8 Des 2026):
 // - pendapatan = transaksi credit, HPP = transaksi debit; format: tanggal | remark | credit/debit, urut tanggal;
 // - periode 1 Jan–31 Des 2025 (bisa diubah);
-// - nominal ≥ Rp5.000.000 yang bulat jutaan: enam angka terakhir 000.000 (10.000.100, 10.000.800, 10.000.999, dan
-//   10.500.000 tidak masuk; opsi.kelipatan hanya untuk uji);
+// - nominal ≥ Rp5.000.000; pendapatan harus bulat ribuan: tiga angka terakhir 000 (pola 000.000 dan 000.000.000 ikut
+//   masuk; 10.000.800 tidak), HPP tidak harus bulat (permintaan tim, 8 Des 2026). Kelipatan per arah bisa diubah:
+//   opsi.bulatK / opsi.bulatD (1e9 miliaran, 1e6 jutaan, 1e3 ribuan, 0 tidak harus); opsi.kelipatan menimpa keduanya;
 // - setoran tunai, refund/pengembalian dana, dan pindah buku/pemindahan dana tidak dimasukkan;
 // - HPP: transaksi tiket/PNR, hotel, perlengkapan, visa, land arrangement (LA), manasik, dan vendor diberi kategori
 //   dan didahulukan (opsi.hanyaKategori: hanya yang berkategori);
@@ -11,7 +12,7 @@
 //   diinput, dihitung terpisah (pilihTarget).
 // Opsi lama: transaksi di bawah batas yang menyebut umroh (opsi.umroh, bawaan mati).
 
-export const SAMPLING = { besar: 5_000_000, kelipatan: 1_000_000, kecil: 5_000_000, umroh: false, dari: '2025-01-01', sampai: '2025-12-31', persen: 50 }
+export const SAMPLING = { besar: 5_000_000, kelipatan: null, bulatK: 1_000, bulatD: 0, kecil: 5_000_000, umroh: false, dari: '2025-01-01', sampai: '2025-12-31', persen: 50 }
 
 // Kategori HPP dari remark (urutan = prioritas tampil).
 export const KATEGORI_HPP = [
@@ -356,7 +357,11 @@ export function bankDiKet(ket, bankRek = '') {
   return ''
 }
 
-export const bulat = (v, kelipatan = SAMPLING.kelipatan) => Math.abs(v % kelipatan) < 0.005
+export const bulat = (v, kelipatan = 1_000_000) => !kelipatan || Math.abs(v % kelipatan) < 0.005
+// Kelipatan bulat untuk satu transaksi: opsi.kelipatan bila diisi, selain itu per arah (credit/debit).
+const kelipatanDi = (t, o) => o.kelipatan ?? (t.arah === 'K' ? o.bulatK : o.bulatD)
+export const POLA_BULAT = [[1e9, 'miliaran (000.000.000)'], [1e6, 'jutaan (000.000)'], [1e3, 'ribuan (000)'], [0, 'tidak harus']]
+const namaBulat = k => POLA_BULAT.find(p => p[0] === (k || 0))?.[1] || `kelipatan ${rupiah(k)}`
 export const dikecualikan = t => KECUALI_RX.test(t.ket || '') || REFUND_RX.test(t.ket || '')
 const tglIso = s => { const [d, m, y] = String(s).split('/'); return y ? `${y}-${m}-${d}` : '' }
 
@@ -368,7 +373,7 @@ export function saringSampling(trx, opsi = {}) {
   for (const t of trx || []) {
     if (o.arah && t.arah !== o.arah) continue
     if (alasanBuang(t, o)) continue
-    const alasan = t.nominal >= o.besar && bulat(t.nominal, o.kelipatan) ? 'besar' : 'umroh'
+    const alasan = t.nominal >= o.besar && bulat(t.nominal, kelipatanDi(t, o)) ? 'besar' : 'umroh'
     out.push({ ...t, nama: namaDariKet(t.ket), kategori: t.arah === 'D' ? kategoriHpp(t.ket) : '', alasan })
   }
   return out
@@ -389,7 +394,7 @@ export function alasanBuang(t, opsi = {}) {
   const umroh = o.umroh && t.nominal < o.kecil && UMROH_RX.test(ket)
   if (!umroh) {
     if (t.nominal < o.besar) return 'di bawah minimal'
-    if (!bulat(t.nominal, o.kelipatan)) return 'tidak bulat'
+    if (!bulat(t.nominal, kelipatanDi(t, o))) return 'tidak bulat'
   }
   if (o.hanyaKategori && t.arah === 'D' && !kategoriHpp(ket)) return 'HPP tanpa kategori'
   return ''
@@ -449,10 +454,11 @@ export function bulanKosong(trx, dari, sampai) {
   return out
 }
 
-// Pilih sampel yang jumlahnya mendekati target (mis. 50% dari total pendapatan yang diinput), tersebar per bulan:
-// bergiliran tiap bulan mengambil transaksi terbesar yang masih muat (yang berkategori HPP didahulukan), sampai
-// tidak ada lagi yang muat tanpa melewati target (bawaan tanpa toleransi: tidak lebih dari 50%). Tanpa target: semua
-// baris. Hasil urut tanggal.
+// Pilih sampel yang jumlahnya mencapai target (mis. 50% dari total pendapatan yang diinput) atau sedikit di atasnya,
+// tersebar per bulan: bergiliran tiap bulan mengambil transaksi terbesar yang masih muat (yang berkategori HPP
+// didahulukan) sampai tidak ada lagi yang muat tanpa melewati target; sisa kekurangannya ditutup dengan transaksi
+// terkecil yang cukup, supaya sampel tidak kurang dari target dan kelebihannya sekecil mungkin (permintaan tim,
+// 8 Des 2026: "50% atau lebih dari 50% dikit"). Tanpa target: semua baris. Hasil urut tanggal.
 export function pilihTarget(rows, target, { toleransi = 0 } = {}) {
   const urutTgl = a => [...a].sort((x, y) => tglKunci(x.tgl).localeCompare(tglKunci(y.tgl)))
   if (!(target > 0)) return urutTgl(rows)
@@ -475,6 +481,16 @@ export function pilihTarget(rows, target, { toleransi = 0 } = {}) {
       pilih.push(r); jumlah += r.nominal; ada = true
       if (jumlah >= target) break
     }
+  }
+  while (jumlah < target) {
+    const sisa = antre.flat()
+    if (!sisa.length) break
+    const kurang = target - jumlah
+    const cukup = sisa.filter(r => r.nominal >= kurang)
+    const r = cukup.length ? cukup.reduce((a, b) => b.nominal < a.nominal ? b : a)
+      : sisa.reduce((a, b) => b.nominal > a.nominal ? b : a)
+    for (const q of antre) { const k = q.indexOf(r); if (k >= 0) q.splice(k, 1) }
+    pilih.push(r); jumlah += r.nominal
   }
   return urutTgl(pilih)
 }
@@ -502,7 +518,8 @@ export function notepadSampling(bagian, { berkas = [], dibuat = new Date(), opsi
     if (b.periksa) L.push(`           ${ringkasPeriksa(b.periksa)}`)
   }
   if (o.dari || o.sampai) L.push(`Periode  : ${o.dari ? fmt(o.dari) : 'awal'} s.d. ${o.sampai ? fmt(o.sampai) : 'akhir'}`)
-  L.push(`Kriteria : nominal >= ${rupiah(o.besar)} yang bulat${o.kelipatan === 1_000_000 ? ' jutaan (6 angka terakhir 000.000)' : ` (kelipatan ${rupiah(o.kelipatan)})`}${o.umroh ? `; di bawah ${rupiah(o.kecil)} bila keterangan umroh` : ''}`)
+  const kK = o.kelipatan ?? o.bulatK, kD = o.kelipatan ?? o.bulatD
+  L.push(`Kriteria : nominal >= ${rupiah(o.besar)}; bulat pendapatan: ${namaBulat(kK)}; bulat HPP: ${namaBulat(kD)}${o.umroh ? `; di bawah ${rupiah(o.kecil)} bila keterangan umroh` : ''}`)
   L.push('Tidak dimasukkan: setoran tunai, refund/pengembalian dana, pindah buku/pemindahan dana')
   if (kelengkapan) {
     const kl = kelengkapan
