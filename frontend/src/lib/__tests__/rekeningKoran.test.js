@@ -296,6 +296,9 @@ describe('kelengkapan: dibuang, ganda, bulan kosong', () => {
   it('alasan dibuang', () => {
     expect(alasanBuang(t('02/01/2025', 'SETORAN TUNAI CABANG', 10e6))).toBe('setoran tunai')
     expect(alasanBuang(t('02/01/2025', 'PEMINDAHBUKUAN KE GIRO', 10e6))).toBe('pindah buku')
+    // Remark BRI terpotong: "PINDAH BUK".
+    expect(alasanBuang(t('18/07/2025', 'PT DELTA CIPTA GLOBALINDO-BSM-PINDAH BUK BRI0372', 500e6))).toBe('pindah buku')
+    expect(alasanBuang(t('18/07/2025', 'PINDAH BUKIT INDAH', 500e6))).toBe('')
     expect(alasanBuang(t('02/01/2025', 'REFUND JAMAAH', 10e6, 'D'))).toBe('refund')
     expect(alasanBuang(t('02/01/2024', 'TRF PT A', 10e6))).toBe('di luar periode')
     expect(alasanBuang(t('02/01/2025', 'TRF PT A', 4e6))).toBe('di bawah minimal')
