@@ -617,25 +617,15 @@ export function barisExcel(bagian, { berkas = [], dibuat = new Date(), opsi = {}
   const lembar = [{ nama: 'Info', baris: kepala.map(l => [l]), lebar: [120] }]
   for (const [k, nama, kol] of [['pendapatan', 'Pendapatan', 'Credit'], ['hpp', 'HPP', 'Debit'], ['beban', 'Beban Usaha', 'Debit']]) {
     const rows = bagian?.[k]?.rows || []
-    const baris = [[{ v: 'Tanggal', s: 1 }, { v: 'Remark', s: 1 }, { v: 'Nama', s: 1 }, { v: kol, s: 1 }, { v: 'Kategori', s: 1 }]]
+    const baris = [[{ v: 'Tanggal', s: 1 }, { v: 'Remark', s: 1 }, { v: kol, s: 1 }, { v: 'Kategori', s: 1 }, { v: 'Nama', s: 1 }]]
     for (const r of rows) {
       const serial = serialExcel(r.tgl)
-      baris.push([serial != null ? { v: serial, s: 2 } : r.tgl, remarkSingkat(r.ket), r.kelompok ?? namaPihak(r.ket), r.nominal, [r.kategori, r.alasan === 'umroh' ? 'umroh' : ''].filter(Boolean).join(', ')])
+      baris.push([serial != null ? { v: serial, s: 2 } : r.tgl, remarkSingkat(r.ket), r.nominal, [r.kategori, r.alasan === 'umroh' ? 'umroh' : ''].filter(Boolean).join(', '), r.kelompok ?? namaPihak(r.ket)])
     }
-    baris.push([{ v: 'TOTAL', s: 1 }, { v: `${rows.length} transaksi`, s: 1 }, '', rows.length ? { rumus: `SUM(D2:D${rows.length + 1})`, v: rows.reduce((a, r) => a + r.nominal, 0), s: 4 } : { v: 0, s: 4 }, ''])
+    baris.push([{ v: 'TOTAL', s: 1 }, { v: `${rows.length} transaksi`, s: 1 }, rows.length ? { rumus: `SUM(C2:C${rows.length + 1})`, v: rows.reduce((a, r) => a + r.nominal, 0), s: 4 } : { v: 0, s: 4 }, '', ''])
     const lr = Math.min(100, Math.max(12, ...rows.map(r => remarkSingkat(r.ket).length)))
-    lembar.push({ nama, baris, lebar: [12, lr, 32, 18, 14] })
+    lembar.push({ nama, baris, lebar: [12, lr, 18, 14, 32] })
   }
-  // Rekap per nama: jumlah transaksi dan total per pengirim (pendapatan) dan per penerima (HPP), urut total terbesar.
-  const rekap = []
-  for (const [k, judul] of [['pendapatan', 'PENDAPATAN (credit) per pengirim'], ['hpp', 'HPP (debit) per penerima'], ['beban', 'BEBAN USAHA (debit) per penerima']]) {
-    const g = kelompokNama(bagian?.[k]?.rows || [])
-    if (rekap.length) rekap.push([])
-    rekap.push([{ v: judul, s: 1 }], [{ v: 'Nama', s: 1 }, { v: 'Transaksi', s: 1 }, { v: 'Total', s: 1 }])
-    for (const x of g) rekap.push([x.nama, x.rows.length, x.total])
-    rekap.push([{ v: 'TOTAL', s: 1 }, { v: g.reduce((a, x) => a + x.rows.length, 0), s: 4 }, { v: g.reduce((a, x) => a + x.total, 0), s: 4 }])
-  }
-  lembar.push({ nama: 'Per nama', baris: rekap, lebar: [40, 12, 18] })
   return lembar
 }
 export function berkasXlsx(bagian, info = {}) {
