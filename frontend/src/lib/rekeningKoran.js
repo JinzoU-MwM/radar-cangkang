@@ -366,18 +366,85 @@ export function saringSampling(trx, opsi = {}) {
   const o = { ...SAMPLING, ...opsi }
   const out = []
   for (const t of trx || []) {
-    if (dikecualikan(t)) continue
     if (o.arah && t.arah !== o.arah) continue
-    if (o.dari || o.sampai) {
-      const iso = tglIso(t.tgl)
-      if (!iso || (o.dari && iso < o.dari) || (o.sampai && iso > o.sampai)) continue
+    if (alasanBuang(t, o)) continue
+    const alasan = t.nominal >= o.besar && bulat(t.nominal, o.kelipatan) ? 'besar' : 'umroh'
+    out.push({ ...t, nama: namaDariKet(t.ket), kategori: t.arah === 'D' ? kategoriHpp(t.ket) : '', alasan })
+  }
+  return out
+}
+
+// Kenapa transaksi tidak masuk saringan ('' = masuk). Urutan alasan: keterangan dulu, lalu periode, lalu nominal.
+export function alasanBuang(t, opsi = {}) {
+  const o = { ...SAMPLING, ...opsi }
+  const ket = t.ket || ''
+  if (/SETOR(?:AN)?\s*TUNAI|STR\s*TUNAI|CASH\s*DEPOSIT|SETOR\s*TUN/i.test(ket)) return 'setoran tunai'
+  if (KECUALI_RX.test(ket)) return 'pindah buku'
+  if (REFUND_RX.test(ket)) return 'refund'
+  if (!t.arah) return 'arah tak terbaca'
+  if (o.dari || o.sampai) {
+    const iso = tglIso(t.tgl)
+    if (!iso || (o.dari && iso < o.dari) || (o.sampai && iso > o.sampai)) return 'di luar periode'
+  }
+  const umroh = o.umroh && t.nominal < o.kecil && UMROH_RX.test(ket)
+  if (!umroh) {
+    if (t.nominal < o.besar) return 'di bawah minimal'
+    if (!bulat(t.nominal, o.kelipatan)) return 'tidak bulat'
+  }
+  if (o.hanyaKategori && t.arah === 'D' && !kategoriHpp(ket)) return 'HPP tanpa kategori'
+  return ''
+}
+
+// Rincian yang dibuang: jumlah per alasan, dan daftar yang nominalnya >= minimal (yang kecil terlalu banyak untuk
+// dicek satu per satu dan memang tidak dicari).
+export function rincianBuang(trx, opsi = {}) {
+  const o = { ...SAMPLING, ...opsi }
+  const hitung = {}, baris = []
+  for (const t of trx || []) {
+    const a = alasanBuang(t, o)
+    if (!a) continue
+    hitung[a] = (hitung[a] || 0) + 1
+    if (t.nominal >= o.besar) baris.push({ ...t, alasanBuang: a })
+  }
+  return { hitung, baris: baris.sort((x, y) => tglKunci(x.tgl).localeCompare(tglKunci(y.tgl))) }
+}
+
+// Transaksi yang sama muncul di lebih dari satu berkas (periode berkas tumpang tindih): yang di berkas kemudian
+// dibuang supaya tidak terhitung dua kali. Dalam satu berkas tidak disentuh (dua transaksi sama di hari yang sama
+// bisa sah). daftar: [{ nama, trx }] → { perBerkas: [trx unik per berkas], ganda: [{ ...t, berkas, sama }] }.
+export function buangGanda(daftar) {
+  const kunci = t => [tglKunci(t.tgl), t.arah, t.nominal, t.saldo ?? '', String(t.ket || '').toUpperCase().replace(/\s+/g, ' ').trim()].join('|')
+  const dilihat = new Map(), ganda = []
+  const perBerkas = (daftar || []).map(b => {
+    const milik = new Set()
+    const unik = []
+    for (const t of b.trx || []) {
+      const k = kunci(t)
+      const asal = dilihat.get(k)
+      if (asal != null && asal !== b.nama) ganda.push({ ...t, berkas: b.nama, sama: asal })
+      else { unik.push(t); milik.add(k) }
     }
-    const alasan = t.nominal >= o.besar && bulat(t.nominal, o.kelipatan) ? 'besar'
-      : o.umroh && t.nominal < o.kecil && UMROH_RX.test(t.ket || '') ? 'umroh' : ''
-    if (!alasan) continue
-    const kategori = t.arah === 'D' ? kategoriHpp(t.ket) : ''
-    if (o.hanyaKategori && t.arah === 'D' && !kategori) continue
-    out.push({ ...t, nama: namaDariKet(t.ket), kategori, alasan })
+    for (const k of milik) if (!dilihat.has(k)) dilihat.set(k, b.nama)
+    return unik
+  })
+  return { perBerkas, ganda }
+}
+
+const NAMA_BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
+export const namaBulan = ym => `${NAMA_BULAN[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`
+// Bulan dalam periode (ISO 'YYYY-MM-DD') yang tidak punya satu pun transaksi terbaca: tanda rekening koran bulan itu
+// belum diunggah atau gagal dibaca. Hasil ['YYYY-MM', ...].
+export function bulanKosong(trx, dari, sampai) {
+  if (!dari || !sampai || dari > sampai) return []
+  const ada = new Set((trx || []).map(t => tglIso(t.tgl).slice(0, 7)).filter(Boolean))
+  const out = []
+  let [y, m] = dari.slice(0, 7).split('-').map(Number)
+  const akhir = sampai.slice(0, 7)
+  for (let i = 0; i < 240; i++) {
+    const ym = `${y}-${String(m).padStart(2, '0')}`
+    if (ym > akhir) break
+    if (!ada.has(ym)) out.push(ym)
+    if (++m > 12) { m = 1; y++ }
   }
   return out
 }
@@ -426,7 +493,7 @@ export function urutkan(rows, urut = 'tanggal') {
 
 // Hasil akhir untuk Notepad (CRLF): bagian PENDAPATAN (Tanggal | Remark | Credit) dan HPP (Tanggal | Remark | Debit).
 // bagian: { pendapatan: { rows, total, persen, target }, hpp: {...} }; total dan persen = angka yang diinput.
-export function notepadSampling(bagian, { berkas = [], dibuat = new Date(), opsi = {} } = {}) {
+export function notepadSampling(bagian, { berkas = [], dibuat = new Date(), opsi = {}, kelengkapan = null } = {}) {
   const o = { ...SAMPLING, ...opsi }
   const fmt = iso => String(iso).split('-').reverse().join('/')
   const L = ['SAMPLING REKENING KORAN', `Dibuat   : ${dibuat.toLocaleString('id-ID')}`]
@@ -437,6 +504,14 @@ export function notepadSampling(bagian, { berkas = [], dibuat = new Date(), opsi
   if (o.dari || o.sampai) L.push(`Periode  : ${o.dari ? fmt(o.dari) : 'awal'} s.d. ${o.sampai ? fmt(o.sampai) : 'akhir'}`)
   L.push(`Kriteria : nominal >= ${rupiah(o.besar)} yang bulat${o.kelipatan === 1_000_000 ? ' jutaan (6 angka terakhir 000.000)' : ` (kelipatan ${rupiah(o.kelipatan)})`}${o.umroh ? `; di bawah ${rupiah(o.kecil)} bila keterangan umroh` : ''}`)
   L.push('Tidak dimasukkan: setoran tunai, refund/pengembalian dana, pindah buku/pemindahan dana')
+  if (kelengkapan) {
+    const kl = kelengkapan
+    if (kl.total != null) L.push(`Hitungan : ${kl.total} transaksi = ${kl.lolos} lolos saringan + ${Object.values(kl.dibuang || {}).reduce((x, n) => x + n, 0)} dibuang`)
+    if (kl.bulanKosong) L.push(`Bulan    : ${kl.bulanKosong.length ? `TIDAK ADA transaksi di ${kl.bulanKosong.map(namaBulan).join(', ')}` : 'semua bulan dalam periode ada transaksinya'}`)
+    if (kl.ganda) L.push(`Ganda    : ${kl.ganda} transaksi sama muncul di dua berkas, dihitung sekali`)
+    const h = Object.entries(kl.dibuang || {})
+    if (h.length) L.push(`Dibuang  : ${h.map(([a, n]) => `${a} ${n}`).join(', ')}`)
+  }
   for (const [k, judul, kol] of [['pendapatan', 'PENDAPATAN', 'Credit'], ['hpp', 'HPP', 'Debit']]) {
     const b = bagian[k]
     if (!b) continue
