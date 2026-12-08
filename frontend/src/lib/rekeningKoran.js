@@ -103,6 +103,18 @@ export function bacaTanggal(teks, tahun) {
   return null
 }
 
+// Kop rekening koran: baris sebelum transaksi bertanggal pertama (paling banyak 25 baris). Bank dikenali dari sini saja,
+// karena keterangan transaksi sering menyebut bank lain (rekening BRI bisa terbaca MANDIRI/BCA dari transfernya).
+export function kopTeks(baris) {
+  const out = []
+  for (const b of baris || []) {
+    const t = typeof b === 'string' ? b : b.text
+    if (bacaTanggal(t) || out.length >= 25) break
+    out.push(t)
+  }
+  return out.join('\n')
+}
+
 export function tebakTahun(teks) {
   const t = String(teks || '')
   const m = /PERIODE[^\n]{0,60}?\b(20\d{2})\b/i.exec(t) || /\b(20\d{2})\b/.exec(t)

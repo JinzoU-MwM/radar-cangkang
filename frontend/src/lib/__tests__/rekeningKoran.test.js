@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseAngka, bacaTanggal, deteksiBank, tebakTahun, trxDariBaris, trxDariTabel, bacaCsv, namaDariKet,
-  saringSampling, notepadSampling, susunBaris, bankDiKet, kategoriHpp, pilihTarget, urutkan } from '../rekeningKoran.js'
+  saringSampling, notepadSampling, susunBaris, bankDiKet, kategoriHpp, pilihTarget, urutkan, kopTeks } from '../rekeningKoran.js'
 
 describe('parseAngka', () => {
   it('format Inggris dan Indonesia', () => {
@@ -97,6 +97,15 @@ describe('bulat jutaan', () => {
     const t = [10_000_000, 10_000_100, 10_000_800, 10_000_999, 10_500_000, 10_000_000.5, 25_000_000]
       .map((nominal, i) => ({ tgl: `0${i + 1}/03/2025`, ket: 'TRF', nominal, arah: 'K' }))
     expect(saringSampling(t).map(r => r.nominal)).toEqual([10_000_000, 25_000_000])
+  })
+})
+
+describe('kopTeks', () => {
+  it('bank hanya dari kop, bukan dari keterangan transaksi', () => {
+    const tanpaKop = ['LAPORAN TRANSAKSI', 'No. Rekening : 0000', '02/01/2025  TRF KE BANK MANDIRI PT X  10,000,000.00  1,000,000.00']
+    expect(kopTeks(tanpaKop)).toBe('LAPORAN TRANSAKSI\nNo. Rekening : 0000')
+    expect(deteksiBank(kopTeks(tanpaKop))).toBe('')
+    expect(deteksiBank(kopTeks(['PT. BANK RAKYAT INDONESIA (PERSERO) Tbk', ...tanpaKop]))).toBe('BRI')
   })
 })
 
