@@ -350,11 +350,11 @@ export function namaDariKet(ket) {
 
 // Remark untuk Notepad: sama dengan rekening koran (kata, tanda baca, dan urutan tidak diubah), hanya dibuang jam di
 // depan, angka panjang yang berdiri sendiri (nomor referensi/rekening, 5 digit atau lebih), dan ekor sistem
-// "IBIZ_... Created By IBBIZ ...". Contoh: "10:54:15 Transfer ke BANK CENTRAL ASIA - 8890410 0053030502 - PT ALFA
+// "IBIZ_... Created By IBBIZ <nomor> <tanggal> <jam> <nomor>" (dibuang sampai akhir). Contoh: "10:54:15 Transfer ke BANK CENTRAL ASIA - 8890410 0053030502 - PT ALFA
 // IBIZ_1235_20250501_ Created By IBBIZ 1776" → "Transfer ke BANK CENTRAL ASIA - PT ALFA".
 export function remarkSingkat(ket) {
   const asli = String(ket || '').replace(/^\s*\d{1,2}[:.]\d{2}(?:[:.]\d{2})?\s+/, '').trim()
-  const t = asli.replace(/\s*Created\s+By\s+IBBIZ\b[\s\d]*$/i, '')
+  const t = asli.replace(/\s*\bCreated\s+By\b.*$/i, '')
     .split(/\s+/).filter(w => w && !/^\d{5,}$/.test(w) && !/^IBIZ_[\w]*$/i.test(w)).join(' ')
     .replace(/(?:\s-)+(?=\s|$)/g, ' -').replace(/^(?:-\s*)+|(?:\s*-)+$/g, '').trim()
   return t || asli
@@ -553,7 +553,7 @@ export function notepadSampling(bagian, { berkas = [], dibuat = new Date(), opsi
     if (b.total > 0) L.push(`Total ${judul.toLowerCase()} diinput ${rupiah(b.total)}, target ${b.persen ?? o.persen}% = ${rupiah(b.target)}; sampel ${(jumlah / b.total * 100).toLocaleString('id-ID', { maximumFractionDigits: 1 })}% dari total`)
     if (k === 'hpp') L.push('Kategori didahulukan: tiket/PNR, hotel, perlengkapan, visa, land arrangement (LA), manasik, vendor')
     if (!g.length) { L.push('(tidak ada)'); continue }
-    const lr = Math.min(80, Math.max(6, ...g.map(r => remarkDari(r).length)))
+    const lr = Math.max(6, ...g.map(r => remarkDari(r).length))
     const lc = Math.max(kol.length, rupiah(jumlah).length, ...g.map(r => rupiah(r.nominal).length))
     const kepala = ['Tanggal   ', 'Remark'.padEnd(lr), kol.padStart(lc)].join(' | ')
     L.push(kepala)

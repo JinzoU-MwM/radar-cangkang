@@ -350,6 +350,8 @@ describe('remarkSingkat (nama rekaan)', () => {
       'Transfer ke BANK CENTRAL ASIA - 8890410 0053030502 - Mitra Wisata Pt IBIZ_123501000865563_20250501_20250531_ Created By IBBIZ 1776': 'Transfer ke BANK CENTRAL ASIA - Mitra Wisata Pt',
       'Transfer ke BANK NEGARA INDONESIA - PT 8890401 (PERSERO - 6666612005 - Langit Aviasi Indonesia': 'Transfer ke BANK NEGARA INDONESIA - PT (PERSERO - Langit Aviasi Indonesia',
       'TRSF E-BANKING DB 0811/FTSCY/WS2 PT TRAVEL BERKAH': 'TRSF E-BANKING DB 0811/FTSCY/WS2 PT TRAVEL BERKAH',
+      '10:01:11 Transfer Dari Budi Santoso 8888244 IBIZ_123501000865563_20250101_20250131_ Created By IBBIZ 1776826874422421198 04/22/2026 10:01:11 2026112100115493': 'Transfer Dari Budi Santoso',
+      'Transfer ke BANK MANDIRI (PERSERO), PT - 8890402 1550020152016 - Garuda Indonesia IBIZ_123501000865563_20250701_20250731_ Created By IBBIZ 1776827440881974661 04/22/2026 10:06:50': 'Transfer ke BANK MANDIRI (PERSERO), PT - Garuda Indonesia',
       '12:37:09 - ; ESB:INDS:0002800D:0e659044842b 4829051': '; ESB:INDS:0002800D:0e659044842b',
     }
     for (const [a, b] of Object.entries(cek)) expect(remarkSingkat(a)).toBe(b)
@@ -360,5 +362,9 @@ describe('remarkSingkat (nama rekaan)', () => {
     const txt = notepadSampling({ pendapatan: { rows }, hpp: { rows: [] } })
     expect(txt).toMatch(/06\/01\/2025 \| Transfer Dari Budi Santoso via BRImo\s+\|\s+Rp67\.500\.000/)
     expect(txt).toMatch(/TOTAL\s+\| 2 transaksi\s+\|\s+Rp967\.500\.000/)
+    // Semua baris sama lebar walau remark panjang (kolom tetap rata).
+    const panjang = notepadSampling({ pendapatan: { rows: [...rows, { tgl: '09/01/2025', ket: 'X'.repeat(120), nominal: 5e6, arah: 'K' }] }, hpp: { rows: [] } })
+    const tabel = panjang.split('\r\n').filter(l => /^(\d\d\/|TOTAL)/.test(l))
+    expect(new Set(tabel.map(l => l.length)).size).toBe(1)
   })
 })
