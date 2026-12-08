@@ -1,12 +1,30 @@
 // Sampling rekening koran: baca mutasi dari teks PDF atau tabel (CSV/Excel), lalu saring transaksi yang perlu dicek.
 // Semua berjalan di browser; berkas tidak dikirim ke server. Kriteria (permintaan tim, 8 Des 2026):
-// - kredit = pendapatan PT, debit = HPP PT; hasil: bank, tanggal, nama pengirim/penerima, remark, nominal;
+// - pendapatan = transaksi credit, HPP = transaksi debit; format: tanggal | remark | credit/debit, urut tanggal;
 // - periode 1 Jan–31 Des 2025 (bisa diubah);
 // - nominal ≥ Rp5.000.000 yang bulat, kelipatan opsi.kelipatan (bawaan Rp1.000.000: 10.000.800 tidak masuk);
-// - nominal di bawah Rp5.000.000 hanya bila keterangannya menyebut umroh;
-// - setoran tunai, refund/pengembalian dana, dan pindah buku/pemindahan dana tidak dimasukkan.
+// - setoran tunai, refund/pengembalian dana, dan pindah buku/pemindahan dana tidak dimasukkan;
+// - HPP: transaksi tiket/PNR, hotel, perlengkapan, visa, land arrangement (LA), manasik, dan vendor diberi kategori
+//   dan didahulukan (opsi.hanyaKategori: hanya yang berkategori);
+// - jumlah sampel diarahkan ke persentase (bawaan 50%) dari total pendapatan/HPP yang diinput (pilihTarget).
+// Opsi lama: transaksi di bawah batas yang menyebut umroh (opsi.umroh, bawaan mati).
 
-export const SAMPLING = { besar: 5_000_000, kelipatan: 1_000_000, kecil: 5_000_000, umroh: true, dari: '2025-01-01', sampai: '2025-12-31' }
+export const SAMPLING = { besar: 5_000_000, kelipatan: 1_000_000, kecil: 5_000_000, umroh: false, dari: '2025-01-01', sampai: '2025-12-31', persen: 50 }
+
+// Kategori HPP dari remark (urutan = prioritas tampil).
+export const KATEGORI_HPP = [
+  ['tiket', /TIKET|TICKET|\bPNR\b|AIRLINE|MASKAPAI|PESAWAT|FLIGHT|GARUDA|SAUDIA|LION\s*AIR|AIR\s*ASIA|BATIK\s*AIR|EMIRATES|QATAR|ETIHAD|OMAN\s*AIR/i],
+  ['hotel', /HOTEL|\bHTL\b|PENGINAPAN|AKOMODASI|ACCOMMODATION/i],
+  ['visa', /\bVISA\b|E-?VISA|MOFA|MUASSASAH/i],
+  ['LA', /LAND\s*ARR|\bL\.?\s?A\b/i],
+  ['manasik', /MANASIK/i],
+  ['perlengkapan', /PERLENGKAPAN|PERLENG|KOPER|SERAGAM|IHRAM|MUKENA|ATRIBUT|SOUVENIR|\bTAS\b|BUKU\s*DOA/i],
+  ['vendor', /VENDOR|SUPPLIER|SUPLIER|PEMASOK|PROVIDER|\bTOUR\b|TRAVEL|HANDLING/i],
+]
+export function kategoriHpp(ket) {
+  for (const [k, rx] of KATEGORI_HPP) if (rx.test(ket || '')) return k
+  return ''
+}
 
 export const UMROH_RX = /\bUMR(?:OH?|AH)\b|UMROH|UMRAH/i
 export const KECUALI_RX = /PINDAH\s*BUKU|PEMINDAHBUKUAN|PEMINDAHAN\s+(?:BUKU|DANA)|OVERBOOK|SETOR(?:AN)?\s*TUNAI|STR\s*TUNAI|CASH\s*DEPOSIT|SETOR\s*TUN/i
@@ -307,55 +325,89 @@ export const bulat = (v, kelipatan = SAMPLING.kelipatan) => Math.abs(v % kelipat
 export const dikecualikan = t => KECUALI_RX.test(t.ket || '') || REFUND_RX.test(t.ket || '')
 const tglIso = s => { const [d, m, y] = String(s).split('/'); return y ? `${y}-${m}-${d}` : '' }
 
-// Saring transaksi (bawaan SAMPLING; opsi menimpa). Hasil per transaksi: + nama, alasan ('besar' | 'umroh').
-// Dengan batas periode, transaksi tanpa tahun tidak dimasukkan.
+// Saring transaksi (bawaan SAMPLING; opsi menimpa). Hasil per transaksi: + nama, kategori (debit), alasan
+// ('besar' | 'umroh'). opsi.arah 'K'/'D' membatasi arah. Dengan batas periode, transaksi tanpa tahun tidak dimasukkan.
 export function saringSampling(trx, opsi = {}) {
   const o = { ...SAMPLING, ...opsi }
   const out = []
   for (const t of trx || []) {
     if (dikecualikan(t)) continue
+    if (o.arah && t.arah !== o.arah) continue
     if (o.dari || o.sampai) {
       const iso = tglIso(t.tgl)
       if (!iso || (o.dari && iso < o.dari) || (o.sampai && iso > o.sampai)) continue
     }
     const alasan = t.nominal >= o.besar && bulat(t.nominal, o.kelipatan) ? 'besar'
       : o.umroh && t.nominal < o.kecil && UMROH_RX.test(t.ket || '') ? 'umroh' : ''
-    if (alasan) out.push({ ...t, nama: namaDariKet(t.ket), alasan })
+    if (!alasan) continue
+    const kategori = t.arah === 'D' ? kategoriHpp(t.ket) : ''
+    if (o.hanyaKategori && t.arah === 'D' && !kategori) continue
+    out.push({ ...t, nama: namaDariKet(t.ket), kategori, alasan })
   }
   return out
+}
+
+// Pilih sampel yang jumlahnya mendekati target (mis. 50% dari total pendapatan yang diinput), tersebar per bulan:
+// bergiliran tiap bulan mengambil transaksi terbesar yang masih muat (yang berkategori HPP didahulukan), sampai
+// tidak ada lagi yang muat tanpa melewati target (bawaan tanpa toleransi: tidak lebih dari 50%). Tanpa target: semua
+// baris. Hasil urut tanggal.
+export function pilihTarget(rows, target, { toleransi = 0 } = {}) {
+  const urutTgl = a => [...a].sort((x, y) => tglKunci(x.tgl).localeCompare(tglKunci(y.tgl)))
+  if (!(target > 0)) return urutTgl(rows)
+  const batas = target * (1 + toleransi)
+  const perBulan = new Map()
+  for (const r of rows) {
+    const k = tglKunci(r.tgl).slice(0, 6)
+    perBulan.set(k, [...(perBulan.get(k) || []), r])
+  }
+  const antre = [...perBulan.keys()].sort().map(k => perBulan.get(k)
+    .sort((a, b) => (!!b.kategori - !!a.kategori) || b.nominal - a.nominal))
+  const pilih = []
+  let jumlah = 0, ada = true
+  while (ada && jumlah < target) {
+    ada = false
+    for (const q of antre) {
+      const i = q.findIndex(r => jumlah + r.nominal <= batas)
+      if (i < 0) continue
+      const [r] = q.splice(i, 1)
+      pilih.push(r); jumlah += r.nominal; ada = true
+      if (jumlah >= target) break
+    }
+  }
+  return urutTgl(pilih)
 }
 
 export const rupiah = v => 'Rp' + Math.round(Number(v) || 0).toLocaleString('id-ID')
 const tglKunci = s => { const [d, m, y] = String(s).split('/'); return `${y || '0000'}${m}${d}` }
 
-// Hasil akhir untuk Notepad (CRLF): KREDIT (pendapatan PT), DEBIT (HPP PT), lalu yang arahnya tidak terbaca.
-// rows: hasil saringSampling yang sudah diberi .bank (dan .bankLawan bila ada).
-export function notepadSampling(rows, { berkas = [], dibuat = new Date(), opsi = {} } = {}) {
+// Hasil akhir untuk Notepad (CRLF): bagian PENDAPATAN (Tanggal | Remark | Credit) dan HPP (Tanggal | Remark | Debit).
+// bagian: { pendapatan: { rows, target, total }, hpp: { rows, target, total } }; total = angka yang diinput.
+export function notepadSampling(bagian, { berkas = [], dibuat = new Date(), opsi = {} } = {}) {
   const o = { ...SAMPLING, ...opsi }
   const fmt = iso => String(iso).split('-').reverse().join('/')
   const L = ['SAMPLING REKENING KORAN', `Dibuat   : ${dibuat.toLocaleString('id-ID')}`]
   for (const b of berkas) L.push(`Berkas   : ${b.nama}${b.bank ? ` (${b.bank})` : ''}, ${b.jumlah} transaksi terbaca`)
   if (o.dari || o.sampai) L.push(`Periode  : ${o.dari ? fmt(o.dari) : 'awal'} s.d. ${o.sampai ? fmt(o.sampai) : 'akhir'}`)
-  L.push(`Kriteria : nominal >= ${rupiah(o.besar)} yang bulat (kelipatan ${rupiah(o.kelipatan)})${o.umroh ? `; di bawah ${rupiah(o.kecil)} hanya bila keterangan umroh` : ''}`)
+  L.push(`Kriteria : nominal >= ${rupiah(o.besar)} yang bulat (kelipatan ${rupiah(o.kelipatan)})${o.umroh ? `; di bawah ${rupiah(o.kecil)} bila keterangan umroh` : ''}`)
   L.push('Tidak dimasukkan: setoran tunai, refund/pengembalian dana, pindah buku/pemindahan dana')
-  const grup = [['K', 'KREDIT - PENDAPATAN PT', 'Nama Pengirim'], ['D', 'DEBIT - HPP PT', 'Nama Penerima'], ['', 'ARAH TIDAK TERBACA (cek manual)', 'Nama']]
-  for (const [k, judul, kolNama] of grup) {
-    const g = rows.filter(r => (r.arah || '') === k).sort((a, b) => tglKunci(a.tgl).localeCompare(tglKunci(b.tgl)))
-    if (!g.length && k === '') continue
+  for (const [k, judul, kol] of [['pendapatan', 'PENDAPATAN', 'Credit'], ['hpp', 'HPP', 'Debit']]) {
+    const b = bagian[k]
+    if (!b) continue
+    const g = b.rows
+    const jumlah = g.reduce((s, r) => s + r.nominal, 0)
     L.push('')
-    L.push(`=== ${judul}: ${g.length} transaksi, total ${rupiah(g.reduce((s, r) => s + r.nominal, 0))} ===`)
+    L.push(`=== ${judul}: ${g.length} transaksi, total ${rupiah(jumlah)} ===`)
+    if (b.total > 0) L.push(`Total ${judul.toLowerCase()} diinput ${rupiah(b.total)}, target ${o.persen}% = ${rupiah(b.target)}; sampel ${(jumlah / b.total * 100).toLocaleString('id-ID', { maximumFractionDigits: 1 })}% dari total`)
+    if (k === 'hpp') L.push('Kategori didahulukan: tiket/PNR, hotel, perlengkapan, visa, land arrangement (LA), manasik, vendor')
     if (!g.length) { L.push('(tidak ada)'); continue }
-    const lb = Math.max(4, ...g.map(r => (r.bank || '').length))
-    const ln = Math.min(36, Math.max(kolNama.length, ...g.map(r => r.nama.length)))
-    const lr = Math.max(7, ...g.map(r => rupiah(r.nominal).length))
-    const kepala = ['No ', 'Bank'.padEnd(lb), 'Tanggal   ', kolNama.padEnd(ln), 'Nominal'.padStart(lr), 'Remark'].join(' | ')
+    const lr = Math.min(80, Math.max(6, ...g.map(r => remarkDari(r).length)))
+    const lc = Math.max(kol.length, ...g.map(r => rupiah(r.nominal).length))
+    const kepala = ['Tanggal   ', 'Remark'.padEnd(lr), kol.padStart(lc)].join(' | ')
     L.push(kepala)
-    L.push('-'.repeat(kepala.length + 30))
-    g.forEach((r, i) => {
-      const nama = r.nama.length > ln ? r.nama.slice(0, ln - 1) + '~' : r.nama.padEnd(ln)
-      const remark = [r.ket, r.alasan === 'umroh' ? '[umroh]' : '', r.bankLawan ? `[bank lawan ${r.bankLawan}]` : ''].filter(Boolean).join(' ')
-      L.push([String(i + 1).padEnd(3), (r.bank || '').padEnd(lb), r.tgl.padEnd(10), nama, rupiah(r.nominal).padStart(lr), remark].join(' | '))
-    })
+    L.push('-'.repeat(kepala.length))
+    for (const r of g) L.push([r.tgl.padEnd(10), remarkDari(r).padEnd(lr), rupiah(r.nominal).padStart(lc)].join(' | '))
+    L.push('-'.repeat(kepala.length))
   }
   return L.join('\r\n') + '\r\n'
 }
+const remarkDari = r => r.ket + (r.kategori ? ` [${r.kategori}]` : '') + (r.alasan === 'umroh' ? ' [umroh]' : '')

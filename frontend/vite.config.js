@@ -15,6 +15,8 @@ export default defineConfig({
   plugins: [vue()],
   define: { __BUILD__: JSON.stringify(BUILD) },
   base: './',
-  build: { outDir: '../website/dist', emptyOutDir: true },
+  // Dua halaman: aplikasi utama dan alat Sampling berdiri sendiri (sampling.html, untuk dibagikan).
+  build: { outDir: '../website/dist', emptyOutDir: true,
+    rollupOptions: { input: { main: 'index.html', sampling: 'sampling.html' } } },
   server: { proxy: { '/api': BACKEND, '^/[\\w-]+\\.json$': BACKEND } },
 })

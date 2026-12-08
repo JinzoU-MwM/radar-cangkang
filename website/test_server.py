@@ -92,6 +92,16 @@ class DataApiTest(unittest.TestCase):
                 with urllib.request.urlopen(self.base + "/index.html") as r:
                     self.assertEqual(r.headers.get("Cache-Control"), "no-cache")
 
+    def test_03b_alamat_pendek_sampling(self):
+        # /sampling dan /sampling/ menyajikan halaman Sampling berdiri sendiri (dist/sampling.html).
+        with tempfile.TemporaryDirectory() as d:
+            dist = Path(d)
+            (dist / "sampling.html").write_text("<!doctype html><title>Sampling</title>")
+            with unittest.mock.patch.object(server, "DIST", dist):
+                for jalur in ("/sampling", "/sampling/", "/sampling.html"):
+                    with urllib.request.urlopen(self.base + jalur) as r:
+                        self.assertIn(b"Sampling", r.read())
+
     def test_09_public_ohlc_any_bei_code(self):
         # Halaman Harmonic Pattern publik: candle /api/ohlc boleh diambil untuk kode BEI mana pun (jalur cache + jatah),
         # kode di luar BEI tetap hanya dari cache.

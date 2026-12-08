@@ -8071,6 +8071,9 @@ class Handler(BaseHTTPRequestHandler):
         # Hasil build Vue (dist/) didahulukan; file data JSON tetap dari ROOT.
         if path == "":
             path = "index.html"
+        # Alamat pendek untuk alat Sampling berdiri sendiri (dibagikan tanpa menu aplikasi).
+        if path.rstrip("/") == "sampling":
+            path = "sampling.html"
         f, rel = None, ()
         for base in (DIST, ROOT):
             cand = (base / path).resolve()
