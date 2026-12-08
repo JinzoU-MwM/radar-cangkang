@@ -14,7 +14,8 @@
 
 import { zipSync, strToU8 } from 'fflate'
 
-export const SAMPLING = { besar: 5_000_000, kelipatan: null, bulatK: 1_000, bulatD: 0, bulatB: 0, kecil: 5_000_000, umroh: false, dari: '2025-01-01', sampai: '2025-12-31', persen: 50 }
+// Periode bawaan: Desember hanya sampai pertengahan bulan (15 Des), sesuai ketentuan sampling tim.
+export const SAMPLING = { besar: 5_000_000, kelipatan: null, bulatK: 1_000, bulatD: 0, bulatB: 0, kecil: 5_000_000, umroh: false, dari: '2025-01-01', sampai: '2025-12-15', akhirDesember: 15, persen: 50 }
 
 // Kategori HPP dari remark (urutan = prioritas tampil). Mengacu pos beban pokok pendapatan di laporan tim; kata kunci
 // cukup mendekati karena keterangan mutasi beda tiap bank/penerima.
@@ -514,6 +515,9 @@ export function alasanBuang(t, opsi = {}) {
     const iso = tglIso(t.tgl)
     if (!iso || (o.dari && iso < o.dari) || (o.sampai && iso > o.sampai)) return 'di luar periode'
   }
+  // Desember hanya sampai pertengahan bulan: setelah tanggal akhirDesember tidak pernah masuk, apa pun periodenya.
+  const [hari, bulan] = String(t.tgl || '').split('/').map(Number)
+  if (o.akhirDesember && bulan === 12 && hari > o.akhirDesember) return 'Desember setelah pertengahan'
   const umroh = o.umroh && t.nominal < o.kecil && UMROH_RX.test(ket)
   // Beban usaha tidak memakai nominal minimal: yang dicari debit yang berkaitan dengan beban, berapa pun nominalnya.
   const beban = t.arah === 'D' && bagianTrx(t) === 'beban'
