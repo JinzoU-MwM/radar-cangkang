@@ -5,13 +5,16 @@
 // (lib/rekeningKoran.js); berkas tidak dikirim ke server.
 import { computed, ref } from 'vue'
 import { SAMPLING, KATEGORI_HPP, susunBaris, trxDariBaris, trxDariTabel, bacaCsv, deteksiBank, tebakTahun,
-  saringSampling, pilihTarget, notepadSampling, rupiah, parseAngka } from '../lib/rekeningKoran.js'
+  saringSampling, pilihTarget, urutkan, notepadSampling, rupiah, parseAngka } from '../lib/rekeningKoran.js'
 
-const batas = ref(SAMPLING.besar)
+// Nominal minimal diketik (mis. 5.000.000); kosong atau tidak terbaca = 0, semua nominal bulat jutaan masuk.
+const batasTeks = ref(SAMPLING.besar.toLocaleString('id-ID'))
+const batas = computed(() => Math.max(0, parseAngka(batasTeks.value) || 0))
 const dari = ref(SAMPLING.dari), sampai = ref(SAMPLING.sampai)
 const persen = ref(SAMPLING.persen)
 const totalPendapatan = ref(''), totalHpp = ref('')   // angka dari laporan keuangan, mis. 24.461.797.500
 const hanyaKategori = ref(false)
+const urut = ref('tanggal')        // urutan baris hasil: 'tanggal' | 'nominal' (terbesar dulu)
 const berkas = ref([])          // [{ id, nama, bank, jumlah, trx, galat, file }]
 const sandi = ref('')           // kata sandi PDF e-statement, diketik pengguna dan hanya dipakai di browser
 const memuat = ref(0)
@@ -19,7 +22,6 @@ const seret = ref(false)
 const tersalin = ref(false)
 let nomor = 0
 
-const BATAS = [[5_000_000, 'Rp5 jt'], [10_000_000, 'Rp10 jt']]
 const DITERIMA = /\.(pdf|csv|txt|xlsx)$/i
 
 async function bacaPdf(file) {
@@ -93,7 +95,7 @@ const bagian = computed(() => {
     const total = parseAngka(totalTeks) || 0
     const target = total * (Number(persen.value) || 0) / 100
     const layak = semua.value.filter(r => r.arah === arah)
-    return { total, target, layak: layak.reduce((s, r) => s + r.nominal, 0), nLayak: layak.length, rows: pilihTarget(layak, target) }
+    return { total, target, layak: layak.reduce((s, r) => s + r.nominal, 0), nLayak: layak.length, rows: urutkan(pilihTarget(layak, target), urut.value) }
   }
   return { pendapatan: susun('K', totalPendapatan.value), hpp: susun('D', totalHpp.value) }
 })
@@ -153,9 +155,10 @@ async function salin() {
     </fieldset>
     <div class="alat">
       <label class="small cek">Periode <input v-model="dari" type="date" class="field tgl" aria-label="Periode dari"> s.d. <input v-model="sampai" type="date" class="field tgl" aria-label="Periode sampai"></label>
-      <div class="seg" role="group" aria-label="Nominal minimal">
-        <span class="small muted">Minimal</span>
-        <button v-for="[v, l] in BATAS" :key="v" type="button" :aria-pressed="String(batas === v)" @click="batas = v">{{ l }}</button>
+      <label class="small cek">Minimal Rp <input v-model="batasTeks" class="field angka" inputmode="numeric" placeholder="5.000.000" aria-label="Nominal minimal"></label>
+      <div class="seg" role="group" aria-label="Urutkan hasil">
+        <span class="small muted">Urutkan</span>
+        <button v-for="[k, l] in [['tanggal', 'Tanggal'], ['nominal', 'Nominal terbesar']]" :key="k" type="button" :aria-pressed="String(urut === k)" @click="urut = k">{{ l }}</button>
       </div>
       <label class="small cek"><input v-model="hanyaKategori" type="checkbox"> HPP hanya yang berkategori</label>
     </div>

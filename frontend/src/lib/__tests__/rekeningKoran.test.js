@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseAngka, bacaTanggal, deteksiBank, tebakTahun, trxDariBaris, trxDariTabel, bacaCsv, namaDariKet,
-  saringSampling, notepadSampling, susunBaris, bankDiKet, kategoriHpp, pilihTarget } from '../rekeningKoran.js'
+  saringSampling, notepadSampling, susunBaris, bankDiKet, kategoriHpp, pilihTarget, urutkan } from '../rekeningKoran.js'
 
 describe('parseAngka', () => {
   it('format Inggris dan Indonesia', () => {
@@ -97,6 +97,14 @@ describe('bulat jutaan', () => {
     const t = [10_000_000, 10_000_100, 10_000_800, 10_000_999, 10_500_000, 10_000_000.5, 25_000_000]
       .map((nominal, i) => ({ tgl: `0${i + 1}/03/2025`, ket: 'TRF', nominal, arah: 'K' }))
     expect(saringSampling(t).map(r => r.nominal)).toEqual([10_000_000, 25_000_000])
+  })
+})
+
+describe('urutkan', () => {
+  it('tanggal (bawaan) atau nominal terbesar dulu', () => {
+    const r = [{ tgl: '05/03/2025', nominal: 10e6 }, { tgl: '01/02/2025', nominal: 30e6 }, { tgl: '01/01/2025', nominal: 10e6 }]
+    expect(urutkan(r).map(x => x.tgl)).toEqual(['01/01/2025', '01/02/2025', '05/03/2025'])
+    expect(urutkan(r, 'nominal').map(x => x.tgl)).toEqual(['01/02/2025', '01/01/2025', '05/03/2025'])
   })
 })
 

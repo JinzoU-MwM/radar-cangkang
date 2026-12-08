@@ -381,6 +381,12 @@ export function pilihTarget(rows, target, { toleransi = 0 } = {}) {
 export const rupiah = v => 'Rp' + Math.round(Number(v) || 0).toLocaleString('id-ID')
 const tglKunci = s => { const [d, m, y] = String(s).split('/'); return `${y || '0000'}${m}${d}` }
 
+// Urutan tampil hasil: 'tanggal' (bawaan, lama ke baru) atau 'nominal' (terbesar dulu, sama besar urut tanggal).
+export function urutkan(rows, urut = 'tanggal') {
+  const tgl = (x, y) => tglKunci(x.tgl).localeCompare(tglKunci(y.tgl))
+  return [...rows].sort(urut === 'nominal' ? (x, y) => y.nominal - x.nominal || tgl(x, y) : tgl)
+}
+
 // Hasil akhir untuk Notepad (CRLF): bagian PENDAPATAN (Tanggal | Remark | Credit) dan HPP (Tanggal | Remark | Debit).
 // bagian: { pendapatan: { rows, target, total }, hpp: { rows, target, total } }; total = angka yang diinput.
 export function notepadSampling(bagian, { berkas = [], dibuat = new Date(), opsi = {} } = {}) {
