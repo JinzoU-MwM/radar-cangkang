@@ -4,8 +4,8 @@
 // debit). Sampel diarahkan ke persentase masing-masing total pendapatan dan total HPP yang diinput (bawaan 50%). Dibaca seluruhnya di browser
 // (lib/rekeningKoran.js); berkas tidak dikirim ke server.
 import { computed, ref } from 'vue'
-import { SAMPLING, KATEGORI_HPP, susunBaris, trxDariBaris, trxDariTabel, bacaCsv, deteksiBank, kopTeks, tebakTahun,
-  saringSampling, pilihTarget, urutkan, notepadSampling, rupiah, parseAngka } from '../lib/rekeningKoran.js'
+import { SAMPLING, KATEGORI_HPP, susunBaris, bacaRekening, trxDariTabel, bacaCsv, deteksiBank, kopTeks, tebakTahun,
+  saringSampling, pilihTarget, urutkan, notepadSampling, periksaRekening, ringkasPeriksa, rupiah, parseAngka } from '../lib/rekeningKoran.js'
 
 // Nominal minimal diketik (mis. 5.000.000); kosong atau tidak terbaca = 0, semua nominal bulat jutaan masuk.
 const batasTeks = ref(SAMPLING.besar.toLocaleString('id-ID'))
@@ -14,7 +14,13 @@ const dari = ref(SAMPLING.dari), sampai = ref(SAMPLING.sampai)
 const persenPendapatan = ref(SAMPLING.persen), persenHpp = ref(SAMPLING.persen)
 const totalPendapatan = ref(''), totalHpp = ref('')   // angka dari laporan keuangan, mis. 24.461.797.500
 const hanyaKategori = ref(false)
-const urut = ref('tanggal')        // urutan baris hasil: 'tanggal' | 'nominal' (terbesar dulu)
+// Urutan baris hasil: tanggal, nominal terbesar, atau keduanya (urut tanggal, dalam tanggal sama terbesar dulu).
+const urut = ref({ tanggal: true, nominal: false })
+// Sakelar urut: minimal satu tetap aktif.
+function sakelar(k) {
+  const baru = { ...urut.value, [k]: !urut.value[k] }
+  if (baru.tanggal || baru.nominal) urut.value = baru
+}
 const berkas = ref([])          // [{ id, nama, bank (terdeteksi), jumlah, trx, galat, file }]
 // Satu bank untuk semua berkas (rekening koran yang diunggah bersama biasanya dari bank yang sama): otomatis dari bank
 // yang paling sering terdeteksi, atau yang diketik pengguna.
@@ -46,7 +52,8 @@ async function bacaPdf(file) {
   }
   const baris = susunBaris(items)
   const semua = baris.map(b => b.text).join('\n')
-  return { bank: deteksiBank(file.name.toUpperCase().replace(/[_.-]/g, ' ')) || deteksiBank(kopTeks(baris)), trx: trxDariBaris(baris, { tahun: tebakTahun(semua) }) }
+  const { trx, info } = bacaRekening(baris, { tahun: tebakTahun(semua) })
+  return { bank: deteksiBank(file.name.toUpperCase().replace(/[_.-]/g, ' ')) || deteksiBank(kopTeks(baris)), trx, info }
 }
 
 async function bacaTabel(file) {
@@ -56,7 +63,7 @@ async function bacaTabel(file) {
     rows = (await readXlsx(file)).map(r => r.map(v => v ?? ''))
   } else rows = bacaCsv(await file.text())
   const teks = rows.slice(0, 15).map(r => r.join(' ')).join('\n')
-  return { bank: deteksiBank(file.name.toUpperCase().replace(/[_.-]/g, ' ')) || deteksiBank(kopTeks(rows.map(r => r.join(' ')))), trx: trxDariTabel(rows, { tahun: tebakTahun(teks) }) }
+  return { bank: deteksiBank(file.name.toUpperCase().replace(/[_.-]/g, ' ')) || deteksiBank(kopTeks(rows.map(r => r.join(' ')))), trx: trxDariTabel(rows, { tahun: tebakTahun(teks) }), info: {} }
 }
 
 async function baca(b) {
@@ -64,10 +71,11 @@ async function baca(b) {
   try {
     const r = /\.pdf$/i.test(b.nama) ? await bacaPdf(b.file) : await bacaTabel(b.file)
     Object.assign(b, { bank: r.bank, jumlah: r.trx.length, trx: r.trx, terkunci: false,
+      periksa: r.trx.length ? periksaRekening(r.trx, r.info) : null,
       galat: r.trx.length ? '' : 'Tidak ada transaksi terbaca. PDF hasil scan (gambar) belum didukung; coba unduh mutasi CSV/Excel.' })
   } catch (e) {
     const terkunci = e?.name === 'PasswordException'
-    Object.assign(b, { jumlah: 0, trx: [], terkunci,
+    Object.assign(b, { jumlah: 0, trx: [], terkunci, periksa: null,
       galat: terkunci ? 'PDF dikunci kata sandi: isi kata sandi lalu klik Baca ulang.' : `Gagal dibaca: ${e?.message || e}` })
   }
   memuat.value--
@@ -79,7 +87,7 @@ async function tambah(files) {
   for (const f of files) {
     if (!DITERIMA.test(f.name)) continue
     berkas.value = berkas.value.filter(b => b.nama !== f.name)
-    const b = { id: ++nomor, nama: f.name, bank: '', jumlah: 0, trx: [], galat: '', terkunci: false, file: f }
+    const b = { id: ++nomor, nama: f.name, bank: '', jumlah: 0, trx: [], galat: '', terkunci: false, periksa: null, file: f }
     berkas.value.push(b)
     baru.push(berkas.value.at(-1))
   }
@@ -156,6 +164,17 @@ async function salin() {
         <span class="muted">{{ b.jumlah }} transaksi terbaca</span>
         <span v-if="b.galat" class="err">{{ b.galat }}</span>
         <button type="button" class="btn kecil" :aria-label="`Hapus ${b.nama}`" @click="hapus(b.id)">Hapus</button>
+        <div v-if="b.periksa" class="periksa" :class="b.periksa.status">
+          <span>{{ ringkasPeriksa(b.periksa) }}</span>
+          <ul v-if="b.periksa.putus.length">
+            <li v-for="(t, i) in b.periksa.putus.slice(0, 10)" :key="i">
+              {{ t.tgl }} · {{ (t.ket || '').slice(0, 60) }} · {{ rupiah(t.nominal) }} ({{ t.arah === 'K' ? 'credit' : 'debit' }}):
+              saldo tercetak {{ rupiah(t.saldo) }}, seharusnya {{ rupiah(t.harap) }}, selisih {{ rupiah(t.selisih) }}
+            </li>
+            <li v-if="b.periksa.putus.length > 10">dan {{ b.periksa.putus.length - 10 }} baris lain</li>
+          </ul>
+          <span v-if="b.periksa.status === 'periksa'" class="muted">Saldo putus berarti ada transaksi terlewat atau salah baca di antara baris itu dan baris sebelumnya: cocokkan dengan rekening koran aslinya.</span>
+        </div>
       </li>
       <li><button type="button" class="btn kecil" @click="kosongkan">Kosongkan semua</button></li>
     </ul>
@@ -177,7 +196,8 @@ async function salin() {
       <label class="small cek">Minimal Rp <input v-model="batasTeks" class="field angka" inputmode="numeric" placeholder="5.000.000" aria-label="Nominal minimal"></label>
       <div class="seg" role="group" aria-label="Urutkan hasil">
         <span class="small muted">Urutkan</span>
-        <button v-for="[k, l] in [['tanggal', 'Tanggal'], ['nominal', 'Nominal terbesar']]" :key="k" type="button" :aria-pressed="String(urut === k)" @click="urut = k">{{ l }}</button>
+        <button v-for="[k, l] in [['tanggal', 'Tanggal'], ['nominal', 'Nominal terbesar']]" :key="k" type="button" :aria-pressed="String(urut[k])" @click="sakelar(k)">{{ l }}</button>
+        <span v-if="urut.tanggal && urut.nominal" class="small muted">per tanggal, terbesar dulu</span>
       </div>
       <label class="small cek"><input v-model="hanyaKategori" type="checkbox"> HPP hanya yang berkategori</label>
     </div>
@@ -237,6 +257,11 @@ header p{margin:0}
 .baris-target{display:flex;gap:10px;align-items:center}
 .daftar{list-style:none;margin:0;padding:0;display:grid;gap:6px}
 .daftar li{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.periksa{flex-basis:100%;display:grid;gap:3px;padding-left:10px;border-left:3px solid var(--rule)}
+.periksa.cocok{border-color:var(--good);color:var(--good)}
+.periksa.periksa{border-color:var(--strong);color:var(--strong)}
+.periksa.tak-teruji{color:var(--ink-2)}
+.periksa ul{margin:0;padding-left:16px;color:var(--ink)}
 .ring{border-collapse:collapse;max-width:760px}
 .ring th,.ring td{padding:5px 10px;border-bottom:1px solid var(--rule-2);text-align:left}
 .ring thead th{color:var(--ink-2);font-weight:600}

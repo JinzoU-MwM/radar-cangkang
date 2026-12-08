@@ -169,8 +169,23 @@ export function susunBaris(items, toleransi = 2.5) {
 // Baris bertanggal memulai transaksi; baris tanpa tanggal sesudahnya (halaman yang sama) menjadi lanjutan keterangan.
 // Arah: penanda DB/CR di nominal, kolom debit/kredit (3 angka: debit, kredit, saldo), selisih saldo, lalu kata di
 // keterangan.
-export function trxDariBaris(baris, { tahun = null } = {}) {
+export const trxDariBaris = (baris, opsi) => bacaRekening(baris, opsi).trx
+
+// Total mutasi yang tercetak di rekening koran (mis. "MUTASI CR : 1,000.00", "Total Transaksi Kredit 1.000,00").
+const TOTAL_RX = /(?:TOTAL\s+(?:TRANSAKSI\s+|MUTASI\s+)?|MUTASI\s+|JUMLAH\s+)(KREDIT|CREDIT|CR|DEBET|DEBIT|DB)\b\s*:?\s*(?:RP\.?\s*)?([\d.,]{4,})/gi
+function catatSaldo(text, info) {
+  const a = nominalDi(text)
+  if (!a.length) return null
+  const awal = /AWAL|OPENING|BEGINNING/i.test(text), akhir = /AKHIR|PENUTUP|CLOSING/i.test(text)
+  if (awal && info.saldoAwal == null) info.saldoAwal = a[0].v
+  if (akhir) info.saldoAkhir = a.at(-1).v
+  return awal ? a[0].v : null
+}
+
+// Baris teks → { trx, info: { saldoAwal, saldoAkhir, totalK, totalD } } (info null bila tidak tercetak).
+export function bacaRekening(baris, { tahun = null } = {}) {
   const out = []
+  const info = { saldoAwal: null, saldoAkhir: null, totalK: null, totalD: null }
   let saldo = null, cur = null, lanjut = 0
   const tutup = () => { if (cur) { selesaikan(cur); out.push(cur) } cur = null }
   const selesaikan = t => {
@@ -182,9 +197,15 @@ export function trxDariBaris(baris, { tahun = null } = {}) {
     const page = typeof b === 'string' ? 0 : b.page
     const tg = bacaTanggal(text, tahun)
     if (!tg) {
+      for (const m of text.matchAll(TOTAL_RX)) {
+        const v = parseAngka(m[2])
+        if (v == null) continue
+        if (/^(KREDIT|CREDIT|CR)$/i.test(m[1])) info.totalK = v
+        else info.totalD = v
+      }
       if (BUKAN_TRX_RX.test(text)) {
-        const a = nominalDi(text).at(-1)
-        if (a && /AWAL|OPENING|BEGINNING/i.test(text)) saldo = a.v
+        const v = catatSaldo(text, info)
+        if (v != null) saldo = v
         continue
       }
       if (cur && cur.page === page && lanjut < 4 && !KEPALA_RX.test(text.trim())) {
@@ -197,8 +218,8 @@ export function trxDariBaris(baris, { tahun = null } = {}) {
     tutup()
     const sisa = text.slice(tg.panjang).replace(/^\s*\d{1,2}[/.-]\d{1,2}(?:[/.-]\d{2,4})?\s/, ' ')   // tanggal valuta
     if (BUKAN_TRX_RX.test(sisa)) {
-      const a = nominalDi(sisa).at(-1)
-      if (a && /AWAL|OPENING|BEGINNING/i.test(sisa)) saldo = a.v
+      const v = catatSaldo(sisa, info)
+      if (v != null) saldo = v
       continue
     }
     cur = { tgl: tg.tgl, ket: '', nominal: null, arah: '', saldo: null, page }
@@ -232,7 +253,7 @@ export function trxDariBaris(baris, { tahun = null } = {}) {
     if (t.saldo != null) saldo = t.saldo
     else if (saldo != null && t.arah && t.nominal != null) saldo += t.arah === 'K' ? t.nominal : -t.nominal
   }
-  return out.filter(t => t.nominal > 0)
+  return { trx: out.filter(t => t.nominal > 0), info }
 }
 // Buang nominal berformat dan pengulangan mentah ("15000000.00") dari keterangan.
 const hapusNominal = s => String(s).replace(NOMINAL_RX, ' ').replace(/(?<![\w/])\d{4,}[.,]\d{2}(?![\w/])/g, ' ')
@@ -394,10 +415,13 @@ export function pilihTarget(rows, target, { toleransi = 0 } = {}) {
 export const rupiah = v => 'Rp' + Math.round(Number(v) || 0).toLocaleString('id-ID')
 const tglKunci = s => { const [d, m, y] = String(s).split('/'); return `${y || '0000'}${m}${d}` }
 
-// Urutan tampil hasil: 'tanggal' (bawaan, lama ke baru) atau 'nominal' (terbesar dulu, sama besar urut tanggal).
+// Urutan tampil hasil: 'tanggal' (lama ke baru), 'nominal' (terbesar dulu, sama besar urut tanggal), atau keduanya
+// ({ tanggal: true, nominal: true }: urut tanggal, dalam tanggal yang sama nominal terbesar dulu).
 export function urutkan(rows, urut = 'tanggal') {
+  const u = typeof urut === 'string' ? { tanggal: urut === 'tanggal', nominal: urut === 'nominal' } : urut
   const tgl = (x, y) => tglKunci(x.tgl).localeCompare(tglKunci(y.tgl))
-  return [...rows].sort(urut === 'nominal' ? (x, y) => y.nominal - x.nominal || tgl(x, y) : tgl)
+  const nom = (x, y) => y.nominal - x.nominal
+  return [...rows].sort(u.tanggal && u.nominal ? (x, y) => tgl(x, y) || nom(x, y) : u.nominal ? (x, y) => nom(x, y) || tgl(x, y) : tgl)
 }
 
 // Hasil akhir untuk Notepad (CRLF): bagian PENDAPATAN (Tanggal | Remark | Credit) dan HPP (Tanggal | Remark | Debit).
@@ -406,7 +430,10 @@ export function notepadSampling(bagian, { berkas = [], dibuat = new Date(), opsi
   const o = { ...SAMPLING, ...opsi }
   const fmt = iso => String(iso).split('-').reverse().join('/')
   const L = ['SAMPLING REKENING KORAN', `Dibuat   : ${dibuat.toLocaleString('id-ID')}`]
-  for (const b of berkas) L.push(`Berkas   : ${b.nama}${b.bank ? ` (${b.bank})` : ''}, ${b.jumlah} transaksi terbaca`)
+  for (const b of berkas) {
+    L.push(`Berkas   : ${b.nama}${b.bank ? ` (${b.bank})` : ''}, ${b.jumlah} transaksi terbaca`)
+    if (b.periksa) L.push(`           ${ringkasPeriksa(b.periksa)}`)
+  }
   if (o.dari || o.sampai) L.push(`Periode  : ${o.dari ? fmt(o.dari) : 'awal'} s.d. ${o.sampai ? fmt(o.sampai) : 'akhir'}`)
   L.push(`Kriteria : nominal >= ${rupiah(o.besar)} yang bulat${o.kelipatan === 1_000_000 ? ' jutaan (6 angka terakhir 000.000)' : ` (kelipatan ${rupiah(o.kelipatan)})`}${o.umroh ? `; di bawah ${rupiah(o.kecil)} bila keterangan umroh` : ''}`)
   L.push('Tidak dimasukkan: setoran tunai, refund/pengembalian dana, pindah buku/pemindahan dana')
@@ -431,3 +458,52 @@ export function notepadSampling(bagian, { berkas = [], dibuat = new Date(), opsi
   return L.join('\r\n') + '\r\n'
 }
 const remarkDari = r => r.ket + (r.kategori ? ` [${r.kategori}]` : '') + (r.alasan === 'umroh' ? ' [umroh]' : '')
+
+// Pemeriksaan kelengkapan dan ketepatan baca satu berkas:
+// - kesinambungan saldo: saldo baris sebelumnya ± nominal harus sama dengan saldo yang tercetak di baris ini; bila tidak,
+//   ada transaksi terlewat atau salah baca di antaranya (baris dicatat di `putus`);
+// - saldo awal + total kredit − total debit = saldo akhir (bila keduanya tercetak);
+// - total kredit/debit terbaca = total mutasi yang tercetak (bila ada);
+// - transaksi yang arahnya tidak terbaca.
+// Urutan baru-ke-lama (ekspor mutasi tertentu) dibalik dulu. status: 'cocok' | 'periksa' | 'tak-teruji'.
+export function periksaRekening(trx, info = {}) {
+  let rows = trx || []
+  if (rows.length > 1 && tglKunci(rows[0].tgl) > tglKunci(rows.at(-1).tgl)) rows = [...rows].reverse()
+  let jalan = info?.saldoAwal ?? null, diuji = 0, cocok = 0, K = 0, D = 0
+  const putus = [], tanpaArah = []
+  for (const t of rows) {
+    if (t.arah === 'K') K += t.nominal
+    else if (t.arah === 'D') D += t.nominal
+    else tanpaArah.push(t)
+    if (jalan != null && t.saldo != null && t.arah) {
+      diuji++
+      const harap = jalan + (t.arah === 'K' ? t.nominal : -t.nominal)
+      if (Math.abs(harap - t.saldo) < 1) cocok++
+      else putus.push({ ...t, harap, selisih: t.saldo - harap })
+    }
+    if (t.saldo != null) jalan = t.saldo
+    else if (jalan != null && t.arah) jalan += t.arah === 'K' ? t.nominal : -t.nominal
+    else jalan = null
+  }
+  const cek = []
+  if (info?.saldoAwal != null && info?.saldoAkhir != null) {
+    const harap = info.saldoAwal + K - D
+    cek.push({ k: 'akhir', ok: Math.abs(harap - info.saldoAkhir) < 1, hitung: harap, tertulis: info.saldoAkhir })
+  }
+  if (info?.totalK != null) cek.push({ k: 'kredit', ok: Math.abs(K - info.totalK) < 1, hitung: K, tertulis: info.totalK })
+  if (info?.totalD != null) cek.push({ k: 'debit', ok: Math.abs(D - info.totalD) < 1, hitung: D, tertulis: info.totalD })
+  const masalah = putus.length || tanpaArah.length || cek.some(c => !c.ok)
+  return { status: masalah ? 'periksa' : diuji || cek.length ? 'cocok' : 'tak-teruji', diuji, cocok, putus, tanpaArah, cek, totalK: K, totalD: D }
+}
+
+const NAMA_CEK = { akhir: 'saldo akhir', kredit: 'total kredit', debit: 'total debit' }
+// Ringkasan satu baris untuk kepala Notepad dan daftar berkas.
+export function ringkasPeriksa(p) {
+  if (!p) return ''
+  const bagian = []
+  if (p.diuji) bagian.push(`saldo nyambung ${p.cocok}/${p.diuji} baris`)
+  for (const c of p.cek) bagian.push(`${NAMA_CEK[c.k]} ${c.ok ? 'cocok' : `TIDAK cocok (terbaca ${rupiah(c.hitung)}, tercetak ${rupiah(c.tertulis)})`}`)
+  if (p.tanpaArah.length) bagian.push(`${p.tanpaArah.length} transaksi arah tak terbaca`)
+  if (!bagian.length) return 'saldo per baris tidak tercetak, kesinambungan tidak bisa diperiksa'
+  return (p.status === 'cocok' ? 'COCOK: ' : 'PERIKSA: ') + bagian.join('; ')
+}

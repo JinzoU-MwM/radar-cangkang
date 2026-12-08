@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseAngka, bacaTanggal, deteksiBank, tebakTahun, trxDariBaris, trxDariTabel, bacaCsv, namaDariKet,
-  saringSampling, notepadSampling, susunBaris, bankDiKet, kategoriHpp, pilihTarget, urutkan, kopTeks } from '../rekeningKoran.js'
+  saringSampling, notepadSampling, susunBaris, bankDiKet, kategoriHpp, pilihTarget, urutkan, kopTeks,
+  bacaRekening, periksaRekening, ringkasPeriksa } from '../rekeningKoran.js'
 
 describe('parseAngka', () => {
   it('format Inggris dan Indonesia', () => {
@@ -115,6 +116,11 @@ describe('urutkan', () => {
     expect(urutkan(r).map(x => x.tgl)).toEqual(['01/01/2025', '01/02/2025', '05/03/2025'])
     expect(urutkan(r, 'nominal').map(x => x.tgl)).toEqual(['01/02/2025', '01/01/2025', '05/03/2025'])
   })
+  it('keduanya: urut tanggal, dalam tanggal yang sama terbesar dulu', () => {
+    const r = [{ tgl: '02/01/2025', nominal: 5e6 }, { tgl: '01/01/2025', nominal: 7e6 }, { tgl: '02/01/2025', nominal: 9e6 }]
+    expect(urutkan(r, { tanggal: true, nominal: true }).map(x => x.nominal)).toEqual([7e6, 9e6, 5e6])
+    expect(urutkan(r, { tanggal: false, nominal: true }).map(x => x.nominal)).toEqual([9e6, 7e6, 5e6])
+  })
 })
 
 describe('kategori HPP', () => {
@@ -217,5 +223,52 @@ describe('susunBaris dan namaDariKet', () => {
   it('kode dan kata kanal dibuang', () => {
     expect(namaDariKet('TRSF E-BANKING CR 0211/FTSCY/WS95051 15000000.00 ANDI SUSANTO')).toBe('ANDI SUSANTO')
     expect(namaDariKet('BI-FAST CR BIF TRANSFER DARI BANK BRI SITI')).toBe('SITI')
+  })
+})
+
+describe('periksaRekening (kesinambungan saldo)', () => {
+  // Rekening koran rekaan: saldo awal 10 jt, tiga transaksi, total mutasi dan saldo akhir tercetak.
+  const RK = [
+    'SALDO AWAL 10,000,000.00',
+    '02/01/2025  TRSF E-BANKING CR PT ALFA  5,000,000.00 CR  15,000,000.00',
+    '05/01/2025  TRSF E-BANKING DB PT BETA  3,000,000.00 DB  12,000,000.00',
+    '09/01/2025  TRSF E-BANKING CR PT GAMA  8,000,000.00 CR  20,000,000.00',
+    'MUTASI CR : 13,000,000.00',
+    'MUTASI DB : 3,000,000.00',
+    'SALDO AKHIR 20,000,000.00',
+  ]
+  it('membaca saldo awal/akhir dan total mutasi tercetak', () => {
+    const { trx, info } = bacaRekening(RK, { tahun: 2025 })
+    expect(trx).toHaveLength(3)
+    expect(info).toEqual({ saldoAwal: 10e6, saldoAkhir: 20e6, totalK: 13e6, totalD: 3e6 })
+  })
+  it('semua nyambung: COCOK', () => {
+    const { trx, info } = bacaRekening(RK, { tahun: 2025 })
+    const p = periksaRekening(trx, info)
+    expect(p).toMatchObject({ status: 'cocok', diuji: 3, cocok: 3, putus: [] })
+    expect(p.cek.every(c => c.ok)).toBe(true)
+    expect(ringkasPeriksa(p)).toMatch(/^COCOK: saldo nyambung 3\/3 baris/)
+  })
+  it('baris terlewat: saldo putus di baris sesudahnya, total tidak cocok', () => {
+    const { trx, info } = bacaRekening(RK.filter((_, i) => i !== 2), { tahun: 2025 })
+    const p = periksaRekening(trx, info)
+    expect(p.status).toBe('periksa')
+    expect(p.putus).toHaveLength(1)
+    expect(p.putus[0]).toMatchObject({ tgl: '09/01/2025', harap: 23e6, saldo: 20e6, selisih: -3e6 })
+    expect(p.cek.find(c => c.k === 'debit')).toMatchObject({ ok: false, hitung: 0, tertulis: 3e6 })
+    expect(ringkasPeriksa(p)).toMatch(/^PERIKSA:/)
+  })
+  it('urutan baru ke lama dibalik dulu', () => {
+    const { trx, info } = bacaRekening(RK, { tahun: 2025 })
+    expect(periksaRekening([...trx].reverse(), info).status).toBe('cocok')
+  })
+  it('tanpa saldo per baris: tak teruji', () => {
+    const p = periksaRekening([{ tgl: '01/01/2025', nominal: 5e6, arah: 'K', saldo: null }], {})
+    expect(p.status).toBe('tak-teruji')
+    expect(ringkasPeriksa(p)).toMatch(/tidak bisa diperiksa/)
+  })
+  it('contoh BCA di atas nyambung', () => {
+    const { trx, info } = bacaRekening(BCA, { tahun: 2025 })
+    expect(periksaRekening(trx, info).putus).toEqual([])
   })
 })
