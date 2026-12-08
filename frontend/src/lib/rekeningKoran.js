@@ -348,16 +348,20 @@ export function namaDariKet(ket) {
   return kata.join(' ').trim() || String(ket || '').trim()
 }
 
-// Remark untuk Notepad: sama dengan rekening koran (kata, tanda baca, dan urutan tidak diubah), hanya dibuang jam di
-// depan, angka panjang yang berdiri sendiri (nomor referensi/rekening, 5 digit atau lebih), dan ekor sistem
-// "IBIZ_... Created By IBBIZ <nomor> <tanggal> <jam> <nomor>" (dibuang sampai akhir). Contoh: "10:54:15 Transfer ke BANK CENTRAL ASIA - 8890410 0053030502 - PT ALFA
-// IBIZ_1235_20250501_ Created By IBBIZ 1776" → "Transfer ke BANK CENTRAL ASIA - PT ALFA".
-export function remarkSingkat(ket) {
-  const asli = String(ket || '').replace(/^\s*\d{1,2}[:.]\d{2}(?:[:.]\d{2})?\s+/, '').trim()
-  const t = asli.replace(/\s*\bCreated\s+By\b.*$/i, '')
-    .split(/\s+/).filter(w => w && !/^\d{5,}$/.test(w) && !/^IBIZ_[\w]*$/i.test(w)).join(' ')
-    .replace(/(?:\s-)+(?=\s|$)/g, ' -').replace(/^(?:-\s*)+|(?:\s*-)+$/g, '').trim()
-  return t || asli
+// Remark untuk Notepad: teks asli rekening koran, tidak ada kata atau nomor yang dibuang dari tengah. Yang tidak ikut
+// hanya jam di depan (milik kolom tanggal) dan teks kaki halaman yang menempel pada transaksi terakhir di halaman
+// (mis. "Terbilang / In Words DUA RATUS ..."). Supaya tidak terlalu panjang, remark dipendekkan di ujung sampai
+// REMARK_MAKS huruf, dipotong di batas kata (permintaan tim 8 Des 2026: "harus sesuai rekening koran tapi jangan
+// terlalu panjang").
+export const REMARK_MAKS = 80
+export function remarkSingkat(ket, maks = REMARK_MAKS) {
+  const t = String(ket || '').replace(/^\s*\d{1,2}[:.]\d{2}(?:[:.]\d{2})?\s+/, '')
+    .replace(/\s*\b(?:Terbilang|In\s+Words)\b.*$/i, '')
+    .replace(/\s+/g, ' ').trim()
+  if (t.length <= maks) return t
+  const potong = t.slice(0, maks + 1)
+  const spasi = potong.lastIndexOf(' ')
+  return (spasi > maks / 2 ? potong.slice(0, spasi) : t.slice(0, maks)).trim()
 }
 
 // Bank lawan transaksi bila disebut di keterangan (mis. "BI-FAST ... BANK BRI"), selain bank rekening.
