@@ -1,7 +1,7 @@
 <script setup>
 // Sampling (tab Rekomendasi): unggah rekening koran (PDF teks, CSV, atau Excel; banyak berkas, bisa seret-lepas),
 // saring transaksinya, hasilnya teks untuk Notepad: PENDAPATAN (tanggal, remark, credit) dan HPP (tanggal, remark,
-// debit). Sampel diarahkan ke persentase total pendapatan/HPP yang diinput (bawaan 50%). Dibaca seluruhnya di browser
+// debit). Sampel diarahkan ke persentase masing-masing total pendapatan dan total HPP yang diinput (bawaan 50%). Dibaca seluruhnya di browser
 // (lib/rekeningKoran.js); berkas tidak dikirim ke server.
 import { computed, ref } from 'vue'
 import { SAMPLING, KATEGORI_HPP, susunBaris, trxDariBaris, trxDariTabel, bacaCsv, deteksiBank, kopTeks, tebakTahun,
@@ -11,7 +11,7 @@ import { SAMPLING, KATEGORI_HPP, susunBaris, trxDariBaris, trxDariTabel, bacaCsv
 const batasTeks = ref(SAMPLING.besar.toLocaleString('id-ID'))
 const batas = computed(() => Math.max(0, parseAngka(batasTeks.value) || 0))
 const dari = ref(SAMPLING.dari), sampai = ref(SAMPLING.sampai)
-const persen = ref(SAMPLING.persen)
+const persenPendapatan = ref(SAMPLING.persen), persenHpp = ref(SAMPLING.persen)
 const totalPendapatan = ref(''), totalHpp = ref('')   // angka dari laporan keuangan, mis. 24.461.797.500
 const hanyaKategori = ref(false)
 const urut = ref('tanggal')        // urutan baris hasil: 'tanggal' | 'nominal' (terbesar dulu)
@@ -99,16 +99,17 @@ const adaTerkunci = computed(() => berkas.value.some(b => b.terkunci))
 async function bacaUlang() { for (const b of berkas.value.filter(x => x.terkunci)) await baca(b) }
 
 const opsi = computed(() => ({ besar: batas.value, dari: dari.value, sampai: sampai.value,
-  persen: persen.value, hanyaKategori: hanyaKategori.value }))
+  hanyaKategori: hanyaKategori.value }))
 const semua = computed(() => berkas.value.flatMap(b => saringSampling(b.trx, opsi.value).map(r => ({ ...r, bank: bank.value }))))
 const bagian = computed(() => {
-  const susun = (arah, totalTeks) => {
+  const susun = (arah, totalTeks, persenTeks) => {
     const total = parseAngka(totalTeks) || 0
-    const target = total * (Number(persen.value) || 0) / 100
+    const persen = Number(persenTeks) || 0
+    const target = total * persen / 100
     const layak = semua.value.filter(r => r.arah === arah)
-    return { total, target, layak: layak.reduce((s, r) => s + r.nominal, 0), nLayak: layak.length, rows: urutkan(pilihTarget(layak, target), urut.value) }
+    return { total, persen, target, layak: layak.reduce((s, r) => s + r.nominal, 0), nLayak: layak.length, rows: urutkan(pilihTarget(layak, target), urut.value) }
   }
-  return { pendapatan: susun('K', totalPendapatan.value), hpp: susun('D', totalHpp.value) }
+  return { pendapatan: susun('K', totalPendapatan.value, persenPendapatan.value), hpp: susun('D', totalHpp.value, persenHpp.value) }
 })
 const teks = computed(() => berkas.value.length ? notepadSampling(bagian.value, { berkas: berkas.value.map(b => ({ ...b, bank: bank.value })), opsi: opsi.value }) : '')
 const nTrx = computed(() => berkas.value.reduce((s, b) => s + b.jumlah, 0))
@@ -161,10 +162,15 @@ async function salin() {
 
     <fieldset class="isian">
       <legend class="small">Target sampel</legend>
-      <label class="cek small">Total pendapatan <input v-model="totalPendapatan" class="field angka" inputmode="numeric" placeholder="24.461.797.500"></label>
-      <label class="cek small">Total HPP <input v-model="totalHpp" class="field angka" inputmode="numeric" placeholder="22.800.930.196"></label>
-      <label class="cek small">Sampel <input v-model.number="persen" type="number" min="1" max="100" class="field pct"> %</label>
-      <span class="small muted">Diambil tersebar per bulan sampai mendekati persentase ini, tidak lebih. Kosongkan total untuk menampilkan semua transaksi yang lolos.</span>
+      <div class="baris-target">
+        <label class="cek small">Total pendapatan <input v-model="totalPendapatan" class="field angka" inputmode="numeric" placeholder="24.461.797.500"></label>
+        <label class="cek small">Sampel <input v-model.number="persenPendapatan" type="number" min="1" max="100" class="field pct" aria-label="Persen sampel pendapatan"> %</label>
+      </div>
+      <div class="baris-target">
+        <label class="cek small">Total HPP <input v-model="totalHpp" class="field angka" inputmode="numeric" placeholder="22.800.930.196"></label>
+        <label class="cek small">Sampel <input v-model.number="persenHpp" type="number" min="1" max="100" class="field pct" aria-label="Persen sampel HPP"> %</label>
+      </div>
+      <span class="small muted">Pendapatan dan HPP dihitung sendiri-sendiri: masing-masing diambil tersebar per bulan sampai mendekati persentasenya dari totalnya, tidak lebih. Kosongkan total untuk menampilkan semua transaksi yang lolos.</span>
     </fieldset>
     <div class="alat">
       <label class="small cek">Periode <input v-model="dari" type="date" class="field tgl" aria-label="Periode dari"> s.d. <input v-model="sampai" type="date" class="field tgl" aria-label="Periode sampai"></label>
@@ -185,7 +191,7 @@ async function salin() {
             <th scope="row">{{ nama }}</th>
             <td class="num">{{ bagian[k].nLayak }} · {{ rupiah(bagian[k].layak) }}</td>
             <td class="num">{{ bagian[k].rows.length }} · {{ rupiah(jumlahDari(bagian[k].rows)) }}</td>
-            <td class="num">{{ bagian[k].target ? rupiah(bagian[k].target) : '–' }}</td>
+            <td class="num">{{ bagian[k].target ? `${bagian[k].persen}% · ${rupiah(bagian[k].target)}` : '–' }}</td>
             <td class="num">{{ pct(jumlahDari(bagian[k].rows), bagian[k].total) || '–' }}</td>
           </tr>
         </tbody>
@@ -228,6 +234,7 @@ header p{margin:0}
 .field.tgl{min-width:0;width:150px}
 .field.angka{min-width:0;width:160px;font-family:var(--f-data);text-align:right}
 .field.pct{min-width:0;width:64px}
+.baris-target{display:flex;gap:10px;align-items:center}
 .daftar{list-style:none;margin:0;padding:0;display:grid;gap:6px}
 .daftar li{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .ring{border-collapse:collapse;max-width:760px}

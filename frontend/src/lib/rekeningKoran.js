@@ -7,7 +7,8 @@
 // - setoran tunai, refund/pengembalian dana, dan pindah buku/pemindahan dana tidak dimasukkan;
 // - HPP: transaksi tiket/PNR, hotel, perlengkapan, visa, land arrangement (LA), manasik, dan vendor diberi kategori
 //   dan didahulukan (opsi.hanyaKategori: hanya yang berkategori);
-// - jumlah sampel diarahkan ke persentase (bawaan 50%) dari total pendapatan/HPP yang diinput (pilihTarget).
+// - jumlah sampel diarahkan ke persentase masing-masing (bawaan 50%) dari total pendapatan dan total HPP yang
+//   diinput, dihitung terpisah (pilihTarget).
 // Opsi lama: transaksi di bawah batas yang menyebut umroh (opsi.umroh, bawaan mati).
 
 export const SAMPLING = { besar: 5_000_000, kelipatan: 1_000_000, kecil: 5_000_000, umroh: false, dari: '2025-01-01', sampai: '2025-12-31', persen: 50 }
@@ -400,7 +401,7 @@ export function urutkan(rows, urut = 'tanggal') {
 }
 
 // Hasil akhir untuk Notepad (CRLF): bagian PENDAPATAN (Tanggal | Remark | Credit) dan HPP (Tanggal | Remark | Debit).
-// bagian: { pendapatan: { rows, target, total }, hpp: { rows, target, total } }; total = angka yang diinput.
+// bagian: { pendapatan: { rows, total, persen, target }, hpp: {...} }; total dan persen = angka yang diinput.
 export function notepadSampling(bagian, { berkas = [], dibuat = new Date(), opsi = {} } = {}) {
   const o = { ...SAMPLING, ...opsi }
   const fmt = iso => String(iso).split('-').reverse().join('/')
@@ -416,7 +417,7 @@ export function notepadSampling(bagian, { berkas = [], dibuat = new Date(), opsi
     const jumlah = g.reduce((s, r) => s + r.nominal, 0)
     L.push('')
     L.push(`=== ${judul}: ${g.length} transaksi, total ${rupiah(jumlah)} ===`)
-    if (b.total > 0) L.push(`Total ${judul.toLowerCase()} diinput ${rupiah(b.total)}, target ${o.persen}% = ${rupiah(b.target)}; sampel ${(jumlah / b.total * 100).toLocaleString('id-ID', { maximumFractionDigits: 1 })}% dari total`)
+    if (b.total > 0) L.push(`Total ${judul.toLowerCase()} diinput ${rupiah(b.total)}, target ${b.persen ?? o.persen}% = ${rupiah(b.target)}; sampel ${(jumlah / b.total * 100).toLocaleString('id-ID', { maximumFractionDigits: 1 })}% dari total`)
     if (k === 'hpp') L.push('Kategori didahulukan: tiket/PNR, hotel, perlengkapan, visa, land arrangement (LA), manasik, vendor')
     if (!g.length) { L.push('(tidak ada)'); continue }
     const lr = Math.min(80, Math.max(6, ...g.map(r => remarkDari(r).length)))
