@@ -3,7 +3,7 @@
 // saring transaksinya, hasilnya teks untuk Notepad: PENDAPATAN (tanggal, remark, credit) dan HPP (tanggal, remark,
 // debit). Sampel diarahkan ke persentase masing-masing total pendapatan dan total HPP yang diinput (bawaan 50%). Dibaca seluruhnya di browser
 // (lib/rekeningKoran.js); berkas tidak dikirim ke server.
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { SAMPLING, KATEGORI_HPP, KATEGORI_BEBAN, POLA_BULAT, susunBaris, bacaRekening, trxDariTabel, bacaCsv, deteksiBank, kopTeks, nomorRekening, akunDari, tebakTahun,
   saringSampling, pilihTarget, pilihPerPos, urutkan, notepadSampling, berkasXlsx, periksaRekening, ringkasPeriksa, rincianBuang, buangGanda, bulanKosong, namaBulan, rupiah, parseAngka } from '../lib/rekeningKoran.js'
 
@@ -170,6 +170,9 @@ const adaTotalK = computed(() => !pakaiSampelK.value || (parseAngka(totalPendapa
 const adaTotalD = computed(() => !pakaiSampelD.value || (parseAngka(totalHpp.value) || 0) > 0)
 const adaTotalB = computed(() => !pakaiBeban.value || totalBebanPos.value > 0)
 const siap = computed(() => adaTotalK.value && adaTotalD.value && adaTotalB.value)
+// Hasil sampling dikirim ke tab Invoice (halaman Sampling): null selama belum ada berkas atau target belum diisi.
+const emit = defineEmits(['hasil'])
+watch(() => (berkas.value.length && siap.value ? bagian.value : null), v => emit('hasil', v), { immediate: true })
 const belumDiisi = computed(() => [['Total pendapatan', adaTotalK.value], ['Total HPP', adaTotalD.value], ['total minimal satu pos beban usaha', adaTotalB.value]]
   .filter(x => !x[1]).map(x => x[0]))
 const teks = computed(() => berkas.value.length && siap.value ? notepadSampling(bagian.value, { berkas: berkas.value, opsi: opsi.value, kelengkapan: kelengkapan.value }) : '')

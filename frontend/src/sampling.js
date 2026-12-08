@@ -1,13 +1,14 @@
-// Halaman berdiri sendiri untuk dibagikan (sampling.html, alamat /sampling): hanya alat Sampling rekening koran,
+// Halaman berdiri sendiri untuk dibagikan (sampling.html, alamat /sampling): hanya alat Sampling (tab Rekening Koran
+// dan Invoice),
 // tanpa menu, data radar, atau panggilan API. Komponen yang sama dipakai di tab Rekomendasi > Sampling.
 import { createApp, h } from 'vue'
-import SamplingRekening from './components/SamplingRekening.vue'
+import SamplingHalaman from './components/SamplingHalaman.vue'
 import './tokens.css'
 
 createApp({
   render: () => h('main', { class: 'sampling-saja' }, [
-    h('h1', 'Sampling Rekening Koran'),
-    h(SamplingRekening),
+    h('h1', 'Sampling'),
+    h(SamplingHalaman),
   ]),
 }).mount('#app')
 
