@@ -169,7 +169,7 @@ describe('notepad', () => {
   it('PENDAPATAN: Tanggal | Remark | Credit; HPP: Tanggal | Remark | Debit; CRLF', () => {
     const h = saringSampling(trx)
     const pend = h.filter(r => r.arah === 'K'), hpp = h.filter(r => r.arah === 'D')
-    const txt = notepadSampling({ pendapatan: { rows: pend, total: 42e6, target: 21e6 }, hpp: { rows: hpp, total: 0, target: 0 } },
+    const txt = notepadSampling({ pendapatan: { rows: pend, total: 42e6, target: 21e6 }, hpp: { rows: hpp, total: 100e6, persen: 25, target: 25e6 } },
       { berkas: [{ nama: 'bca-nov.pdf', bank: 'BCA', jumlah: trx.length }], dibuat: new Date(2026, 11, 8) })
     expect(txt).toContain('\r\n')
     expect(txt).toContain('Periode  : 01/01/2025 s.d. 31/12/2025')
@@ -178,6 +178,8 @@ describe('notepad', () => {
     expect(txt).toMatch(/Tanggal\s+\| Remark\s+\|\s+Credit/)
     expect(txt).toMatch(/02\/11\/2025 \| TRSF E-BANKING CR 0211\/FTSCY\/WS95051 ANDI SUSANTO\s+\|\s+Rp15\.000\.000/)
     expect(txt).toMatch(/=== HPP: 1 transaksi, total Rp25\.000\.000 ===/)
+    // Persen HPP terpisah dari pendapatan.
+    expect(txt).toContain('Total hpp diinput Rp100.000.000, target 25% = Rp25.000.000; sampel 25% dari total')
     expect(txt).toMatch(/Tanggal\s+\| Remark\s+\|\s+Debit/)
     expect(txt).toMatch(/08\/11\/2025 \| TRSF E-BANKING DB 0811\/FTSCY\/WS2 PT TRAVEL BERKAH \[vendor\]\s+\|\s+Rp25\.000\.000/)
   })
