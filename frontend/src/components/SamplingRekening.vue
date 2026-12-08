@@ -4,7 +4,7 @@
 // debit). Sampel diarahkan ke persentase total pendapatan/HPP yang diinput (bawaan 50%). Dibaca seluruhnya di browser
 // (lib/rekeningKoran.js); berkas tidak dikirim ke server.
 import { computed, ref } from 'vue'
-import { SAMPLING, KATEGORI_HPP, susunBaris, trxDariBaris, trxDariTabel, bacaCsv, deteksiBank, tebakTahun,
+import { SAMPLING, KATEGORI_HPP, susunBaris, trxDariBaris, trxDariTabel, bacaCsv, deteksiBank, kopTeks, tebakTahun,
   saringSampling, pilihTarget, urutkan, notepadSampling, rupiah, parseAngka } from '../lib/rekeningKoran.js'
 
 // Nominal minimal diketik (mis. 5.000.000); kosong atau tidak terbaca = 0, semua nominal bulat jutaan masuk.
@@ -25,6 +25,8 @@ const bankAuto = computed(() => {
   return Object.entries(n).sort((a, c) => c[1] - a[1])[0]?.[0] || ''
 })
 const bank = computed({ get: () => bankKetik.value ?? bankAuto.value, set: v => { bankKetik.value = v } })
+// Berkas yang terdeteksi berbeda bank: isian otomatis tidak bisa dipercaya, minta diisi manual.
+const bankBeda = computed(() => new Set(berkas.value.map(b => b.bank).filter(Boolean)).size > 1)
 const sandi = ref('')           // kata sandi PDF e-statement, diketik pengguna dan hanya dipakai di browser
 const memuat = ref(0)
 const seret = ref(false)
@@ -44,7 +46,7 @@ async function bacaPdf(file) {
   }
   const baris = susunBaris(items)
   const semua = baris.map(b => b.text).join('\n')
-  return { bank: deteksiBank(file.name.toUpperCase().replace(/[_.-]/g, ' ')) || deteksiBank(semua), trx: trxDariBaris(baris, { tahun: tebakTahun(semua) }) }
+  return { bank: deteksiBank(file.name.toUpperCase().replace(/[_.-]/g, ' ')) || deteksiBank(kopTeks(baris)), trx: trxDariBaris(baris, { tahun: tebakTahun(semua) }) }
 }
 
 async function bacaTabel(file) {
@@ -54,7 +56,7 @@ async function bacaTabel(file) {
     rows = (await readXlsx(file)).map(r => r.map(v => v ?? ''))
   } else rows = bacaCsv(await file.text())
   const teks = rows.slice(0, 15).map(r => r.join(' ')).join('\n')
-  return { bank: deteksiBank(file.name.toUpperCase().replace(/[_.-]/g, ' ')) || deteksiBank(teks), trx: trxDariTabel(rows, { tahun: tebakTahun(teks) }) }
+  return { bank: deteksiBank(file.name.toUpperCase().replace(/[_.-]/g, ' ')) || deteksiBank(kopTeks(rows.map(r => r.join(' ')))), trx: trxDariTabel(rows, { tahun: tebakTahun(teks) }) }
 }
 
 async function baca(b) {
@@ -145,7 +147,8 @@ async function salin() {
       <button type="button" class="btn" @click="bacaUlang">Baca ulang</button>
     </div>
     <label v-if="berkas.length" class="cek small">Bank <input v-model="bank" class="field kecil" placeholder="mis. BRI" aria-label="Bank untuk semua berkas">
-      <span class="muted">berlaku untuk semua berkas{{ bankKetik == null && bankAuto ? ' (terdeteksi otomatis)' : '' }}</span></label>
+      <span class="muted">berlaku untuk semua berkas{{ bankKetik == null && bankAuto ? ' (terdeteksi otomatis, periksa)' : '' }}</span>
+      <span v-if="bankKetik == null && (bankBeda || !bankAuto)" class="err">{{ bankBeda ? 'Berkas terdeteksi dari bank berbeda: ketik nama bank yang benar.' : 'Bank tidak terdeteksi: ketik nama bank.' }}</span></label>
     <ul v-if="berkas.length" class="daftar small">
       <li v-for="b in berkas" :key="b.id">
         <b>{{ b.nama }}</b>
