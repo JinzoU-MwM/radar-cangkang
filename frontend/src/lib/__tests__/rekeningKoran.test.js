@@ -92,6 +92,14 @@ describe('trxDariBaris (BCA)', () => {
   })
 })
 
+describe('bulat jutaan', () => {
+  it('enam angka terakhir harus 000.000', () => {
+    const t = [10_000_000, 10_000_100, 10_000_800, 10_000_999, 10_500_000, 10_000_000.5, 25_000_000]
+      .map((nominal, i) => ({ tgl: `0${i + 1}/03/2025`, ket: 'TRF', nominal, arah: 'K' }))
+    expect(saringSampling(t).map(r => r.nominal)).toEqual([10_000_000, 25_000_000])
+  })
+})
+
 describe('kategori HPP', () => {
   it('tiket/PNR, hotel, visa, LA, manasik, perlengkapan, vendor', () => {
     expect(kategoriHpp('TRSF E-BANKING DB PEMBAYARAN TIKET PNR AB12CD')).toBe('tiket')

@@ -2,7 +2,8 @@
 // Semua berjalan di browser; berkas tidak dikirim ke server. Kriteria (permintaan tim, 8 Des 2026):
 // - pendapatan = transaksi credit, HPP = transaksi debit; format: tanggal | remark | credit/debit, urut tanggal;
 // - periode 1 Jan–31 Des 2025 (bisa diubah);
-// - nominal ≥ Rp5.000.000 yang bulat, kelipatan opsi.kelipatan (bawaan Rp1.000.000: 10.000.800 tidak masuk);
+// - nominal ≥ Rp5.000.000 yang bulat jutaan: enam angka terakhir 000.000 (10.000.100, 10.000.800, 10.000.999, dan
+//   10.500.000 tidak masuk; opsi.kelipatan hanya untuk uji);
 // - setoran tunai, refund/pengembalian dana, dan pindah buku/pemindahan dana tidak dimasukkan;
 // - HPP: transaksi tiket/PNR, hotel, perlengkapan, visa, land arrangement (LA), manasik, dan vendor diberi kategori
 //   dan didahulukan (opsi.hanyaKategori: hanya yang berkategori);
@@ -388,7 +389,7 @@ export function notepadSampling(bagian, { berkas = [], dibuat = new Date(), opsi
   const L = ['SAMPLING REKENING KORAN', `Dibuat   : ${dibuat.toLocaleString('id-ID')}`]
   for (const b of berkas) L.push(`Berkas   : ${b.nama}${b.bank ? ` (${b.bank})` : ''}, ${b.jumlah} transaksi terbaca`)
   if (o.dari || o.sampai) L.push(`Periode  : ${o.dari ? fmt(o.dari) : 'awal'} s.d. ${o.sampai ? fmt(o.sampai) : 'akhir'}`)
-  L.push(`Kriteria : nominal >= ${rupiah(o.besar)} yang bulat (kelipatan ${rupiah(o.kelipatan)})${o.umroh ? `; di bawah ${rupiah(o.kecil)} bila keterangan umroh` : ''}`)
+  L.push(`Kriteria : nominal >= ${rupiah(o.besar)} yang bulat${o.kelipatan === 1_000_000 ? ' jutaan (6 angka terakhir 000.000)' : ` (kelipatan ${rupiah(o.kelipatan)})`}${o.umroh ? `; di bawah ${rupiah(o.kecil)} bila keterangan umroh` : ''}`)
   L.push('Tidak dimasukkan: setoran tunai, refund/pengembalian dana, pindah buku/pemindahan dana')
   for (const [k, judul, kol] of [['pendapatan', 'PENDAPATAN', 'Credit'], ['hpp', 'HPP', 'Debit']]) {
     const b = bagian[k]

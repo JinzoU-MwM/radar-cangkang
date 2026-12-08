@@ -7,7 +7,6 @@ import { computed, ref } from 'vue'
 import { SAMPLING, KATEGORI_HPP, susunBaris, trxDariBaris, trxDariTabel, bacaCsv, deteksiBank, tebakTahun,
   saringSampling, pilihTarget, notepadSampling, rupiah, parseAngka } from '../lib/rekeningKoran.js'
 
-const kelipatan = ref(SAMPLING.kelipatan)
 const batas = ref(SAMPLING.besar)
 const dari = ref(SAMPLING.dari), sampai = ref(SAMPLING.sampai)
 const persen = ref(SAMPLING.persen)
@@ -20,7 +19,6 @@ const seret = ref(false)
 const tersalin = ref(false)
 let nomor = 0
 
-const KELIPATAN = [[100_000, 'Rp100 rb'], [500_000, 'Rp500 rb'], [1_000_000, 'Rp1 jt']]
 const BATAS = [[5_000_000, 'Rp5 jt'], [10_000_000, 'Rp10 jt']]
 const DITERIMA = /\.(pdf|csv|txt|xlsx)$/i
 
@@ -87,7 +85,7 @@ const kosongkan = () => { berkas.value = [] }
 const adaTerkunci = computed(() => berkas.value.some(b => b.terkunci))
 async function bacaUlang() { for (const b of berkas.value.filter(x => x.terkunci)) await baca(b) }
 
-const opsi = computed(() => ({ besar: batas.value, kelipatan: kelipatan.value, dari: dari.value, sampai: sampai.value,
+const opsi = computed(() => ({ besar: batas.value, dari: dari.value, sampai: sampai.value,
   persen: persen.value, hanyaKategori: hanyaKategori.value }))
 const semua = computed(() => berkas.value.flatMap(b => saringSampling(b.trx, opsi.value).map(r => ({ ...r, bank: b.bank }))))
 const bagian = computed(() => {
@@ -159,13 +157,9 @@ async function salin() {
         <span class="small muted">Minimal</span>
         <button v-for="[v, l] in BATAS" :key="v" type="button" :aria-pressed="String(batas === v)" @click="batas = v">{{ l }}</button>
       </div>
-      <div class="seg" role="group" aria-label="Nominal bulat">
-        <span class="small muted">Bulat kelipatan</span>
-        <button v-for="[v, l] in KELIPATAN" :key="v" type="button" :aria-pressed="String(kelipatan === v)" @click="kelipatan = v">{{ l }}</button>
-      </div>
       <label class="small cek"><input v-model="hanyaKategori" type="checkbox"> HPP hanya yang berkategori</label>
     </div>
-    <p class="small muted kriteria">Masuk: nominal ≥ {{ rupiah(batas) }} yang bulat (kelipatan {{ rupiah(kelipatan) }}, jadi 10.000.800 tidak masuk). Dibuang: setoran tunai, refund/pengembalian dana, pindah buku/pemindahan dana. HPP yang remark-nya menyebut {{ KATEGORI_HPP.map(k => k[0]).join(', ') }} diberi tanda kategori dan didahulukan.</p>
+    <p class="small muted kriteria">Masuk: nominal ≥ {{ rupiah(batas) }} yang bulat jutaan, enam angka terakhir harus 000.000 (10.000.000 masuk; 10.000.100, 10.000.800, 10.000.999, atau 10.500.000 tidak). Dibuang: setoran tunai, refund/pengembalian dana, pindah buku/pemindahan dana. HPP yang remark-nya menyebut {{ KATEGORI_HPP.map(k => k[0]).join(', ') }} diberi tanda kategori dan didahulukan.</p>
 
     <template v-if="nTrx">
       <table class="ring small">
