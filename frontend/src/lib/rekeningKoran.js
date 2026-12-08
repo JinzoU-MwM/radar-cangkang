@@ -591,6 +591,24 @@ export function pilihTarget(rows, target, { toleransi = 0 } = {}) {
   return urutTgl(pilih)
 }
 
+const jumlahPos = p => p.rows.reduce((s, r) => s + r.nominal, 0)
+// Beban usaha per pos (kategori KATEGORI_BEBAN): tiap pos yang totalnya diisi (angka laporan keuangan) diambil
+// sampelnya sendiri sampai persen × total pos (mis. iklan 46.425.008 × 50% = 23.212.504). Pos tanpa total tidak diambil.
+// Hasil: { rows (gabungan, urut tanggal), total, target, layak, nLayak, pos: [{ kategori, total, target, layak, nLayak, rows }] }.
+export function pilihPerPos(rows, totalPos = {}, persen = SAMPLING.persen) {
+  const pos = []
+  for (const [kategori] of KATEGORI_BEBAN) {
+    const total = Number(totalPos[kategori]) || 0
+    if (!(total > 0)) continue
+    const target = total * persen / 100
+    const layak = (rows || []).filter(r => r.kategori === kategori)
+    pos.push({ kategori, total, target, layak: layak.reduce((s, r) => s + r.nominal, 0), nLayak: layak.length, rows: pilihTarget(layak, target) })
+  }
+  const jml = k => pos.reduce((s, p) => s + p[k], 0)
+  const gabung = pos.flatMap(p => p.rows).sort((x, y) => tglKunci(x.tgl).localeCompare(tglKunci(y.tgl)))
+  return { rows: gabung, total: jml('total'), target: jml('target'), layak: jml('layak'), nLayak: jml('nLayak'), persen, pos }
+}
+
 // Excel (.xlsx) dari hasil sampling, disusun langsung (Office Open XML) lalu di-zip dengan fflate; tidak ada data yang
 // dikirim ke server. Sheet: Info (kepala teks Notepad: berkas, pemeriksaan, periode, kriteria), Pendapatan, HPP.
 // Tanggal disimpan sebagai tanggal Excel (dd/mm/yyyy), nominal sebagai angka (#,##0), baris TOTAL memakai rumus SUM.
@@ -628,6 +646,16 @@ export function barisExcel(bagian, { berkas = [], dibuat = new Date(), opsi = {}
     baris.push([{ v: 'TOTAL', s: 1 }, { v: `${rows.length} transaksi`, s: 1 }, rows.length ? { rumus: `SUM(C2:C${rows.length + 1})`, v: rows.reduce((a, r) => a + r.nominal, 0), s: 4 } : { v: 0, s: 4 }, '', ''])
     const lr = Math.min(100, Math.max(12, ...rows.map(r => remarkSingkat(r.ket).length)))
     lembar.push({ nama, baris, lebar: [12, lr, 18, 14, 32] })
+  }
+  // Rekap beban usaha per pos (bila total per pos diisi).
+  const pos = bagian?.beban?.pos || []
+  if (pos.length) {
+    const baris = [['Pos', 'Total laporan', 'Target', 'Sampel', '% sampel', 'Transaksi'].map(v => ({ v, s: 1 }))]
+    for (const p of pos) baris.push([p.kategori, p.total, Math.round(p.target), jumlahPos(p), `${(jumlahPos(p) / p.total * 100).toLocaleString('id-ID', { maximumFractionDigits: 1 })}%`, p.rows.length])
+    const n = pos.length + 1, jml = c => ({ rumus: `SUM(${c}2:${c}${n})`, s: 4 })
+    baris.push([{ v: 'TOTAL', s: 1 }, { ...jml('B'), v: pos.reduce((a, p) => a + p.total, 0) }, { ...jml('C'), v: Math.round(pos.reduce((a, p) => a + p.target, 0)) },
+      { ...jml('D'), v: pos.reduce((a, p) => a + jumlahPos(p), 0) }, '', { ...jml('F'), v: pos.reduce((a, p) => a + p.rows.length, 0) }])
+    lembar.push({ nama: 'Beban per pos', baris, lebar: [36, 18, 18, 18, 10, 10] })
   }
   return lembar
 }
@@ -692,7 +720,17 @@ export function notepadSampling(bagian, { berkas = [], dibuat = new Date(), opsi
     L.push(`=== ${judul}: ${g.length} transaksi, total ${rupiah(jumlah)} ===`)
     if (b.total > 0) L.push(`Total ${judul.toLowerCase()} diinput ${rupiah(b.total)}, target ${b.persen ?? o.persen}% = ${rupiah(b.target)}; sampel ${(jumlah / b.total * 100).toLocaleString('id-ID', { maximumFractionDigits: 1 })}% dari total`)
     if (k === 'hpp') L.push('Kategori didahulukan: tiket/PNR, hotel, visa, land arrangement (LA), manasik, handling, asuransi, perlengkapan, vendor')
-    if (k === 'beban') L.push(`Kategori: ${KATEGORI_BEBAN.map(x => x[0].replace(/^Beban /, '')).join(', ')}`)
+    if (k === 'beban' && b.pos?.length) {
+      // Rincian per pos: total laporan, target, dan sampel tiap pos.
+      L.push(`Per pos (target ${b.persen ?? o.persen}% dari total tiap pos di laporan):`)
+      const ln = Math.max(...b.pos.map(p => p.kategori.length))
+      const lt = Math.max(...b.pos.map(p => rupiah(p.total).length)), lg = Math.max(...b.pos.map(p => rupiah(p.target).length))
+      const ls = Math.max(...b.pos.map(p => rupiah(jumlahPos(p)).length))
+      for (const p of b.pos) {
+        const s = jumlahPos(p)
+        L.push(`  ${p.kategori.padEnd(ln)} | total ${rupiah(p.total).padStart(lt)} | target ${rupiah(p.target).padStart(lg)} | sampel ${rupiah(s).padStart(ls)} (${(s / p.total * 100).toLocaleString('id-ID', { maximumFractionDigits: 1 })}%), ${p.rows.length} transaksi${s < p.target ? `; KURANG: yang terbaca di rekening koran hanya ${rupiah(p.layak)}` : ''}`)
+      }
+    } else if (k === 'beban') L.push(`Kategori: ${KATEGORI_BEBAN.map(x => x[0].replace(/^Beban /, '')).join(', ')}`)
     if (!g.length) { L.push('(tidak ada)'); continue }
     const labelSub = r => `Subtotal ${r.kelompok} (${g.filter(x => x.kelompok === r.kelompok).length} transaksi)`
     const lr = Math.max(6, ...g.map(r => remarkDari(r).length), ...g.filter(r => r.kelompok != null).map(r => labelSub(r).length))

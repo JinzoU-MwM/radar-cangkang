@@ -5,7 +5,7 @@
 // (lib/rekeningKoran.js); berkas tidak dikirim ke server.
 import { computed, ref } from 'vue'
 import { SAMPLING, KATEGORI_HPP, KATEGORI_BEBAN, POLA_BULAT, susunBaris, bacaRekening, trxDariTabel, bacaCsv, deteksiBank, kopTeks, tebakTahun,
-  saringSampling, pilihTarget, urutkan, notepadSampling, berkasXlsx, periksaRekening, ringkasPeriksa, rincianBuang, buangGanda, bulanKosong, namaBulan, rupiah, parseAngka } from '../lib/rekeningKoran.js'
+  saringSampling, pilihTarget, pilihPerPos, urutkan, notepadSampling, berkasXlsx, periksaRekening, ringkasPeriksa, rincianBuang, buangGanda, bulanKosong, namaBulan, rupiah, parseAngka } from '../lib/rekeningKoran.js'
 
 // Nominal minimal diketik (mis. 5.000.000); kosong atau tidak terbaca = 0, semua nominal yang bulat masuk.
 // Pola bulat per bagian: pendapatan bawaan ribuan (3 angka terakhir 000), HPP bawaan tidak harus bulat.
@@ -14,7 +14,11 @@ const batasTeks = ref(SAMPLING.besar.toLocaleString('id-ID'))
 const batas = computed(() => Math.max(0, parseAngka(batasTeks.value) || 0))
 const dari = ref(SAMPLING.dari), sampai = ref(SAMPLING.sampai)
 const persenPendapatan = ref(SAMPLING.persen), persenHpp = ref(SAMPLING.persen), persenBeban = ref(SAMPLING.persen)
-const totalPendapatan = ref(''), totalHpp = ref(''), totalBeban = ref('')   // angka dari laporan keuangan, mis. 24.461.797.500
+const totalPendapatan = ref(''), totalHpp = ref('')   // angka dari laporan keuangan, mis. 24.461.797.500
+// Beban usaha diisi per pos (angka tiap pos beban di laporan keuangan); sampel diambil per pos.
+const totalPos = ref(Object.fromEntries(KATEGORI_BEBAN.map(([k]) => [k, ''])))
+const angkaPos = computed(() => Object.fromEntries(Object.entries(totalPos.value).map(([k, v]) => [k, parseAngka(v) || 0])))
+const totalBebanPos = computed(() => Object.values(angkaPos.value).reduce((a, n) => a + n, 0))
 const hanyaKategori = ref(false)
 // Urutan baris hasil: tanggal, nominal terbesar, atau keduanya (per bulan, dalam bulan sama terbesar dulu).
 const urut = ref({ tanggal: true, nominal: false, nama: false })
@@ -138,15 +142,16 @@ const bagian = computed(() => {
     const layak = semua.value.filter(r => r.bagian === bag)
     return { total, persen, target, layak: layak.reduce((s, r) => s + r.nominal, 0), nLayak: layak.length, rows: urutkan(pilihTarget(layak, target), urut.value) }
   }
+  const b = pilihPerPos(semua.value.filter(r => r.bagian === 'beban'), angkaPos.value, Number(persenBeban.value) || 0)
   return { pendapatan: susun('pendapatan', totalPendapatan.value, persenPendapatan.value), hpp: susun('hpp', totalHpp.value, persenHpp.value),
-    beban: susun('beban', totalBeban.value, persenBeban.value) }
+    beban: { ...b, rows: urutkan(b.rows, urut.value) } }
 })
 // Total pendapatan dan total HPP wajib diisi: tanpa keduanya sampel tidak dihitung dan hasil tidak ditampilkan.
 const adaTotalK = computed(() => (parseAngka(totalPendapatan.value) || 0) > 0)
 const adaTotalD = computed(() => (parseAngka(totalHpp.value) || 0) > 0)
-const adaTotalB = computed(() => (parseAngka(totalBeban.value) || 0) > 0)
+const adaTotalB = computed(() => totalBebanPos.value > 0)
 const siap = computed(() => adaTotalK.value && adaTotalD.value && adaTotalB.value)
-const belumDiisi = computed(() => [['Total pendapatan', adaTotalK.value], ['Total HPP', adaTotalD.value], ['Total beban usaha', adaTotalB.value]]
+const belumDiisi = computed(() => [['Total pendapatan', adaTotalK.value], ['Total HPP', adaTotalD.value], ['total minimal satu pos beban usaha', adaTotalB.value]]
   .filter(x => !x[1]).map(x => x[0]))
 const teks = computed(() => berkas.value.length && siap.value ? notepadSampling(bagian.value, { berkas: berkas.value.map(b => ({ ...b, bank: bank.value })), opsi: opsi.value, kelengkapan: kelengkapan.value }) : '')
 const nTrx = computed(() => berkas.value.reduce((s, b) => s + b.jumlah, 0))
@@ -245,11 +250,15 @@ async function salin() {
         <label class="cek small">Bulat <select v-model.number="bulatD" class="field pilih" aria-label="Pola bulat HPP"><option v-for="[v, l] in POLA_BULAT" :key="v" :value="v">{{ l }}</option></select></label>
       </div>
       <div class="baris-target">
-        <label class="cek small">Total beban usaha <input v-model="totalBeban" class="field angka" :class="{ wajib: !adaTotalB }" inputmode="numeric" placeholder="1.250.000.000" required aria-required="true"></label>
-        <label class="cek small">Sampel <input v-model.number="persenBeban" type="number" min="1" max="100" class="field pct" aria-label="Persen sampel beban usaha"> %</label>
+        <span class="small">Beban usaha per pos <span class="muted">(total {{ rupiah(totalBebanPos) }})</span></span>
+        <label class="cek small">Sampel <input v-model.number="persenBeban" type="number" min="1" max="100" class="field pct" aria-label="Persen sampel beban usaha"> % tiap pos</label>
         <label class="cek small">Bulat <select v-model.number="bulatB" class="field pilih" aria-label="Pola bulat beban usaha"><option v-for="[v, l] in POLA_BULAT" :key="v" :value="v">{{ l }}</option></select></label>
       </div>
-      <span class="small muted">Pendapatan, HPP, dan beban usaha dihitung sendiri-sendiri: masing-masing diambil tersebar per bulan sampai mencapai persentasenya dari totalnya, atau sedikit di atasnya (tidak kurang). Ketiga total wajib diisi.</span>
+      <div class="grid-pos">
+        <label v-for="[k] in KATEGORI_BEBAN" :key="k" class="cek small">{{ k.replace(/^Beban /, '') }}
+          <input v-model="totalPos[k]" class="field angka" :class="{ wajib: !adaTotalB }" inputmode="numeric" placeholder="0" :aria-label="`Total ${k}`"></label>
+      </div>
+      <span class="small muted">Pendapatan, HPP, dan beban usaha dihitung sendiri-sendiri: masing-masing diambil tersebar per bulan sampai mencapai persentasenya dari totalnya, atau sedikit di atasnya (tidak kurang). Ketiga total wajib diisi; untuk beban usaha isi pos yang ada di laporan (pos kosong tidak diambil). Beban penyusutan tidak ada di rekening koran.</span>
     </fieldset>
     <div class="alat">
       <label class="small cek">Periode <input v-model="dari" type="date" class="field tgl" aria-label="Periode dari"> s.d. <input v-model="sampai" type="date" class="field tgl" aria-label="Periode sampai"></label>
@@ -299,9 +308,18 @@ async function salin() {
             <td class="num" :class="{ muted: !bagian[k].target }">{{ bagian[k].target ? `${bagian[k].persen}% · ${rupiah(bagian[k].target)}` : `isi total ${k === 'hpp' ? 'HPP' : k === 'beban' ? 'beban usaha' : k} di atas` }}</td>
             <td class="num" :class="{ muted: !bagian[k].total }">{{ pct(jumlahDari(bagian[k].rows), bagian[k].total) || '–' }}</td>
           </tr>
+          <tr v-for="p in bagian.beban.pos" :key="p.kategori" class="pos">
+            <th scope="row">{{ p.kategori.replace(/^Beban /, '') }}</th>
+            <td class="num">{{ p.nLayak }} · {{ rupiah(p.layak) }}</td>
+            <td class="num">{{ p.rows.length }} · {{ rupiah(jumlahDari(p.rows)) }}</td>
+            <td class="num">{{ bagian.beban.persen }}% · {{ rupiah(p.target) }}</td>
+            <td class="num" :class="{ err: jumlahDari(p.rows) < p.target }">{{ pct(jumlahDari(p.rows), p.total) || '–' }}</td>
+          </tr>
         </tbody>
       </table>
-      <p v-for="k in ['pendapatan', 'hpp', 'beban']" v-show="bagian[k].total && bagian[k].layak < bagian[k].target" :key="k" class="small err">
+      <p v-for="p in bagian.beban.pos.filter(x => x.layak < x.target)" :key="p.kategori" class="small err">
+        {{ p.kategori }}: yang terbaca di rekening koran {{ rupiah(p.layak) }}, kurang dari target {{ rupiah(p.target) }}. Cek remark pos ini atau tambahkan rekening koran lain.</p>
+      <p v-for="k in ['pendapatan', 'hpp']" v-show="bagian[k].total && bagian[k].layak < bagian[k].target" :key="k" class="small err">
         Transaksi {{ k === 'beban' ? 'beban usaha' : k }} yang lolos saringan ({{ rupiah(bagian[k].layak) }}) kurang dari target {{ rupiah(bagian[k].target) }}: tambahkan rekening koran lain atau longgarkan kriteria.</p>
       <div class="alat">
         <button type="button" class="btn" @click="unduhExcel">Unduh Excel</button>
@@ -344,6 +362,9 @@ header p{margin:0}
 .field.wajib{border-color:var(--strong);background:var(--strong-bg)}
 .field.pilih{min-width:0;width:auto}
 .baris-target{display:flex;gap:10px;align-items:center}
+.grid-pos{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:6px 12px}
+.grid-pos label{justify-content:space-between}
+.ring .pos th{font-weight:normal;padding-left:18px}
 .ok{color:var(--good)}
 .daftar{border:1px solid var(--rule);border-radius:8px;padding:8px 12px}
 .daftar summary{cursor:pointer}
