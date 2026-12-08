@@ -1,7 +1,9 @@
 // Invoice dari hasil sampling rekening koran (tab Invoice halaman Sampling): satu invoice per transaksi sampel.
-// Nomor, kepada, dan uraian bisa diubah pengguna; tanggal dan jumlah mengikuti transaksi rekening koran.
-// Semua diproses di browser, tidak ada data yang dikirim ke server.
-import { namaPihak, remarkSingkat } from './rekeningKoran.js'
+// Isian mengikuti format invoice tim: tagihan ke, tanggal, nomor invoice, rincian (keterangan, pax, harga satuan,
+// total), note pembayaran (transaksi rekening koran), sub total, diskon, total pembayaran, hormat kami.
+// Transaksi dari nama yang sama digabung jadi satu invoice. Nomor, tanggal, tagihan ke, keterangan, pax, dan diskon
+// bisa diubah pengguna; nominal pembayaran mengikuti transaksi rekening koran. Semua diproses di browser, tidak ada data yang dikirim ke server.
+import { namaPihak, remarkSingkat, kelompokNama } from './rekeningKoran.js'
 
 const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember']
 const ROMAWI = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII']
@@ -43,25 +45,64 @@ export function terbilang(n) {
   return v ? `${eja(v).replace(/\s+/g, ' ').trim()} rupiah` : 'nol rupiah'
 }
 
-// Daftar invoice dari baris sampel. ubah: { [kunci]: { kepada, uraian, pakai } } isian pengguna per transaksi.
-// opsi: { pola, mulai, uraian } — uraian bawaan dipakai bila baris tidak diubah (kosong → remark transaksi).
+// Tanggal pendek untuk invoice dan note pembayaran: "23/06/2025" → "23 Jun 2025".
+export function tanggalPendek(tgl) {
+  const m = String(tgl || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/)
+  return m && BULAN[+m[2] - 1] ? `${+m[1]} ${BULAN[+m[2] - 1].slice(0, 3)} ${m[3]}` : String(tgl || '')
+}
+// "2025-06-20" (input tanggal) ↔ "20/06/2025" (format rekening koran).
+export const dariIso = v => { const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? `${m[3]}/${m[2]}/${m[1]}` : '' }
+export const keIso = t => { const m = String(t || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : '' }
+const urutTgl = t => keIso(t) || String(t || '')
+
+// Satu invoice per nama "Tagihan ke": semua transaksi sampel dari nama yang sama digabung (note pembayaran berisi
+// tiap transfer, totalnya = total pembayaran), seperti invoice grup umroh yang dibayar beberapa kali.
+// ubahTrx: { [kunciTrx]: { pakai, kepada } } — kepada dipakai untuk memindah transaksi ke invoice lain.
+// ubahInv: { [kunciInvoice]: { nomor, tanggal (yyyy-mm-dd), uraian, pax, diskon } }.
+// opsi: { pola, mulai, uraian } — uraian bawaan dipakai bila invoice tidak diubah (kosong → remark transaksi pertama).
+// Sub total = total pembayaran + diskon; harga satuan = sub total / pax.
 export const kunciTrx = r => `${r.bank || ''}|${r.rekening || ''}|${r.tgl}|${r.nominal}|${r.ket}`
-export function susunInvoice(rows, { pola = 'INV/{n}/{bln}/{thn}', mulai = 1, uraian = '' } = {}, ubah = {}) {
-  const hasil = []
+export const kunciInvoice = nama => String(nama || '').trim().toUpperCase().replace(/\s+/g, ' ')
+const bulatPositif = (v, awal) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n > 0 ? n : awal }
+// Nama bawaan tiap transaksi: kelompok nama yang sama dengan Notepad/Excel (nama terpotong digabung ke nama lengkap).
+export function namaBawaan(rows) {
+  const m = {}
+  for (const g of kelompokNama(rows)) for (const r of g.rows) m[kunciTrx(r)] = r.kelompok || g.nama
+  return m
+}
+export function susunInvoice(rows, { pola = 'INV/{n}/{bln}/{thn}', mulai = 1, uraian = '' } = {}, ubahTrx = {}, ubahInv = {}) {
+  const awal = namaBawaan(rows), per = new Map()
   for (const r of rows || []) {
-    const k = kunciTrx(r), u = ubah[k] || {}
+    const k = kunciTrx(r), u = ubahTrx[k] || {}
     if (u.pakai === false) continue
-    const urut = (Number(mulai) || 1) + hasil.length
-    hasil.push({
-      kunci: k,
-      nomor: u.nomor || nomorInvoice(pola, urut, r.tgl),
-      tgl: r.tgl,
-      tanggal: tanggalPanjang(r.tgl),
-      kepada: u.kepada ?? (r.kelompok || namaPihak(r.ket)),
-      uraian: u.uraian ?? (uraian || remarkSingkat(r.ket)),
-      jumlah: r.nominal,
-      terbilang: terbilang(r.nominal),
-    })
+    const nama = (u.kepada ?? awal[k] ?? namaPihak(r.ket)).trim() || '(tanpa nama)'
+    const ki = kunciInvoice(nama)
+    if (!per.has(ki)) per.set(ki, { nama, rows: [] })
+    per.get(ki).rows.push(r)
   }
-  return hasil
+  const grup = [...per.entries()].map(([ki, g]) => ({ ki, ...g, rows: g.rows.sort((a, b) => urutTgl(a.tgl).localeCompare(urutTgl(b.tgl))) }))
+    .sort((a, b) => urutTgl(a.rows[0].tgl).localeCompare(urutTgl(b.rows[0].tgl)) || a.nama.localeCompare(b.nama))
+  return grup.map((g, i) => {
+    const u = ubahInv[g.ki] || {}
+    const tgl = dariIso(u.tanggal) || g.rows[0].tgl
+    const total = g.rows.reduce((s, r) => s + r.nominal, 0)
+    const pax = bulatPositif(u.pax, 1)
+    const diskon = Math.max(0, Math.round(Number(u.diskon) || 0))
+    const subtotal = total + diskon
+    return {
+      kunci: g.ki,
+      nomor: u.nomor || nomorInvoice(pola, (Number(mulai) || 1) + i, tgl),
+      tgl,
+      tanggal: tanggalPendek(tgl),
+      kepada: g.nama,
+      uraian: u.uraian ?? (uraian || remarkSingkat(g.rows[0].ket)),
+      pax,
+      harga: Math.round(subtotal / pax),
+      subtotal,
+      diskon,
+      total,
+      bayar: g.rows.map(r => ({ tanggal: tanggalPendek(r.tgl), bank: r.bank || '', nominal: r.nominal })),
+      terbilang: terbilang(total),
+    }
+  })
 }
