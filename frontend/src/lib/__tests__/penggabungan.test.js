@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import bacaSemua from 'read-excel-file/node'
-import { hijriah, namaGrup, urutanHarga, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, teksDariTabel, teksDariPdf, bacaRekap, totalRekap, trxDariExcel, trxDariHasil, gabungKeberangkatan, pilihMendekati, lembarGabung, warnaKeberangkatan, tanggalNama, invoiceGabung, invoiceDariExcel, invoiceDariExcelWarna, cekInvoiceRekening, kelompokKurang, cobaPilih, kunciKanon } from '../penggabungan.js'
+import { hijriah, namaGrup, urutanHarga, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, teksDariTabel, teksDariPdf, bacaRekap, totalRekap, trxDariExcel, trxDariHasil, gabungKeberangkatan, pilihMendekati, lembarGabung, warnaKeberangkatan, tanggalNama, invoiceGabung, invoiceDariExcel, invoiceDariExcelWarna, cekInvoiceRekening, kelompokKurang, cobaPilih, kunciKanon, GABUNG } from '../penggabungan.js'
 import { bacaXlsxBerwarna } from '../excelWarna.js'
 import { xlsxDariLembar, GAYA_TANDA } from '../rekeningKoran.js'
 
@@ -311,5 +311,9 @@ TOTAL 963`
     // Bila dimatikan, transfer Ani sesudah batas boleh dipakai keberangkatan lain.
     const [, feb2] = gabungKeberangkatan(trx, [{ tgl: '20/01/2025', pax: 1 }, { tgl: '20/02/2025', pax: 1.5 }], { ...o, satuNama: 0 })
     expect(feb2.rows.map(x => x.id).sort()).toEqual([4, 5])
+    // Total nama di atas batas (agen): boleh terpecah, transfer Ani berikutnya dipakai Februari.
+    const [, feb3] = gabungKeberangkatan(trx, [{ tgl: '20/01/2025', pax: 1 }, { tgl: '20/02/2025', pax: 1.5 }], { ...o, batasNama: 30 * jt })
+    expect(feb3.rows.map(x => x.id).sort()).toEqual([4, 5])
+    expect(GABUNG.batasNama).toBe(105_000_000)
   })
 })

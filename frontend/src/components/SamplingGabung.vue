@@ -260,7 +260,8 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
       <div class="baris">
         <label class="cek small"><input v-model="pakaiAcak" type="checkbox"> Harga per pax acak (berbeda tiap keberangkatan)</label>
         <button type="button" class="kedua" :disabled="!pakaiAcak" @click="nomorAcak++">Acak ulang</button>
-        <label class="cek small"><input v-model="satuNama" type="checkbox"> Satu nama satu keberangkatan</label>
+        <label class="cek small"><input v-model="satuNama" type="checkbox"> Satu nama satu keberangkatan bila total ≤ Rp</label>
+        <input v-model.number="aturan.batasNama" type="number" min="0" step="1000000" class="field angka" :disabled="!satuNama" aria-label="Batas total satu nama">
       </div>
       <p class="small muted">{{ pakaiAcak
         ? 'Tiap keberangkatan mulai dari harga acak antara harga terendah dan tertinggi, berbeda dari keberangkatan sebelumnya dan dari keberangkatan lain di bulan yang sama.'
@@ -268,7 +269,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
         Diskon = pax × diskon per pax (mis. Rp50.000 × 25 pax = Rp1.250.000), ditambah sisa yang tidak tertutup transaksi. Bila dana belum cukup (sisa melebihi diskon dasar), harga diturunkan sebesar "turun harga per langkah" (mis. 35 jt → 34 jt → 33 jt) sampai harga terendah. Bila di harga terendah tetap kurang, keberangkatan ditandai TIDAK CUKUP.</p>
       <p class="small muted">Transaksi hanya diambil mundur: sisa periode sebelumnya boleh dipakai keberangkatan berikutnya, tetapi keberangkatan tidak mengambil transaksi sesudah batasnya. Satu transaksi hanya untuk satu keberangkatan. Yang tidak cukup tetap dicatat (TIDAK CUKUP) dan transaksinya ikut dipakai.</p>
       <p class="small muted">{{ satuNama
-        ? 'Satu nama satu keberangkatan: semua transaksi pengirim yang sama (sapaan dan keterangan seperti IBU, AN, PELUNASAN diabaikan, nama terpotong ikut nama lengkapnya) masuk ke satu keberangkatan dan satu warna. Transaksi lain nama itu tidak dipakai keberangkatan lain, jadi keberangkatan yang cocok bisa lebih sedikit.'
+        ? `Satu nama satu keberangkatan: pengirim yang sama (sapaan dan keterangan seperti IBU, AN, PELUNASAN diabaikan, nama terpotong ikut nama lengkapnya) dengan total sampai ${rupiah(aturan.batasNama || 0)} (mis. 3 pax × Rp35 jt) dianggap jamaah sendiri atau keluarga (paling banyak 3 orang), jadi masuk ke satu keberangkatan dan satu warna; di atas itu kemungkinan agen travel dan boleh terpecah ke beberapa keberangkatan. Transaksi lain nama itu tidak dipakai keberangkatan lain, jadi keberangkatan yang cocok bisa lebih sedikit.`
         : 'Nama yang sama diutamakan satu keberangkatan, tetapi boleh terpecah bila perlu supaya lebih banyak keberangkatan cocok.' }}
         Dalam satu keberangkatan, baris dikelompokkan per nama.</p>
     </div>

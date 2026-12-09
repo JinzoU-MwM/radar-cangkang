@@ -13,7 +13,7 @@
 import { bulat, parseAngka, rupiah, remarkSingkat, namaPihak, labelAkun, gayaWarna, GAYA_TANDA } from './rekeningKoran.js'
 import { namaBank } from './invoice.js'
 
-export const GABUNG = { hargaAwal: 35_000_000, langkah: 1_000_000, hargaMin: 29_000_000, hariSebelum: 7, rentangHari: 365, diskonPax: 50_000, satuNama: 1 }
+export const GABUNG = { hargaAwal: 35_000_000, langkah: 1_000_000, hargaMin: 29_000_000, hariSebelum: 7, rentangHari: 365, diskonPax: 50_000, satuNama: 1, batasNama: 105_000_000 }
 
 const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember']
 // "20/01/2025" → "20 Januari 2025".
@@ -315,7 +315,12 @@ function urutPerNama(rows, kunci) {
 export function gabungKeberangkatan(trx, rekap, opsi = {}) {
   const o = { ...GABUNG, ...Object.fromEntries(Object.entries(opsi).filter(([, v]) => v !== '' && v != null && !Number.isNaN(Number(v))).map(([k, v]) => [k, Number(v)])) }
   const terpakai = new Set()
-  const kunci = kunciKanon(trx)
+  // Kunci unit: nama dengan total transaksi paling banyak batasNama (bawaan 105 jt = 3 pax x 35 jt) wajib satu
+  // keberangkatan (jamaah sendiri/keluarga); di atas itu kemungkinan agen travel, boleh terpecah, jadi tiap transaksinya unit sendiri.
+  const kunciNamaR = kunciKanon(trx), totalNama = new Map()
+  for (const r of trx || []) { const k = kunciNamaR(r); totalNama.set(k, (totalNama.get(k) || 0) + r.nominal) }
+  const batasNama = Number(o.batasNama) > 0 ? Number(o.batasNama) : Infinity
+  const kunci = r => { const k = kunciNamaR(r); return totalNama.get(k) > batasNama ? `t:${r.id}` : k }
   const batasAkhir = Math.max(...(rekap || []).filter(k => k.pakai !== false && Number(k.pax) > 0).map(k => hariKe(k.tgl)).filter(h => !Number.isNaN(h))) - o.hariSebelum
   const hasil = []
   const hargaBulan = new Map()   // "mm/yyyy" → harga yang sudah dipakai di bulan itu (untuk mode acak)
@@ -354,7 +359,7 @@ export function gabungKeberangkatan(trx, rekap, opsi = {}) {
     }
     // Tidak cukup: tetap dicatat dan transaksi nama yang utuh di periode ini dipakai (ditandai), supaya tidak terhitung
     // lagi untuk keberangkatan berikutnya; nama yang berlanjut tetap untuk keberangkatan berikutnya.
-    const rows = urutPerNama(cocok ? cocok.rows : satu ? utuh.flatMap(u => u.rows) : pool, kunci)
+    const rows = urutPerNama(cocok ? cocok.rows : satu ? utuh.flatMap(u => u.rows) : pool, kunciNamaR)
     for (const r of rows) terpakai.add(r.id)
     // Nama yang dipakai di sini: transaksinya yang lain tidak dipakai keberangkatan lain (satu nama satu keberangkatan).
     const namaDipakai = new Set(rows.map(kunci).filter(k => k.startsWith('n:')))
