@@ -10,6 +10,7 @@
 //   transaksinya ikut dipakai, dan tidak dilanjutkan ke invoice.
 // Semua diproses di browser; tidak ada data yang dikirim ke server.
 import { bulat, parseAngka, rupiah, remarkSingkat, namaPihak, labelAkun, gayaWarna, GAYA_TANDA } from './rekeningKoran.js'
+import { namaBank } from './invoice.js'
 
 export const GABUNG = { hargaAwal: 32_000_000, langkah: 500_000, hargaMin: 30_000_000, hariSebelum: 7, rentangHari: 365, diskonMaks: 0.5 }
 
@@ -380,6 +381,78 @@ export function warnaKeberangkatan(hasil) {
 // - di kanan sheet bank pertama: kotak per keberangkatan (tanggal berwarna, total per bank dan total, rata-rata per pax,
 //   target total dan harga per pax, diskon); yang tidak cukup diberi tanda merah "TIDAK CUKUP";
 // - sheet Rekap (satu baris per keberangkatan) dan Info (aturan yang dipakai).
+// Invoice dari keberangkatan yang cocok (Tagihan ke = nama grup) untuk tab Invoice sumber "Dari pendapatan":
+// { kepada, tanggal (yyyy-mm-dd), uraian, pax, harga, diskon, bayar: [{ tanggal, ket (bank), nominal }] }.
+const isoTgl = t => { const m = String(t).match(/^(\d{2})\/(\d{2})\/(\d{4})$/); return m ? `${m[3]}-${m[2]}-${m[1]}` : '' }
+export function invoiceGabung(hasil) {
+  const grup = namaGrup(hasil)
+  return hasil.filter(h => h.status === 'cocok').map(h => ({ kepada: grup.get(h.tgl) || '', tanggal: isoTgl(h.tgl), uraian: `Paket Umrah ${tanggalNama(h.tgl)}`,
+    pax: h.pax, harga: String(h.harga), diskon: String(h.diskon || ''), bayar: h.rows.map(r => ({ tanggal: isoTgl(r.tgl), ket: namaBank(r.bank), nominal: String(r.nominal) })) }))
+}
+// Sheet "Data invoice" di Excel hasil: satu baris per pembayaran, supaya tab Invoice bisa memuat ulang invoice dari
+// berkas ini tanpa menghitung penggabungan lagi (invoiceDariExcel).
+const KOLOM_INVOICE = ['Kepada', 'Keberangkatan', 'Uraian', 'Pax', 'Harga/pax', 'Diskon', 'Tanggal bayar', 'Bank', 'Nominal']
+export function invoiceDariExcel(sheets) {
+  const s = (sheets || []).find(x => /^data invoice$/i.test(String(x.sheet || '').trim()))
+  if (!s) return null
+  const data = s.data || []
+  const iKepala = data.findIndex(r => String(r?.[0] ?? '').trim().toLowerCase() === 'kepada')
+  if (iKepala < 0) return null
+  const per = new Map()
+  for (const r of data.slice(iKepala + 1)) {
+    const berangkat = tglSel(r?.[1]), nominal = Math.round(Number(r?.[8]) || 0)
+    if (!berangkat) continue
+    const kepada = String(r?.[0] ?? '').trim(), k = `${kepada}|${berangkat}`
+    if (!per.has(k)) per.set(k, { kepada, tanggal: isoTgl(berangkat), uraian: String(r?.[2] ?? ''), pax: Math.round(Number(r?.[3]) || 1), harga: String(Math.round(Number(r?.[4]) || 0)), diskon: String(Math.round(Number(r?.[5]) || 0) || ''), bayar: [] })
+    const bayar = tglSel(r?.[6])
+    if (nominal > 0) per.get(k).bayar.push({ tanggal: isoTgl(bayar), ket: String(r?.[7] ?? '').trim(), nominal: String(nominal) })
+  }
+  return [...per.values()]
+}
+
+// Excel hasil versi lama (tanpa sheet "Data invoice"), dari bacaXlsxBerwarna: keberangkatan cocok dibaca dari sheet
+// Rekap (tanggal berwarna, grup, pax, harga/pax, diskon, status), transaksinya dari sheet bank: sel nominal yang
+// warnanya sama dengan warna keberangkatan. Warna yang terpakai lebih dari satu keberangkatan dipilih yang tanggalnya
+// paling dekat setelah transaksi. null bila bukan Excel hasil Pendapatan/HPP.
+const tglNama = t => { const m = String(t || '').trim().match(/^(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})$/); const b = m && BULAN.findIndex(x => x.toLowerCase() === m[2].toLowerCase()); return m && b >= 0 ? `${m[1].padStart(2, '0')}/${String(b + 1).padStart(2, '0')}/${m[3]}` : '' }
+export function invoiceDariExcelWarna(sheets, jenis = 'pendapatan') {
+  const J = jenisDari(jenis)
+  const nilai = c => (c && typeof c === 'object' ? c.v : c)
+  const teks = c => String(nilai(c) ?? '').trim()
+  const rekap = (sheets || []).find(s => /^rekap$/i.test(String(s.sheet || '').trim()))
+  if (!rekap) return null
+  const iK = rekap.data.findIndex(r => (r || []).some(c => /^keberangkatan$/i.test(teks(c))) && (r || []).some(c => /^status$/i.test(teks(c))))
+  if (iK < 0) return null
+  const kepala = rekap.data[iK].map(c => teks(c).toLowerCase())
+  const k = n => kepala.indexOf(n)
+  const berangkat = []
+  for (const r of rekap.data.slice(iK + 1)) {
+    if (/^total$/i.test(teks(r?.[0]))) break
+    const tgl = tglNama(teks(r?.[k('keberangkatan')]))
+    if (!tgl || teks(r?.[k('status')]) !== STATUS.cocok) continue
+    berangkat.push({ tgl, warna: r[k('keberangkatan')]?.warna || '', kepada: teks(r?.[k('grup')]), pax: Math.round(Number(nilai(r?.[k('pax')])) || 1),
+      harga: Math.round(Number(nilai(r?.[k('harga/pax')])) || 0), diskon: Math.round(Number(nilai(r?.[k('diskon')])) || 0), bayar: [] })
+  }
+  for (const s of sheets) {
+    if (!J.sheet.test(s.sheet || '')) continue
+    const data = s.data || []
+    const iKepala = data.findIndex(r => (r || []).some(c => /^tanggal$/i.test(teks(c))) && (r || []).some(c => J.angka.test(teks(c))))
+    if (iKepala < 0) continue
+    const kp = data[iKepala].map(c => teks(c).toLowerCase())
+    const kT = kp.indexOf('tanggal'), kN = kp.findIndex(v => J.angka.test(v))
+    const bank = namaBank(String(s.sheet).replace(J.sheet, '').trim() || 'Bank')
+    for (const r of data.slice(iKepala + 1)) {
+      if (/^total$/i.test(teks(r?.[kT]))) break
+      const tgl = tglSel(nilai(r?.[kT])), nominal = Math.round(Number(nilai(r?.[kN])) || 0), warna = r?.[kN]?.warna
+      if (!tgl || !nominal || !warna) continue
+      const h = berangkat.filter(b => b.warna === warna && hariKe(b.tgl) >= hariKe(tgl)).sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl))[0]
+      if (h) h.bayar.push({ tgl, ket: bank, nominal })
+    }
+  }
+  return berangkat.map(h => ({ kepada: h.kepada, tanggal: isoTgl(h.tgl), uraian: `Paket Umrah ${tanggalNama(h.tgl)}`, pax: h.pax, harga: String(h.harga), diskon: String(h.diskon || ''),
+    bayar: h.bayar.sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl)).map(b => ({ tanggal: isoTgl(b.tgl), ket: b.ket, nominal: String(b.nominal) })) }))
+}
+
 export function lembarGabung(hasil, trx, opsi = {}) {
   const o = { ...GABUNG, ...opsi }
   const J = jenisDari(o.jenis)
@@ -458,9 +531,15 @@ export function lembarGabung(hasil, trx, opsi = {}) {
     [`Warna sel ${J.kolom} di sheet bank = keberangkatan yang memakai transaksi itu (lihat kotak di kanan sheet bank pertama dan sheet Rekap).`]]
   const cek = cekPendapatan(hasil, o.totalPendapatan, o.persenSampel)
   if (cek) info.push([cek.lebih ? { v: pesanPendapatan(cek, o.jenis), s: GAYA_TANDA } : pesanPendapatan(cek, o.jenis)])
+  const dataInvoice = [KOLOM_INVOICE.map(tebal)]
+  for (const inv of invoiceGabung(hasil)) {
+    const berangkat = serial(inv.tanggal.split('-').reverse().join('/'))
+    for (const b of inv.bayar) dataInvoice.push([inv.kepada, berangkat, inv.uraian, inv.pax, Number(inv.harga), Number(inv.diskon) || 0, serial(b.tanggal.split('-').reverse().join('/')), b.ket, Number(b.nominal)])
+  }
   return [
     ...lembarBank,
     { nama: 'Rekap', baris: rekap, lebar: [5, 20, 18, 7, 14, 16, ...banks.map(() => 16), 16, 13, 14, 70] },
     { nama: 'Info', baris: info, lebar: [120] },
+    { nama: 'Data invoice', baris: dataInvoice, lebar: [22, 14, 30, 6, 14, 12, 14, 10, 16], beku: 1 },
   ]
 }
