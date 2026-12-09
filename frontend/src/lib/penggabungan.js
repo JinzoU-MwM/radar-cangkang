@@ -13,7 +13,7 @@
 import { bulat, parseAngka, rupiah, remarkSingkat, namaPihak, labelAkun, gayaWarna, GAYA_TANDA } from './rekeningKoran.js'
 import { namaBank } from './invoice.js'
 
-export const GABUNG = { hargaAwal: 32_000_000, langkah: 500_000, hargaMin: 30_000_000, hariSebelum: 7, rentangHari: 365, diskonPax: 50_000 }
+export const GABUNG = { hargaAwal: 35_000_000, langkah: 1_000_000, hargaMin: 29_000_000, hariSebelum: 7, rentangHari: 365, diskonPax: 50_000 }
 
 const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember']
 // "20/01/2025" → "20 Januari 2025".
