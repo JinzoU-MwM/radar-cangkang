@@ -267,7 +267,7 @@ async function unggahExcelPendapatan(e) {
       const { bacaXlsxBerwarna } = await import('../lib/excelWarna.js')
       list = invoiceDariExcelWarna(bacaXlsxBerwarna(new Uint8Array(await file.arrayBuffer())))
     }
-    if (!list) throw new Error('Bukan Excel hasil tab Pendapatan (sheet Rekap dan sheet bank tidak ditemukan).')
+    if (!list) throw new Error('Bukan Excel hasil tab Pendapatan (sheet Rekap dan sheet bank tidak ditemukan). Rekening koran asli (PDF, scan, foto, Excel bank) diunggah di tab Rekening Koran atau Pendapatan.')
     if (!list.length) throw new Error('Sheet "Data invoice" kosong: belum ada keberangkatan yang cocok.')
     muatGabung(list)
     berkasUnggah = file

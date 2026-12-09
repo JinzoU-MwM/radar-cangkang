@@ -1,0 +1,93 @@
+import { describe, it, expect } from 'vitest'
+import { tabelDariItems, trxDariKolom } from '../bacaKolom.js'
+import { kataDariBaris, kemiringan } from '../ocrKata.js'
+import { koreksiSaldo, periksaRekening, saldoTahun, cocokLapkeu, bacaRekening, susunBaris } from '../rekeningKoran.js'
+import { trxDariPotongan } from '../bacaBerkas.js'
+
+// Potongan teks fiktif: kata { str, x, y (naik ke atas), w, h }, satu halaman.
+const kata = (str, x, y, w = str.length * 4) => ({ str, x, y, w, h: 7, page: 1 })
+function baris(y, sel) { return sel.map(([x, s]) => kata(s, x, y)) }
+
+describe('pembaca kolom rekening koran', () => {
+  // Tata letak rata atas: tanggal + jam bertumpuk, keterangan terlipat, nominal rata kanan melewati awal judul.
+  const items = [
+    ...baris(500, [[20, 'No'], [45, 'Waktu'], [70, 'Transaksi'], [200, 'Deskripsi'], [400, 'Debet'], [480, 'Kredit'], [560, 'Saldo'], [585, 'Riil']]),
+    ...baris(480, [[20, '1'], [45, '02-01-2024'], [200, 'TRF Dari - ANI'], [470, '1,500,000.00'], [550, '11,500,000.00']]),
+    ...baris(471, [[45, '08.15'], [200, 'SETIAWAN']]),
+    ...baris(455, [[20, '2'], [45, '03-01-2024'], [200, 'Biaya'], [380, 'Rp'], [395, '2,500.00-'], [550, '11,497,500.00']]),
+    ...baris(446, [[45, '17.08'], [200, 'Admin']]),
+    ...baris(420, [[20, 'Total'], [395, '2,500.00'], [470, '1,500,000.00']]),
+  ]
+  it('judul dikenali, sel bertumpuk digabung, jam tidak dianggap tanggal, "Rp" dibuang', () => {
+    const t = tabelDariItems(items, { tahun: 2024 })
+    expect(t.rows[0]).toEqual(['Tanggal', 'Keterangan', 'Debet', 'Kredit', 'Saldo'])
+    expect(t.rows.slice(1)).toEqual([
+      ['02-01-2024 08.15', 'TRF Dari - ANI SETIAWAN', '', '1,500,000.00', '11,500,000.00'],
+      ['03-01-2024 17.08', 'Biaya Admin', '2,500.00-', '', '11,497,500.00'],
+    ])
+    expect(trxDariKolom(items, { tahun: 2024 }).map(r => [r.tgl, r.arah, r.nominal, r.saldo]))
+      .toEqual([['02/01/2024', 'K', 1_500_000, 11_500_000], ['03/01/2024', 'D', 2_500, 11_497_500]])
+  })
+  it('judul salah eja OCR ("Debst", "Saldo Ril") tetap dikenali; tanpa judul tabel → null', () => {
+    const salah = items.map(i => ({ ...i, str: i.str === 'Debet' ? 'Debst' : i.str === 'Riil' ? 'Ril' : i.str }))
+    expect(trxDariKolom(salah, { tahun: 2024 })).toHaveLength(2)
+    expect(tabelDariItems(items.filter(i => i.y < 490), { tahun: 2024 })).toBeNull()
+  })
+  it('OCR: kemiringan halaman diluruskan memakai garis dasar baris', () => {
+    const garis = (y0, y1, kataKata) => ({ baseline: { x0: 0, y0, x1: 1000, y1 }, words: kataKata })
+    const w = (text, x0, y) => ({ text, bbox: { x0, x1: x0 + 60, y0: y - 20, y1: y } })
+    // Baris miring 1%: kata di kanan 10 px lebih rendah, setelah diluruskan sebaris.
+    const lines = [garis(100, 110, [w('Tanggal', 0, 100), w('Saldo', 940, 110)]), garis(200, 210, [w('586.,77', 0, 200)])]
+    expect(kemiringan(lines, 1000)).toBeCloseTo(0.01)
+    const k = kataDariBaris(lines, { tinggi: 1000 })
+    expect(Math.abs(k[0].y - k[1].y)).toBeLessThan(0.5)
+    expect(k[2].str).toBe('586,77')
+  })
+})
+
+describe('koreksi angka dari rantai saldo', () => {
+  const t = (tgl, arah, nominal, saldo) => ({ tgl, arah, nominal, saldo, ket: 'x' })
+  it('nominal salah baca satu digit dikoreksi; saldo salah baca dihitung ulang; beda jauh dibiarkan', () => {
+    const trx = [
+      t('01/01/2024', 'K', 305_000_000, 625_562_715.77),
+      t('02/01/2024', 'D', 282_500_000, 333_062_715.77),   // tercetak 292.500.000
+      t('03/01/2024', 'D', 1_633_228, 331_420_487.77),     // saldo tercetak 331.429.487,77
+      t('04/01/2024', 'D', 3_000, 331_426_487.77),
+      t('05/01/2024', 'D', 2_500, 300_000_000),            // baris terlewat sebelum ini: tidak dikoreksi
+    ]
+    const k = koreksiSaldo(trx, { saldoAwal: 320_562_715.77 })
+    expect(k[1]).toMatchObject({ nominal: 292_500_000, arah: 'D' })
+    expect(k[2].saldo).toBe(331_429_487.77)
+    expect(k[4]).toMatchObject({ nominal: 2_500, saldo: 300_000_000 })
+    expect(k[4].koreksi).toBeUndefined()
+    const p = periksaRekening(k, { saldoAwal: 320_562_715.77 })
+    expect(p.putus.map(x => x.tgl)).toEqual(['05/01/2024'])
+    expect(p.putus[0].asal).toBe(k[4])
+  })
+  it('total kop dihitung sampai baris bersaldo akhir kop; periode dan saldo riil terbaca dari kop', () => {
+    const { info } = bacaRekening(['Periode : 01/01/2024 s/d 30/01/2024', 'Total Kredit (Dalam Periode) : 1,000.00',
+      'Saldo riil awal per 01/01/2024: 500.00', 'Saldo riil akhir per 30/01/2024: 1,500.00'])
+    expect(info).toMatchObject({ sampai: '30/01/2024', totalK: 1000, saldoAwal: 500, saldoAkhir: 1500 })
+    const trx = [t('10/01/2024', 'K', 1000, 1500), t('30/01/2024', 'D', 100, 1400)]
+    expect(periksaRekening(trx, info).cek.every(c => c.ok)).toBe(true)
+  })
+  it('saldo awal/akhir tahun untuk dicocokkan dengan laporan keuangan', () => {
+    const trx = [t('15/12/2023', 'K', 10, 110), t('02/01/2024', 'D', 10, 100), t('31/12/2024', 'K', 5.4, 105.4), t('02/01/2025', 'D', 5, 100.4)]
+    expect(saldoTahun(trx, 2024)).toEqual({ awal: 110, akhir: 105.4 })
+    expect(cocokLapkeu(105.4, 105)).toBe(true)
+    expect(cocokLapkeu(105.4, 107)).toBe(false)
+  })
+})
+
+describe('pilih cara baca terbaik', () => {
+  it('potongan teks PDF: per kolom dipilih bila saldonya lebih nyambung dari per baris', () => {
+    const items = [
+      ...baris(500, [[45, 'Tanggal'], [200, 'Keterangan'], [400, 'Debet'], [480, 'Kredit'], [560, 'Saldo']]),
+      ...baris(480, [[45, '02/01/2024'], [200, 'Setoran'], [470, '1,000.00'], [550, '2,000.00']]),
+      ...baris(460, [[45, '03/01/2024'], [200, 'Tarik'], [395, '500.00'], [550, '1,500.00']]),
+    ]
+    const r = trxDariPotongan(items)
+    expect(r.trx.map(x => [x.arah, x.nominal])).toEqual([['K', 1000], ['D', 500]])
+    expect(susunBaris(items).length).toBe(3)
+  })
+})
