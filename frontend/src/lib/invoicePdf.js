@@ -76,7 +76,7 @@ export function invoicePdf(daftar, { isian = {} } = {}, jsPDF) {
 
 // templat: { data (gambar contoh yang isiannya sudah dihapus), w, h (ukuran halaman contoh, pt), bidang (petaTemplat,
 // boleh berisi tebal dan warna [r,g,b] hasil membaca gambar), mutasi (areaMutasi, pt) }. Halaman contoh yang bukan A4
-// direntangkan ke A4. Note pembayaran ditulis sebagai "Mutasi Rekening" di ruang mutasi.
+// direntangkan ke A4. Note pembayaran ditulis sebagai "Rekap Pembayaran" di ruang mutasi.
 function halamanTemplat(doc, inv, t) {
   doc.addImage(t.data, /^data:image\/png/.test(t.data) ? 'PNG' : 'JPEG', 0, 0, W, H)
   const sx = W / t.w, sy = H / t.h
@@ -110,7 +110,7 @@ function mutasiTemplat(doc, inv, a) {
   if (!note.length) return
   const lebar = a.x1 - a.x0
   let y = a.y0 + 3.5
-  teks(doc, 'Mutasi Rekening', a.x0, y, { size: 9, bold: true })
+  teks(doc, 'Rekap Pembayaran', a.x0, y, { size: 9, bold: true })
   y += 1.5
   const s = aturNote(note.length, a.y1 - y)
   const kolom = lebar < 110 ? 1 : s.kolom
