@@ -119,14 +119,15 @@ function mutasiTemplat(doc, inv, a) {
   const jarak = 3, lebarKol = (lebar - (kolom - 1) * jarak) / kolom, perKol = Math.ceil(note.length / kolom)
   doc.setDrawColor(...GARIS)
   doc.setLineWidth(0.2)
-  doc.line(a.x0, y, a.x0 + lebar, y)
   const total = note.reduce((t, b) => t + b.nominal, 0)
   const k = kolomNote(doc, note, lebarKol, atur.huruf, total)
+  doc.setDrawColor(...GARIS)
+  doc.line(a.x0, y, a.x0 + (kolom - 1) * (lebarKol + jarak) + k.lebar, y)
   note.forEach((b, i) => {
     const x = a.x0 + Math.floor(i / perKol) * (lebarKol + jarak)
     const yb = y + ((i % perKol) + 1) * atur.baris
     barisNote(doc, b, x, yb, k, atur.huruf)
-    doc.line(x, yb + atur.baris * 0.33, x + lebarKol, yb + atur.baris * 0.33)
+    doc.line(x, yb + atur.baris * 0.33, x + k.lebar, yb + atur.baris * 0.33)
   })
   y += (perKol + 1) * atur.baris + 0.5
   // Total sejajar kolom terakhir: "Rp" dan angka di posisi yang sama dengan baris di atasnya.
@@ -217,9 +218,17 @@ function kolomNote(doc, note, lebarKol, huruf, total, kiri = 0.5, kanan = 0.5) {
   const wTotal = w(angkaRp(total))
   doc.setFont('helvetica', 'normal')
   const wAngka = Math.max(wTotal, ...note.map(b => w(angkaRp(b.nominal))))
-  const xAngka = lebarKol - kanan, xRp = xAngka - wAngka - spasi * 1.5 - w('Rp')
-  const xBank = akhirTgl + 3
-  return { xTgl: kiri, xRp, xAngka, xBank, ruangBank: xRp - 2.5 - xBank }
+  doc.setFontSize(huruf * 0.9)
+  const wBank = Math.max(0, ...note.map(b => w(String(b.bank || ''))))
+  doc.setFontSize(huruf)
+  const wRp = w('Rp') + spasi * 1.5
+  // Jarak antarkolom sama (JARAK mm): tanggal, bank, lalu Rp + angka. Kolom tidak direntangkan selebar ruang; bila
+  // tidak muat, angka menempel di tepi kanan dan bank dikecilkan.
+  const JARAK = 5
+  const xBank = akhirTgl + JARAK
+  let xRp = xBank + (wBank ? wBank + JARAK : 0), xAngka = xRp + wRp + wAngka
+  if (xAngka > lebarKol - kanan) { xAngka = lebarKol - kanan; xRp = xAngka - wAngka - wRp }
+  return { xTgl: kiri, xRp, xAngka, xBank, ruangBank: xRp - 2.5 - xBank, lebar: Math.min(lebarKol, xAngka + kanan) }
 }
 function barisNote(doc, b, x, y, k, huruf) {
   teks(doc, b.tanggal, x + k.xTgl, y, { size: huruf })
@@ -340,7 +349,7 @@ function halaman(doc, inv, isian, y0, t, L, bawah = BAWAH) {
       const x = KIRI + Math.floor(i / perKol) * (lebarKol + jarak)
       const yb = y + ((i % perKol) + 1) * a.baris
       barisNote(doc, b, x, yb, k, a.huruf)
-      doc.line(x, yb + a.baris * 0.33, x + lebarKol, yb + a.baris * 0.33)
+      doc.line(x, yb + a.baris * 0.33, x + k.lebar, yb + a.baris * 0.33)
     })
     y += (perKol + 1) * a.baris + 0.5
     const xt = KIRI + (a.kolom - 1) * (lebarKol + jarak), hurufTotal = Math.max(a.huruf, 7)
