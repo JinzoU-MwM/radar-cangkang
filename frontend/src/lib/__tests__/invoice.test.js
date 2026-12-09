@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { jsPDF } from 'jspdf'
-import { tanggalPanjang, tanggalPendek, nomorInvoice, terbilang, susunInvoice, kunciTrx, kunciInvoice, dariIso, keIso } from '../invoice.js'
+import { invoiceManual, tanggalPanjang, tanggalPendek, nomorInvoice, terbilang, susunInvoice, kunciTrx, kunciInvoice, dariIso, keIso } from '../invoice.js'
 import { invoicePdf, invoicePdfName, rp, TEMA, temaUntuk } from '../invoicePdf.js'
 
 // Data fiktif.
@@ -54,5 +54,16 @@ describe('invoice', () => {
     expect([0, 1, 5].map(i => temaUntuk('acak', i).k)).toEqual(['teal', 'navy', 'teal'])
     expect(temaUntuk('tidak-ada', 0).k).toBe('teal')
     for (const t of TEMA) expect(invoicePdf(daftar, { isian: { tema: t.k } }, jsPDF).getNumberOfPages()).toBe(2)
+  })
+  it('isi manual tanpa rekening koran: sub total = pax x harga, total = sub total - diskon, note dari isian', () => {
+    const [a, b] = invoiceManual([
+      { id: 'a', kepada: ' Grup Contoh ', tanggal: '2025-06-20', uraian: 'Paket Umrah 02 Agu 2025', pax: 8, harga: '33.250.000', diskon: '',
+        bayar: [{ tanggal: '2025-06-23', nominal: 135_000_000 }, { tanggal: '2025-06-30', ket: 'BCA', nominal: '91000000' }, { tanggal: '', nominal: '' }] },
+      { id: 'b', kepada: 'Andi Pratama', tanggal: '2025-07-01', nomor: 'X-9', pax: 0, harga: 10_000_000, diskon: 500_000 },
+    ], { pola: '{n}/RK/{bln}/{thn}', mulai: 28 })
+    expect(a).toMatchObject({ nomor: '028/RK/VI/2025', tanggal: '20 Jun 2025', kepada: 'Grup Contoh', pax: 8, harga: 33_250_000, subtotal: 266_000_000, diskon: 0, total: 266_000_000 })
+    expect(a.bayar).toEqual([{ tanggal: '23 Jun 2025', bank: '', nominal: 135_000_000 }, { tanggal: '30 Jun 2025', bank: 'BCA', nominal: 91_000_000 }])
+    expect(b).toMatchObject({ nomor: 'X-9', pax: 1, subtotal: 10_000_000, total: 9_500_000, bayar: [] })
+    expect(invoicePdf([a, b], { isian: {} }, jsPDF).getNumberOfPages()).toBe(2)
   })
 })

@@ -91,10 +91,11 @@ function halaman(doc, inv, isian, y0, halBaru, batas, t) {
   doc.setLineWidth(0.3)
   doc.line(KIRI, y, KANAN, y)
 
-  // Kiri: note pembayaran (transaksi rekening koran). Kanan: sub total, diskon, total pembayaran.
+  // Kiri: note pembayaran (transaksi rekening koran, atau isian manual). Kanan: sub total, diskon, total pembayaran.
   y += 10
   const yAwal = y
-  teks(doc, 'NOTE PEMBAYARAN', KIRI, y, { size: 8.5, bold: true, color: ABU })
+  const adaNote = inv.bayar.length > 0
+  if (adaNote) teks(doc, 'NOTE PEMBAYARAN', KIRI, y, { size: 8.5, bold: true, color: ABU })
   y += 2
   const lebarNote = 88
   let pindah = false
@@ -113,9 +114,12 @@ function halaman(doc, inv, isian, y0, halBaru, batas, t) {
     doc.setDrawColor(...GARIS)
     doc.line(KIRI, y + 2, KIRI + lebarNote, y + 2)
   }
-  y += 6.5
-  teks(doc, 'Total', KIRI + 2, y, { size: 9.5, bold: true })
-  teks(doc, rp(inv.bayar.reduce((s, b) => s + b.nominal, 0)), KIRI + lebarNote - 2, y, { size: 9.5, bold: true, align: 'right' })
+  // Tanpa note pembayaran (invoice isi manual tanpa pembayaran): bagian note tidak digambar.
+  if (adaNote) {
+    y += 6.5
+    teks(doc, 'Total', KIRI + 2, y, { size: 9.5, bold: true })
+    teks(doc, rp(inv.bayar.reduce((s, b) => s + b.nominal, 0)), KIRI + lebarNote - 2, y, { size: 9.5, bold: true, align: 'right' })
+  }
   const yNote = y
 
   const xL = 118
