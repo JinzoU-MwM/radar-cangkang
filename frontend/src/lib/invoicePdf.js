@@ -31,13 +31,14 @@ export const rp = v => 'Rp ' + Math.round(Number(v) || 0).toLocaleString('id-ID'
 export const rpDiskon = v => (Math.round(Number(v) || 0) ? `(${rp(v)})` : 'Rp -')
 
 // Susunan note pembayaran supaya n baris muat di tinggi ruang (mm): jumlah kolom, tinggi baris, ukuran huruf.
-// Dicoba dari yang paling lega; bila semua tidak muat, 5 kolom dengan baris dirapatkan seperlunya.
-const SUSUNAN = [[1, 6, 9.5], [2, 6, 9], [2, 5, 8.5], [3, 5, 7.5], [3, 4.2, 7], [4, 4, 6.3], [4, 3.4, 5.6], [5, 3.2, 5.2]]
+// Paling banyak 2 kolom: satu kolom memanjang ke bawah lebih dulu (huruf dikecilkan seperlunya), baru 2 kolom; bila
+// semua tidak muat, 2 kolom dengan baris dirapatkan seperlunya.
+const SUSUNAN = [[1, 6, 9.5], [1, 5, 9], [1, 4.4, 8.2], [2, 5, 8.5], [2, 4.4, 8], [2, 3.8, 7.2], [2, 3.3, 6.4], [2, 2.9, 5.8]]
 export function aturNote(n, ruang) {
   const perlu = (c, r) => 5 + Math.ceil(n / c) * r + r + 2
   for (const [kolom, baris, huruf] of SUSUNAN) if (perlu(kolom, baris) <= ruang) return { kolom, baris, huruf }
-  const kolom = 5, baris = Math.max(0.5, (ruang - 7) / (Math.ceil(n / kolom) + 1))
-  return { kolom, baris, huruf: Math.max(2.5, Math.min(5.2, baris * 1.6)) }
+  const kolom = 2, baris = Math.max(0.3, (ruang - 7) / (Math.ceil(n / kolom) + 1))
+  return { kolom, baris, huruf: Math.max(2.5, Math.min(5.8, baris * 2)) }
 }
 
 // Note pembayaran di PDF: transfer bertanggal sama digabung jadi satu baris berisi totalnya, urutan tetap sesuai
