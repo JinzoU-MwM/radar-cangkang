@@ -113,29 +113,27 @@ function mutasiTemplat(doc, inv, a) {
   teks(doc, 'Mutasi Rekening', a.x0, y, { size: 9, bold: true })
   y += 1.5
   const s = aturNote(note.length, a.y1 - y)
-  const kolom = lebar < 70 ? 1 : s.kolom
+  const kolom = lebar < 110 ? 1 : s.kolom
   const atur = kolom === s.kolom ? s : { kolom: 1, baris: Math.max(0.3, (a.y1 - y - 7) / (note.length + 1)), huruf: 0 }
   if (!atur.huruf) atur.huruf = Math.max(2.5, Math.min(8.5, atur.baris * 2))
   const jarak = 3, lebarKol = (lebar - (kolom - 1) * jarak) / kolom, perKol = Math.ceil(note.length / kolom)
   doc.setDrawColor(...GARIS)
   doc.setLineWidth(0.2)
   doc.line(a.x0, y, a.x0 + lebar, y)
-  // Kolom bank diletakkan 3 mm setelah tanggal terpanjang supaya tidak menempel.
-  doc.setFont('helvetica', 'normal')
-  doc.setFontSize(atur.huruf)
-  const geserBank = 0.5 + Math.max(...note.map(b => doc.getTextWidth(b.tanggal))) + 3
+  const total = note.reduce((t, b) => t + b.nominal, 0)
+  const k = kolomNote(doc, note, lebarKol, atur.huruf, total)
   note.forEach((b, i) => {
     const x = a.x0 + Math.floor(i / perKol) * (lebarKol + jarak)
     const yb = y + ((i % perKol) + 1) * atur.baris
-    teks(doc, b.tanggal, x + 0.5, yb, { size: atur.huruf })
-    if (b.bank) teks(doc, b.bank, x + geserBank, yb, { size: atur.huruf * 0.9, color: ABU })
-    teks(doc, rp(b.nominal), x + lebarKol - 0.5, yb, { size: atur.huruf, align: 'right' })
+    barisNote(doc, b, x, yb, k, atur.huruf)
     doc.line(x, yb + atur.baris * 0.33, x + lebarKol, yb + atur.baris * 0.33)
   })
   y += (perKol + 1) * atur.baris + 0.5
-  const kecil = Math.max(atur.huruf, 7)
-  teks(doc, 'Total', a.x0 + 0.5, y, { size: kecil, bold: true })
-  teks(doc, rp(note.reduce((t, b) => t + b.nominal, 0)), a.x0 + (kolom === 1 ? lebarKol : lebar) - 0.5, y, { size: kecil, bold: true, align: 'right' })
+  // Total sejajar kolom terakhir: "Rp" dan angka di posisi yang sama dengan baris di atasnya.
+  const xt = a.x0 + (kolom - 1) * (lebarKol + jarak)
+  teks(doc, 'Total', a.x0 + 0.5, y, { size: atur.huruf, bold: true })
+  teks(doc, 'Rp', xt + k.xRp, y, { size: atur.huruf, bold: true })
+  teks(doc, angkaRp(total), xt + k.xAngka, y, { size: atur.huruf, bold: true, align: 'right' })
 }
 
 // Membaca gambar kop surat dari tanda tinta per baris dan per kolom piksel (true = ada tulisan/gambar).
@@ -191,6 +189,43 @@ function teks(doc, t, x, y, { size = 10, bold = false, color = TINTA, align = 'l
   doc.setFontSize(size)
   doc.setTextColor(...color)
   doc.text(String(t ?? ''), x, y, { align })
+}
+
+// Teks yang harus muat dalam lebar maks (mm): huruf dikecilkan seperlunya (paling kecil 50%), bila masih kepanjangan
+// dipotong dengan "…". Dipakai kolom bank di note supaya tidak menempel ke nominal.
+function teksMuat(doc, t, x, y, maks, opsi = {}) {
+  let size = opsi.size || 10
+  doc.setFont('helvetica', opsi.bold ? 'bold' : 'normal')
+  doc.setFontSize(size)
+  let isi = String(t ?? ''), w = doc.getTextWidth(isi)
+  if (w > maks && maks > 0) { size = Math.max(size * 0.5, size * maks / w); doc.setFontSize(size); w = doc.getTextWidth(isi) }
+  while (w > maks && isi.length > 1) { isi = isi.slice(0, -2) + '…'; w = doc.getTextWidth(isi) }
+  if (maks > 0) teks(doc, isi, x, y, { ...opsi, size })
+}
+
+// Kolom note pembayaran yang presisi (jarak mm dari tepi kiri kolom): tanggal rata kiri; bank di kolom tetap 3 mm
+// setelah tanggal terpanjang; "Rp" di satu posisi dengan angka rata kanan di tepi kanan. Bank dikecilkan bila tidak
+// muat. Total ikut diukur supaya angka total sejajar.
+const angkaRp = v => Math.round(Number(v) || 0).toLocaleString('id-ID')
+function kolomNote(doc, note, lebarKol, huruf, total, kiri = 0.5, kanan = 0.5) {
+  doc.setFont('helvetica', 'normal')
+  doc.setFontSize(huruf)
+  const w = t => doc.getTextWidth(t)
+  const spasi = w(' ')
+  const akhirTgl = kiri + Math.max(...note.map(b => w(String(b.tanggal))))
+  doc.setFont('helvetica', 'bold')
+  const wTotal = w(angkaRp(total))
+  doc.setFont('helvetica', 'normal')
+  const wAngka = Math.max(wTotal, ...note.map(b => w(angkaRp(b.nominal))))
+  const xAngka = lebarKol - kanan, xRp = xAngka - wAngka - spasi * 1.5 - w('Rp')
+  const xBank = akhirTgl + 3
+  return { xTgl: kiri, xRp, xAngka, xBank, ruangBank: xRp - 2.5 - xBank }
+}
+function barisNote(doc, b, x, y, k, huruf) {
+  teks(doc, b.tanggal, x + k.xTgl, y, { size: huruf })
+  if (b.bank) teksMuat(doc, b.bank, x + k.xBank, y, k.ruangBank, { size: huruf * 0.9, color: ABU })
+  teks(doc, 'Rp', x + k.xRp, y, { size: huruf })
+  teks(doc, angkaRp(b.nominal), x + k.xAngka, y, { size: huruf, align: 'right' })
 }
 
 // Tanggal dan nomor invoice rata kanan di x kanan (label 62 mm di kirinya).
@@ -299,18 +334,19 @@ function halaman(doc, inv, isian, y0, t, L, bawah = BAWAH) {
     y += 2
     doc.setDrawColor(...GARIS)
     doc.setLineWidth(0.2)
+    const total = note.reduce((s, b) => s + b.nominal, 0)
+    const k = kolomNote(doc, note, lebarKol, a.huruf, total, 1, 1)
     note.forEach((b, i) => {
       const x = KIRI + Math.floor(i / perKol) * (lebarKol + jarak)
       const yb = y + ((i % perKol) + 1) * a.baris
-      teks(doc, b.tanggal, x + 1, yb, { size: a.huruf })
-      if (b.bank) teks(doc, b.bank, x + lebarKol * 0.36, yb, { size: a.huruf * 0.9, color: ABU })
-      teks(doc, rp(b.nominal), x + lebarKol - 1, yb, { size: a.huruf, align: 'right' })
+      barisNote(doc, b, x, yb, k, a.huruf)
       doc.line(x, yb + a.baris * 0.33, x + lebarKol, yb + a.baris * 0.33)
     })
     y += (perKol + 1) * a.baris + 0.5
-    const kananNote = a.kolom === 1 ? KIRI + lebarKol : KANAN
-    teks(doc, 'Total', KIRI + 1, y, { size: Math.max(a.huruf, 7), bold: true })
-    teks(doc, rp(note.reduce((s, b) => s + b.nominal, 0)), kananNote - 1, y, { size: Math.max(a.huruf, 7), bold: true, align: 'right' })
+    const xt = KIRI + (a.kolom - 1) * (lebarKol + jarak), hurufTotal = Math.max(a.huruf, 7)
+    teks(doc, 'Total', KIRI + 1, y, { size: hurufTotal, bold: true })
+    teks(doc, 'Rp', xt + k.xRp, y, { size: hurufTotal, bold: true })
+    teks(doc, angkaRp(total), xt + k.xAngka, y, { size: hurufTotal, bold: true, align: 'right' })
     y += 4
   }
   // Ringkasan dan tanda tangan (BLOK mm) diletakkan tepat di bawah note.
