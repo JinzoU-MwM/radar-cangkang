@@ -91,13 +91,17 @@ function halamanTemplat(doc, inv, t) {
     const lebar = (f.x1 - f.x0) * sx, asli = doc.getTextWidth(f.str)
     if (asli > lebar && asli > 0) { pt *= lebar / asli; doc.setFontSize(pt) }
     // Teks yang jauh lebih panjang dari isian contoh dikecilkan supaya tidak menabrak kolom sebelahnya.
-    const maks = f.kunci === 'kepada' ? lebar * 3 : f.kunci === 'uraian' ? lebar * 1.3 : lebar * 1.2
-    const w = doc.getTextWidth(teks)
-    if (w > maks && w > 0) { pt = Math.max(pt * 0.6, pt * maks / w); doc.setFontSize(pt) }
+    // Isian rata kiri yang sel-nya diketahui (f.kanan, lihat tepiKanan) tidak boleh melewati garis sel: dikecilkan sampai
+    // setengahnya, sisanya dipotong dengan "…".
+    const ruang = f.kanan ? (f.kanan - f.x0) * sx - 1.2 : Infinity
+    const maks = Math.min(ruang, f.kunci === 'kepada' ? lebar * 3 : f.kunci === 'uraian' ? lebar * 1.3 : lebar * 1.2)
+    let isi = teks, w = doc.getTextWidth(isi)
+    if (w > maks && w > 0) { pt = Math.max(pt * (ruang < Infinity ? 0.5 : 0.6), pt * maks * 0.99 / w); doc.setFontSize(pt); w = doc.getTextWidth(isi) }
+    if (ruang < Infinity) while (w > ruang + 0.05 && isi.length > 1) { isi = isi.slice(0, -2) + '…'; w = doc.getTextWidth(isi) }
     const y = f.y * sy
-    if (f.rata === 'kanan') doc.text(teks, f.x1 * sx, y, { align: 'right' })
-    else if (f.rata === 'tengah') doc.text(teks, (f.x0 + f.x1) / 2 * sx, y, { align: 'center' })
-    else doc.text(teks, f.x0 * sx, y)
+    if (f.rata === 'kanan') doc.text(isi, f.x1 * sx, y, { align: 'right' })
+    else if (f.rata === 'tengah') doc.text(isi, (f.x0 + f.x1) / 2 * sx, y, { align: 'center' })
+    else doc.text(isi, f.x0 * sx, y)
   }
   if (t.mutasi) mutasiTemplat(doc, inv, { x0: t.mutasi.x0 * sx, x1: t.mutasi.x1 * sx, y0: t.mutasi.y0 * sy, y1: t.mutasi.y1 * sy })
   doc.setTextColor(0, 0, 0)

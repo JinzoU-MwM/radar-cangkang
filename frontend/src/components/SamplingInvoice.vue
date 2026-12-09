@@ -9,7 +9,7 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { rupiah, remarkSingkat } from '../lib/rekeningKoran.js'
 import { susunInvoice, invoiceManual, kunciTrx, namaBawaan, tanggalPendek, keIso } from '../lib/invoice.js'
 import { TEMA, temaUntuk, TATA, tataUntuk, bacaKop, ruangUntukKop } from '../lib/invoicePdf.js'
-import { petaTemplat, blokBawah, areaMutasi } from '../lib/invoiceTemplat.js'
+import { petaTemplat, blokBawah, areaMutasi, tepiKanan } from '../lib/invoiceTemplat.js'
 import { invoiceDariExcel, invoiceDariExcelWarna, cekInvoiceRekening, trxDariHasil } from '../lib/penggabungan.js'
 
 const props = defineProps({ hasil: { type: Object, default: null }, kiriman: { type: Object, default: null }, dariGabung: { type: Array, default: () => [] }, mutasi: { type: Array, default: () => [] } })
@@ -89,6 +89,23 @@ const templatList = ref((() => { try { return JSON.parse(localStorage.getItem(SI
 const templatErr = ref(''), templatProses = ref(false)
 const templatDipilih = computed(() => String(isian.tema).startsWith('u:') ? templatList.value.find(t => 'u:' + t.id === isian.tema) || null : null)
 const namaTema = i => templatDipilih.value ? templatDipilih.value.nama : temaUntuk(isian.tema, i).nama
+// Tema unggahan lama (sebelum ada tepi sel): tepi kanan sel dibaca dari gambarnya sekali, lalu disimpan.
+watch(templatDipilih, async t => {
+  if (!t || t.tepi) return
+  try {
+    const img = new Image()
+    await new Promise((ok, gagal) => { img.onload = ok; img.onerror = gagal; img.src = t.data })
+    const c = document.createElement('canvas')
+    c.width = img.width; c.height = img.height
+    const g = c.getContext('2d')
+    g.drawImage(img, 0, 0)
+    const k = c.width / t.w
+    tepiKanan(t.bidang, c.width, k, y => g.getImageData(0, y, c.width, 1).data)
+    t.tepi = true
+    templatList.value = [...templatList.value]
+    simpanTemplat()
+  } catch {}
+}, { immediate: true })
 function simpanTemplat() {
   try { localStorage.setItem(SIMPAN_TEMPLAT, JSON.stringify(templatList.value)) } catch { templatErr.value = 'Tema dipakai, tetapi tidak tersimpan di browser (ruang penyimpanan penuh).' }
 }
@@ -195,7 +212,8 @@ async function unggahTemplat(e) {
       }
     }
     const mutasi = areaMutasi(bidang, { atasFooter, kiriKotak })
-    const t = { id: Date.now().toString(36), nama: file.name.replace(/\.pdf$/i, ''), data: c.toDataURL('image/jpeg', 0.9), w: c.width / k, h: c.height / k, bidang, mutasi }
+    tepiKanan(bidang, c.width, k, y => g.getImageData(0, y, c.width, 1).data)
+    const t = { id: Date.now().toString(36), nama: file.name.replace(/\.pdf$/i, ''), data: c.toDataURL('image/jpeg', 0.9), w: c.width / k, h: c.height / k, bidang, mutasi, tepi: true }
     templatList.value = [...templatList.value, t]
     simpanTemplat()
     isian.tema = 'u:' + t.id
