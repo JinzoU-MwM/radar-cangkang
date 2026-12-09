@@ -15,7 +15,7 @@ const J = computed(() => JENIS[jenis.value])
 const emit = defineEmits(['ke-invoice', 'invoice', 'mutasi'])
 
 // Mutasi: Excel hasil sampling yang diunggah, atau hasil tab Rekening Koran.
-const sumber = ref(''), namaBerkas = ref(''), err = ref(''), trxExcel = ref([])
+const sumber = ref(''), namaBerkas = ref(''), err = ref(''), trxExcel = ref([]), memuat = ref('')
 const trx = computed(() => sumber.value === 'tab' ? trxDariHasil(props.hasil, jenis.value) : sumber.value === 'excel' ? trxExcel.value : [])
 // Tersambung ke langkah 1: begitu tab Rekening Koran punya hasil, dipakai otomatis (kecuali Excel sudah diunggah).
 watch(() => !!props.hasil, ada => { if (ada && sumber.value !== 'excel') sumber.value = 'tab'; else if (!ada && sumber.value === 'tab') sumber.value = '' }, { immediate: true })
@@ -25,7 +25,7 @@ async function unggahExcel(e) {
   const file = e.target.files?.[0]
   e.target.value = ''
   if (!file) return
-  err.value = ''
+  err.value = ''; memuat.value = `Membaca ${file.name}…`
   try {
     const { default: bacaSemua } = await import('read-excel-file/browser')
     const rows = trxDariExcel(await bacaSemua(file), jenis.value)
@@ -33,7 +33,7 @@ async function unggahExcel(e) {
     trxExcel.value = rows
     namaBerkas.value = file.name
     sumber.value = 'excel'
-  } catch (x) { err.value = x.message || String(x) }
+  } catch (x) { err.value = x.message || String(x) } finally { memuat.value = '' }
 }
 
 // Rekap keberangkatan: tempel tabel, lalu bisa diubah (pakai, tanggal, jamaah) atau ditambah baris.
@@ -182,13 +182,14 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
     <div class="kartu">
       <b>1. Mutasi per bank</b>
       <div class="baris">
-        <label class="unggah">Excel hasil sampling (.xlsx)
-          <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" @change="unggahExcel">
-        </label>
-        <button type="button" class="kedua" :disabled="!hasil" @click="sumber = 'tab'">Pakai hasil tab Rekening Koran</button>
+        <div class="sumber" role="tablist" aria-label="Sumber mutasi">
+          <button type="button" role="tab" :aria-selected="String(sumber === 'tab')" :class="{ on: sumber === 'tab' }" :disabled="!hasil" @click="sumber = 'tab'">Dari rekening koran</button>
+          <label :class="['unggah-excel', { on: sumber === 'excel' }]">Unggah Excel rekening koran<input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" @change="unggahExcel"></label>
+        </div>
+        <span v-if="memuat" class="small muted">{{ memuat }}</span>
       </div>
       <p v-if="err" class="err small">{{ err }}</p>
-      <p v-if="!hasil && !sumber" class="small muted">Unggah Excel unduhan tab Rekening Koran (sheet {{ J.nama }} per bank), atau isi tab Rekening Koran dulu.</p>
+      <p v-if="!hasil && !sumber" class="small muted">Dari rekening koran bisa dipakai setelah tab Rekening Koran punya hasil (Kirim ke Pendapatan), atau unggah Excel hasil unduhan tab Rekening Koran (sheet {{ J.nama }} per bank).</p>
       <p v-if="sumber" class="small">Sumber: <b>{{ sumber === 'excel' ? namaBerkas : 'hasil tab Rekening Koran' }}</b> ·
         <span v-for="b in ringkasBank" :key="b.bank" class="bank">{{ b.bank }}: {{ b.n }} transaksi, {{ rupiah(b.total) }}</span></p>
     </div>
@@ -310,6 +311,12 @@ input,textarea{font:14px var(--f-body);color:var(--ink);background:var(--sheet-2
 textarea{font-family:var(--f-mono);font-size:13px;resize:vertical}
 input[type=checkbox]{padding:0}
 .unggah input{border:0;background:none;padding:0}
+.sumber{display:flex;gap:4px}
+.sumber button{border:1px solid var(--rule);background:var(--sheet);color:var(--ink-2);border-radius:16px;padding:5px 14px;cursor:pointer;font:600 13px var(--f-body)}
+.sumber button.on,.sumber .unggah-excel.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.sumber button:disabled{opacity:.5;cursor:default}
+.sumber .unggah-excel{border:1px dashed var(--accent);background:var(--sheet);color:var(--accent);border-radius:16px;padding:5px 14px;cursor:pointer;font:600 13px var(--f-body);margin-left:6px}
+.sumber .unggah-excel input{display:none}
 .link{border:0;background:none;color:var(--accent);cursor:pointer;padding:0;font:inherit;text-decoration:underline}
 .link:disabled{color:var(--ink);text-decoration:none;cursor:default}
 .utama,.kedua{border:1px solid var(--accent);border-radius:6px;padding:7px 14px;cursor:pointer;font:600 13px var(--f-body)}

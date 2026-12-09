@@ -214,17 +214,15 @@ const ubahT = (r, f, v) => { const k = kunciTrx(r); ubahTrx[k] = { ...(ubahTrx[k
 const ubahI = (inv, f, v) => { ubahInv[inv.kunci] = { ...(ubahInv[inv.kunci] || {}), [f]: v } }
 const dipakai = r => ubahTrx[kunciTrx(r)]?.pakai !== false
 const kepadaDari = r => ubahTrx[kunciTrx(r)]?.kepada ?? awal.value[kunciTrx(r)] ?? ''
-// Sumber invoice: 'manual' (bawaan, juga saat belum ada hasil sampling) atau 'sampling'. Begitu hasil sampling ada dan
-// isian manual belum disentuh, sumber pindah ke hasil sampling.
+// Sumber invoice: 'manual' (isian kosong, bawaan) atau 'gabung' (dari tab Pendapatan / Excel hasil Pendapatan).
 const sumber = ref('manual')
 const manualDiubah = ref(false)
 const lihat = ref(0)
-watch(() => !!props.hasil, ada => { if (!ada) sumber.value = 'manual'; else if (!manualDiubah.value) sumber.value = 'sampling' }, { immediate: true })
 watch(sumber, () => { lihat.value = 0 })
 // Isian manual: daftar invoice, masing-masing dengan baris note pembayaran.
 let idBaru = 0
 const bayarKosong = () => ({ tanggal: '', ket: '', nominal: '' })
-const invoiceKosong = () => ({ id: 'm' + ++idBaru, kepada: '', tanggal: new Date().toISOString().slice(0, 10), nomor: '', uraian: '', pax: 1, harga: '', diskon: '', bayar: [bayarKosong()] })
+const invoiceKosong = () => ({ id: 'm' + ++idBaru, kepada: '', tanggal: '', nomor: '', uraian: '', pax: '', harga: '', diskon: '', bayar: [bayarKosong()] })
 const manual = ref([invoiceKosong()])
 watch(manual, () => { manualDiubah.value = true }, { deep: true })
 // Sumber "Dari penggabungan": daftar sendiri (bisa diubah seperti isi manual), diisi dari keberangkatan yang cocok di
@@ -241,7 +239,7 @@ async function unggahExcelPendapatan(e) {
   const file = e.target.files?.[0]
   e.target.value = ''
   if (!file) return
-  excelErr.value = ''; excelInfo.value = ''
+  excelErr.value = ''; excelInfo.value = `Membaca ${file.name}…`
   try {
     const { default: bacaSemua } = await import('read-excel-file/browser')
     let list = invoiceDariExcel(await bacaSemua(file))
@@ -255,7 +253,7 @@ async function unggahExcelPendapatan(e) {
     muatGabung(list)
     sumber.value = 'gabung'
     excelInfo.value = `${list.length} invoice dimuat dari ${file.name}.`
-  } catch (x) { excelErr.value = x.message || String(x) }
+  } catch (x) { excelErr.value = x.message || String(x); excelInfo.value = '' }
 }
 watch(() => props.kiriman, k => { if (k?.daftar?.length) { muatGabung(k.daftar); sumber.value = 'gabung' } })
 // Tersambung ke langkah 2: begitu tab Pendapatan punya keberangkatan cocok, sumber "Dari pendapatan" dipakai
@@ -310,7 +308,6 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
             <button type="button" role="tab" :aria-selected="String(sumber === 'manual')" :class="{ on: sumber === 'manual' }" @click="sumber = 'manual'">Isi manual</button>
             <button type="button" role="tab" :aria-selected="String(sumber === 'gabung')" :class="{ on: sumber === 'gabung' }" :disabled="!dariGabung.length && !gabung.length" @click="pilihGabung">Dari pendapatan</button>
             <label class="unggah-excel">Unggah Excel pendapatan<input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" @change="unggahExcelPendapatan"></label>
-            <button type="button" role="tab" :aria-selected="String(sumber === 'sampling')" :class="{ on: sumber === 'sampling' }" :disabled="!hasil" @click="sumber = 'sampling'">Dari hasil sampling</button>
           </div>
           <span v-if="!dariGabung.length && !gabung.length" class="small muted">Dari pendapatan bisa dipakai setelah ada keberangkatan yang cocok di tab Pendapatan, atau unggah Excel hasil unduhan tab Pendapatan.</span>
           <span v-if="excelInfo" class="small muted">{{ excelInfo }}</span>
@@ -318,7 +315,6 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
           <span v-if="sumber === 'gabung'" class="small muted">{{ gabung.length }} invoice dari keberangkatan yang cocok.
             <button type="button" class="link" :disabled="!dariGabung.length" @click="muatGabung()">Muat ulang dari Pendapatan</button></span>
           <span v-if="cekRk && cekRk.total" :class="['small', 'cek', cekRk.beda.length ? 'err' : 'ok']">{{ cekRk.beda.length ? `${cekRk.beda.length} dari ${cekRk.total} pembayaran tidak ditemukan di rekening koran` : `Semua ${cekRk.total} pembayaran cocok dengan rekening koran` }}</span>
-          <span v-if="!hasil" class="small muted">Dari hasil sampling bisa dipakai setelah rekening koran diunggah dan target diisi di tab Rekening Koran.</span>
           <label v-if="sumber === 'sampling'">Bagian
             <select v-model="pilih">
               <option v-for="b in BAGIAN" :key="b.k" :value="b.k" :disabled="!jumlahBagian(b.k)">{{ b.nama }} ({{ jumlahBagian(b.k) }} transaksi)</option>
