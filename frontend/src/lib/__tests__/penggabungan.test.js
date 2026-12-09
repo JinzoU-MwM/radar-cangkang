@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { cekPendapatan, pesanPendapatan, teksDariTabel, teksDariPdf, bacaRekap, totalRekap, trxDariExcel, trxDariHasil, gabungKeberangkatan, pilihMendekati, lembarGabung, warnaKeberangkatan, tanggalNama } from '../penggabungan.js'
+import { saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, teksDariTabel, teksDariPdf, bacaRekap, totalRekap, trxDariExcel, trxDariHasil, gabungKeberangkatan, pilihMendekati, lembarGabung, warnaKeberangkatan, tanggalNama } from '../penggabungan.js'
 import { xlsxDariLembar, GAYA_TANDA } from '../rekeningKoran.js'
 
 // Data fiktif.
@@ -26,6 +26,35 @@ TOTAL 963`
     expect(bacaRekap(teks)).toEqual([{ tgl: '03/10/2025', pax: 43 }, { tgl: '06/10/2025', pax: '', ragu: true }, { tgl: '03/12/2025', pax: 36 }])
     expect(totalRekap(teks)).toBe(963)
     expect(totalRekap('1 20/01/2025 24')).toBe(null)
+  })
+
+  it('OCR: beberapa pembacaan disatukan, jamaah dipakai hanya bila sepakat', () => {
+    const biasa = `No. Keberangkatan Akhir periode Durasi Jamaah
+15 06/10/2025 16/10/2025 11 Hari 77
+16 20/11/2025 28/11/2025 9 Hari Ee
+17 03/12/2025 13/01/2026 42 Hari* 36
+18 13/12/2025 24/12/2025 12 Hari 45
+TOTAL 963`
+    const abu = `15 06/10/2025 16/10/2025 11 Hari 77
+16 20/11/2025 28/11/2025 9 Hari 44
+17 03/12/2025 13/01/2026 42 Hari* 38
+18 13/12/2025 24/12/2025 12 Hari 45
+19 20/12/2025 28/12/2025 9 Hari 30`
+    const angka = `15 06/10/2025 16/10/2025 11 1111 77
+16 20/11/2025 28/11/2025 9 44
+17 03/12/2025 13/01/2026 42
+18 13/12/2025 24/12/2025 12 45
+19 20/12/2025 28/12/2025 9 30`
+    const teks = satukanBacaan([{ teks: biasa }, { teks: abu }, { teks: angka, angka: true }])
+    // 20/11: biasa "Ee", abu dan angka sepakat 44. 03/12: 36 vs 38 berbeda → "?" (diisi manual). 20/12 hanya di dua
+    // pembacaan lain → ditambahkan.
+    expect(bacaRekap(teks)).toEqual([{ tgl: '06/10/2025', pax: 77 }, { tgl: '20/11/2025', pax: 44 }, { tgl: '03/12/2025', pax: '', ragu: true },
+      { tgl: '13/12/2025', pax: 45 }, { tgl: '20/12/2025', pax: 30 }])
+    expect(teks).toContain('16 20/11/2025 28/11/2025 9 Hari 44')
+    expect(teks).toContain('42 Hari* ?')
+    expect(totalRekap(teks)).toBe(963)
+    // Hanya satu pembacaan yang membaca angka: tidak cukup, ditandai.
+    expect(bacaRekap(satukanBacaan([{ teks: '1 20/01/2025 31/01/2025 12 Hari 24' }, { teks: '1 20/01/2025 31/01/2025 12 Hari xx' }]))[0].ragu).toBe(true)
   })
 
   it('membaca rekap dari Excel/CSV (sel tanggal) dan PDF (item berposisi)', () => {
@@ -98,6 +127,17 @@ TOTAL 963`
     expect(new Set(WARNA_XL).size).toBe(WARNA_XL.length)
     expect(WARNA_XL.length).toBeGreaterThanOrEqual(18)
     expect(new Set(Array.from({ length: 18 }, (_, i) => gayaWarna(i))).size).toBe(18)
+  })
+
+  it('target sampel: saringan minimal/bulat dan persen dari total pendapatan', () => {
+    const trx = [{ nominal: 4_000_000 }, { nominal: 10_250_000 }, { nominal: 10_000_800 }, { nominal: 30_000_000 }]
+    expect(saringTrx(trx, { minimal: 5_000_000, kelipatan: 1_000 }).map(r => r.nominal)).toEqual([10_250_000, 30_000_000])
+    expect(saringTrx(trx, { kelipatan: 1_000_000 }).map(r => r.nominal)).toEqual([4_000_000, 30_000_000])
+    expect(saringTrx(trx, {}).length).toBe(4)
+    const hasil = [{ status: 'cocok', terkumpul: 400 }, { status: 'kurang', terkumpul: 100 }]
+    expect(cekPendapatan(hasil, 1000, 50)).toMatchObject({ target: 500, capai: false })
+    expect(pesanPendapatan(cekPendapatan(hasil, 1000, 50))).toContain('belum tercapai')
+    expect(pesanPendapatan(cekPendapatan(hasil, 1000, 30))).toContain('tercapai')
   })
 
   it('Excel: sheet bank berwarna per keberangkatan, kotak di kanan, tanda TIDAK CUKUP, rekap', () => {

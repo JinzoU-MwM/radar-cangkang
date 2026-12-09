@@ -4,8 +4,8 @@
 // Logika di lib/penggabungan.js. Hasil: tabel per keberangkatan, Excel "Hasil penggabungan" (sel Credit diwarnai per
 // keberangkatan, kotak ringkasan di kanan), dan kiriman ke tab Invoice. Data tetap di browser.
 import { computed, reactive, ref } from 'vue'
-import { rupiah, xlsxDariLembar, WARNA_XL, bacaCsv, parseAngka } from '../lib/rekeningKoran.js'
-import { GABUNG, cekPendapatan, pesanPendapatan, bacaRekap, totalRekap, teksDariTabel, teksDariPdf, trxDariExcel, trxDariHasil, daftarBank, gabungKeberangkatan, lembarGabung, warnaKeberangkatan, keteranganStatus, tanggalNama, STATUS } from '../lib/penggabungan.js'
+import { rupiah, xlsxDariLembar, WARNA_XL, bacaCsv, parseAngka, SAMPLING, POLA_BULAT } from '../lib/rekeningKoran.js'
+import { GABUNG, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, bacaRekap, totalRekap, teksDariTabel, teksDariPdf, trxDariExcel, trxDariHasil, daftarBank, gabungKeberangkatan, lembarGabung, warnaKeberangkatan, keteranganStatus, tanggalNama, STATUS } from '../lib/penggabungan.js'
 
 const props = defineProps({ hasil: { type: Object, default: null } })
 const emit = defineEmits(['ke-invoice'])
@@ -42,6 +42,8 @@ const tambahBaris = () => rekap.value.push({ tgl: '', pax: '', pakai: true })
 // OCR di browser (tesseract.js, berkasnya dari server sendiri); gambarnya tidak dikirim ke mana pun.
 const namaRekap = ref(''), errRekap = ref(''), prosesRekap = ref('')
 let ocr = null
+// Gambar dibaca tiga kali (asli, abu-abu kontras tinggi, dan abu-abu khusus angka); jamaah per keberangkatan hanya
+// dipakai bila minimal dua pembacaan sepakat (lib/penggabungan.js satukanBacaan), selain itu ditandai untuk diisi.
 async function ocrKanvas(kanvas) {
   if (!ocr) {
     prosesRekap.value = 'Menyiapkan pembaca gambar (sekali, sekitar 7 MB)…'
@@ -49,8 +51,24 @@ async function ocrKanvas(kanvas) {
     const dasar = new URL(`./${__OCR__}/`, document.baseURI).href
     ocr = await createWorker('eng', 1, { workerPath: dasar + 'worker.min.js', corePath: dasar, langPath: dasar.replace(/\/$/, ''), gzip: true })
   }
-  prosesRekap.value = 'Membaca gambar…'
-  return (await ocr.recognize(kanvas)).data.text
+  const abu = olah(kanvas, 'grayscale(1) contrast(1.6)')
+  prosesRekap.value = 'Membaca gambar (1/3)…'
+  const biasa = (await ocr.recognize(kanvas)).data.text
+  prosesRekap.value = 'Membaca gambar (2/3)…'
+  const kontras = (await ocr.recognize(abu)).data.text
+  prosesRekap.value = 'Membaca angka jamaah (3/3)…'
+  await ocr.setParameters({ tessedit_char_whitelist: '0123456789/ ' })
+  let angka
+  try { angka = (await ocr.recognize(abu)).data.text } finally { await ocr.setParameters({ tessedit_char_whitelist: '' }) }
+  return satukanBacaan([{ teks: biasa }, { teks: kontras }, { teks: angka, angka: true }])
+}
+function olah(kanvas, filter) {
+  const c = document.createElement('canvas')
+  c.width = kanvas.width; c.height = kanvas.height
+  const g = c.getContext('2d')
+  g.filter = filter
+  g.drawImage(kanvas, 0, 0)
+  return c
 }
 // Gambar diperbesar sampai sisi panjang ±2500 px: angka kecil di tangkapan layar jauh lebih akurat terbaca.
 function kanvasDari(sumber, w, h) {
@@ -115,17 +133,23 @@ const aturan = reactive({ ...GABUNG })
 const ATURAN = [['hargaAwal', 'Harga awal per pax'], ['langkah', 'Turun harga per langkah'], ['hargaMin', 'Harga terendah per pax'],
   ['hariSebelum', 'Paling lambat (hari sebelum berangkat)'], ['rentangHari', 'Mundur paling jauh (hari)'], ['diskonMaks', 'Diskon maksimal (%)']]
 
-const hasilGabung = computed(() => trx.value.length && rekap.value.length ? gabungKeberangkatan(trx.value, rekap.value.filter(k => k.tgl && Number(k.pax) > 0), aturan) : [])
+// Target sampel, sama seperti tab Rekening Koran: total pendapatan laporan keuangan, sampel persen (info: total invoice
+// dibanding target), nominal minimal, dan wajib bulat. Minimal dan bulat menyaring transaksi yang boleh dipakai.
+const totalPendapatan = ref(''), pakaiSampel = ref(true), persenSampel = ref(SAMPLING.persen)
+const pakaiMinimal = ref(true), minimalTeks = ref(SAMPLING.besar.toLocaleString('id-ID'))
+const pakaiBulat = ref(true), kelipatan = ref(SAMPLING.bulatK || 1_000)
+const POLA_WAJIB = POLA_BULAT.filter(([v]) => v > 0)
+const trxPakai = computed(() => saringTrx(trx.value, { minimal: pakaiMinimal.value ? parseAngka(minimalTeks.value) || 0 : 0, kelipatan: pakaiBulat.value ? kelipatan.value : 0 }))
+const hasilGabung = computed(() => trxPakai.value.length && rekap.value.length ? gabungKeberangkatan(trxPakai.value, rekap.value.filter(k => k.tgl && Number(k.pax) > 0), aturan) : [])
 const warna = computed(() => warnaKeberangkatan(hasilGabung.value))
 const warnaCss = h => { const i = warna.value.get(h.tgl); return i == null ? null : { background: '#' + WARNA_XL[i % WARNA_XL.length].slice(2) } }
 const cocok = computed(() => hasilGabung.value.filter(h => h.status === 'cocok'))
 // Total pendapatan laporan keuangan (opsional): hasil tetap tampil semua, hanya diberi info bila melebihi.
-const totalPendapatan = ref('')
-const cekTotal = computed(() => cekPendapatan(hasilGabung.value, parseAngka(totalPendapatan.value)))
+const cekTotal = computed(() => cekPendapatan(hasilGabung.value, parseAngka(totalPendapatan.value), pakaiSampel.value ? persenSampel.value : 0))
 const buka = ref(null)
 
 function unduh() {
-  const blob = new Blob([xlsxDariLembar(lembarGabung(hasilGabung.value, trx.value, { ...aturan, totalPendapatan: parseAngka(totalPendapatan.value) }))], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+  const blob = new Blob([xlsxDariLembar(lembarGabung(hasilGabung.value, trxPakai.value, { ...aturan, totalPendapatan: parseAngka(totalPendapatan.value), persenSampel: pakaiSampel.value ? persenSampel.value : 0 }))], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
   a.download = 'hasil-penggabungan.xlsx'
@@ -165,7 +189,7 @@ function keInvoice() {
         <span v-else-if="namaRekap" class="small muted">{{ namaRekap }}: {{ rekap.length }} keberangkatan terbaca</span>
       </div>
       <p v-if="errRekap" class="err small">{{ errRekap }}</p>
-      <p v-if="belumPax" class="err small">{{ belumPax }} keberangkatan jamaahnya belum terbaca (ditandai merah). Isi manual; sebelum diisi tidak ikut dihitung.</p>
+      <p v-if="belumPax" class="err small">{{ belumPax }} keberangkatan jamaahnya belum pasti (tidak terbaca atau hasil baca berbeda, ditandai merah). Cek dokumen asli lalu isi; sebelum diisi tidak ikut dihitung.</p>
       <p v-if="rekap.length && totalTertulis != null" :class="['small', totalTertulis === totalSemua ? 'ok' : 'err']">
         Total jamaah di rekap {{ totalTertulis }}, terbaca {{ totalSemua }}{{ totalTertulis === totalSemua ? ': cocok.' : '. Cek angka jamaah dengan dokumen aslinya.' }}</p>
       <label>Atau tempel tabel rekap (No, Keberangkatan, Akhir periode, Durasi, Jamaah). Tanggal keberangkatan dipakai untuk mengecek mutasi sebelum berangkat, Jamaah = pax
@@ -191,9 +215,19 @@ function keInvoice() {
 
     <div class="kartu">
       <b>3. Aturan</b>
+      <fieldset class="isian">
+        <legend class="small">Target sampel</legend>
+        <label class="cek small">Total pendapatan <input v-model="totalPendapatan" class="field angka" :class="{ wajib: !(parseAngka(totalPendapatan) > 0) }" inputmode="numeric" placeholder="24.461.797.500" aria-label="Total pendapatan laporan keuangan"></label>
+        <label class="cek small"><input v-model="pakaiSampel" type="checkbox" aria-label="Pakai sampel persen pendapatan"> Sampel</label>
+        <span class="cek small"><input v-model.number="persenSampel" type="number" min="1" max="100" class="field pct" :disabled="!pakaiSampel" aria-label="Persen sampel pendapatan"> %</span>
+        <label class="cek small"><input v-model="pakaiMinimal" type="checkbox" aria-label="Pakai nominal minimal pendapatan"> Minimal Rp</label>
+        <input v-model="minimalTeks" class="field angka" :disabled="!pakaiMinimal" inputmode="numeric" placeholder="5.000.000" aria-label="Nominal minimal pendapatan">
+        <label class="cek small"><input v-model="pakaiBulat" type="checkbox" aria-label="Wajib bulat pendapatan"> Bulat</label>
+        <select v-model.number="kelipatan" class="field pilih" :disabled="!pakaiBulat" aria-label="Pola bulat pendapatan"><option v-for="[v, l] in POLA_WAJIB" :key="v" :value="v">{{ l }}</option></select>
+      </fieldset>
+      <p class="small muted">Total pendapatan dan sampel hanya untuk info (hasil tetap tampil semua). Minimal dan bulat menyaring transaksi yang boleh dipakai: {{ trxPakai.length }} dari {{ trx.length }} transaksi.</p>
       <div class="grid">
         <label v-for="[k, nama] in ATURAN" :key="k">{{ nama }} <input v-model.number="aturan[k]" type="number" min="0" :step="k === 'diskonMaks' ? 0.1 : 1"></label>
-        <label>Total pendapatan (laporan keuangan, opsional) <input v-model="totalPendapatan" class="angka" inputmode="numeric" placeholder="24.461.797.500"></label>
       </div>
       <p class="small muted">Harga per pax dicoba dari harga awal; bila dana belum cukup (selisih melebihi diskon maksimal), harga diturunkan sebesar "turun harga per langkah" (mis. 32 jt → 31,5 jt → 31 jt) sampai harga terendah. Bila di harga terendah tetap kurang, keberangkatan ditandai TIDAK CUKUP.</p>
       <p class="small muted">Transaksi hanya diambil mundur: sisa periode sebelumnya boleh dipakai keberangkatan berikutnya, tetapi keberangkatan tidak mengambil transaksi sesudah batasnya. Satu transaksi hanya untuk satu keberangkatan. Yang tidak cukup tetap dicatat (TIDAK CUKUP) dan transaksinya ikut dipakai.</p>
@@ -275,6 +309,14 @@ tr.mati{opacity:.45}
 tr.ragu input.kecil{border-color:var(--strong)}
 .ok{color:var(--good)}
 input.angka{text-align:right;font-family:var(--f-data)}
+.isian{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;border:1px solid var(--rule);border-radius:8px;padding:10px 12px;margin:0}
+.isian legend{padding:0 4px;color:var(--ink-2)}
+.cek{display:flex;gap:5px;align-items:center;font-weight:400}
+.field.angka{width:160px}
+.field.pct{width:64px}
+.field.pilih{width:auto}
+.field:disabled{opacity:.45;cursor:not-allowed}
+.field.wajib{border-color:var(--strong);background:var(--strong-bg)}
 .info{margin:0;font-size:13px;padding:6px 10px;border-radius:6px;border:1px solid var(--rule)}
 .info.lebih{color:var(--strong);background:var(--strong-bg);border-color:var(--strong);font-weight:600}
 .warna{display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid var(--rule)}
