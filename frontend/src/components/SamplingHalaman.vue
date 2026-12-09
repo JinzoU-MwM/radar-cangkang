@@ -1,7 +1,8 @@
 <script setup>
 // Halaman Sampling dengan tiga tab berurutan: 1. Rekening Koran → 2. Pendapatan (rekap keberangkatan dicocokkan
 // dengan mutasi per bank) → 3. Invoice (dari keberangkatan yang cocok, dicek ulang ke rekening koran; bisa juga isi
-// manual). Hasil tiap tab langsung dipakai tab berikutnya, dan tiap tab punya tombol lanjut. Dipakai di halaman /sampling dan tab Rekomendasi > Sampling.
+// manual). Hasil tiap tab langsung dipakai tab berikutnya, dan tiap tab punya tombol lanjut. Tab terakhir, "Unduh semua
+// dokumen", mengemas hasil ketiga tahap jadi satu berkas ZIP. Dipakai di halaman /sampling dan tab Rekomendasi > Sampling.
 // Semua tab tetap terpasang (v-show), jadi berkas dan isian tidak hilang saat pindah tab.
 import { computed, defineAsyncComponent, ref } from 'vue'
 // pdf.js dan pembaca Excel ikut dimuat hanya saat halaman dibuka.
@@ -21,6 +22,31 @@ const invoiceGabung = ref([])
 const mutasi = ref([])
 // Jumlah invoice yang siap diunduh di tab Invoice (sumber apa pun selain isian manual kosong).
 const nInvoice = ref(0)
+const rRk = ref(null), rGabung = ref(null), rInvoice = ref(null)
+// Unduh semua dokumen: satu ZIP berisi Excel Rekening Koran, Excel Hasil Pendapatan, dan PDF Invoice. Tahap yang tidak
+// dihitung di halaman ini memakai Excel yang diunggah di tahap berikutnya (mis. Rekening Koran diunggah di tab Pendapatan).
+const namaPt = ref(''), sibukZip = ref(false), errZip = ref(''), isiZip = ref([])
+const namaBerkas = j => `${namaPt.value.trim().replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Sampling'} - ${j}`
+async function kumpulkan() {
+  const g = rGabung.value?.dokumen?.() || {}, inv = (await rInvoice.value?.dokumen?.()) || {}
+  const rk = rRk.value?.dokumen?.() || (g.unggahan ? new Uint8Array(await g.unggahan.arrayBuffer()) : null)
+  const pend = g.hasil || (inv.unggahan ? new Uint8Array(await inv.unggahan.arrayBuffer()) : null)
+  return [['Rekening Koran.xlsx', rk], ['Hasil Pendapatan.xlsx', pend], ['Invoice.pdf', inv.pdf]].map(([j, d]) => ({ nama: namaBerkas(j), data: d ? new Uint8Array(d) : null }))
+}
+async function periksaZip() { try { isiZip.value = await kumpulkan() } catch { isiZip.value = [] } }
+async function unduhSemua() {
+  sibukZip.value = true; errZip.value = ''
+  try {
+    const isi = (await kumpulkan()).filter(x => x.data)
+    if (!isi.length) throw new Error('Belum ada dokumen: isi minimal satu tahap dulu.')
+    const { zipSync } = await import('fflate')
+    const blob = new Blob([zipSync(Object.fromEntries(isi.map(x => [x.nama, x.data])))], { type: 'application/zip' })
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob); a.download = namaBerkas('Semua dokumen.zip'); a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+  } catch (e) { errZip.value = e.message || String(e) } finally { sibukZip.value = false }
+}
+function bukaUnduh() { tab.value = 'unduh'; periksaZip() }
 function keInvoice(daftar) { kiriman.value = { daftar, waktu: Date.now() }; tab.value = 'invoice' }
 const nHasil = computed(() => hasil.value?.pendapatan?.rows?.length || 0)
 // Keterangan singkat di bawah nama tab: apa yang sudah siap dipakai langkah berikutnya.
@@ -41,10 +67,27 @@ const selesai = k => (k === 'rk' ? nHasil.value > 0 : k === 'gabung' ? invoiceGa
           <span class="no">{{ selesai(x.k) ? '✓' : i + 1 }}</span>{{ x.nama }}<small>{{ status[x.k] }}</small>
         </button>
       </template>
+      <span class="panah" aria-hidden="true">·</span>
+      <button type="button" role="tab" class="unduh" :aria-selected="String(tab === 'unduh')" :class="{ on: tab === 'unduh' }" @click="bukaUnduh">
+        <span class="no">↓</span>Unduh semua dokumen<small>satu berkas ZIP</small>
+      </button>
     </div>
-    <SamplingRekening v-show="tab === 'rk'" @hasil="hasil = $event" @lanjut="tab = 'gabung'" />
-    <SamplingGabung v-show="tab === 'gabung'" nama="Pendapatan" :hasil="hasil" @ke-invoice="keInvoice" @invoice="invoiceGabung = $event" @mutasi="mutasi = $event" />
-    <SamplingInvoice v-show="tab === 'invoice'" :hasil="hasil" :kiriman="kiriman" :dari-gabung="invoiceGabung" :mutasi="mutasi" @jumlah="nInvoice = $event" />
+    <SamplingRekening ref="rRk" v-show="tab === 'rk'" @hasil="hasil = $event" @lanjut="tab = 'gabung'" />
+    <SamplingGabung ref="rGabung" v-show="tab === 'gabung'" nama="Pendapatan" :hasil="hasil" @ke-invoice="keInvoice" @invoice="invoiceGabung = $event" @mutasi="mutasi = $event" />
+    <SamplingInvoice ref="rInvoice" v-show="tab === 'invoice'" :hasil="hasil" :kiriman="kiriman" :dari-gabung="invoiceGabung" :mutasi="mutasi" @jumlah="nInvoice = $event" />
+    <section v-show="tab === 'unduh'" class="kartu-unduh">
+      <b>Unduh semua dokumen</b>
+      <p class="small">Satu berkas ZIP berisi hasil ketiga tahap. Dibuat di browser ini, tidak dikirim ke server.</p>
+      <label class="nama">Nama perusahaan (untuk nama berkas) <input v-model="namaPt" placeholder="mis. PT Contoh Abadi" @change="periksaZip"></label>
+      <ul>
+        <li v-for="(x, i) in isiZip" :key="i" :class="x.data ? 'ada' : 'belum'">{{ x.data ? '✓' : '–' }} {{ x.nama }}<span v-if="!x.data" class="small"> · belum ada (isi tahap {{ i + 1 }})</span></li>
+      </ul>
+      <div class="aksi">
+        <button type="button" class="utama" :disabled="sibukZip || !isiZip.some(x => x.data)" @click="unduhSemua">{{ sibukZip ? 'Menyiapkan…' : 'Unduh semua (ZIP)' }}</button>
+        <button type="button" class="kedua" :disabled="sibukZip" @click="periksaZip">Periksa ulang</button>
+      </div>
+      <p v-if="errZip" class="small err">{{ errZip }}</p>
+    </section>
   </div>
 </template>
 
@@ -58,4 +101,20 @@ const selesai = k => (k === 'rk' ? nHasil.value > 0 : k === 'gabung' ? invoiceGa
 .tabs button.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .tabs button.on small{color:var(--accent-ink);opacity:.85}
 .tabs .panah{color:var(--ink-2)}
+.tabs button.unduh{border-style:dashed;border-color:var(--accent);color:var(--accent)}
+.tabs button.unduh.on{color:var(--accent-ink);border-style:solid}
+.kartu-unduh{display:grid;gap:10px;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:16px}
+.kartu-unduh p{margin:0}
+.kartu-unduh .nama{display:grid;gap:4px;max-width:420px;font-size:13px;font-weight:600}
+.kartu-unduh input{border:1px solid var(--rule);border-radius:6px;padding:6px 8px;font:inherit;font-weight:400;background:var(--sheet);color:var(--ink)}
+.kartu-unduh ul{margin:0;padding:0;list-style:none;display:grid;gap:4px;font-size:13px}
+.kartu-unduh li.ada{color:var(--good);font-weight:600}
+.kartu-unduh li.belum{color:var(--ink-2)}
+.kartu-unduh .aksi{display:flex;gap:8px}
+.kartu-unduh .utama,.kartu-unduh .kedua{border:1px solid var(--accent);border-radius:6px;padding:7px 14px;cursor:pointer;font:600 13px var(--f-body)}
+.kartu-unduh .utama{background:var(--accent);color:var(--accent-ink)}
+.kartu-unduh .kedua{background:var(--sheet);color:var(--accent)}
+.kartu-unduh button:disabled{opacity:.5;cursor:default}
+.kartu-unduh .err{color:var(--strong)}
+.kartu-unduh .small{font-size:12px}
 </style>

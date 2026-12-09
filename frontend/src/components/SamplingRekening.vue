@@ -191,8 +191,10 @@ function simpan(blob, nama) {
 }
 const unduh = () => simpan(new Blob([teks.value], { type: 'text/plain;charset=utf-8' }), 'sampling-pendapatan-hpp.txt')
 // Excel: sheet Info, Pendapatan, HPP (tanggal dan nominal sebagai angka Excel, baris TOTAL).
-const unduhExcel = () => simpan(new Blob([berkasXlsx(bagian.value, { berkas: berkas.value, opsi: opsi.value, kelengkapan: kelengkapan.value })],
-  { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'sampling-pendapatan-hpp.xlsx')
+const isiExcel = () => berkasXlsx(bagian.value, { berkas: berkas.value, opsi: opsi.value, kelengkapan: kelengkapan.value })
+const unduhExcel = () => simpan(new Blob([isiExcel()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'sampling-pendapatan-hpp.xlsx')
+// Untuk tab "Unduh semua dokumen": Excel hasil (null bila belum ada hasil).
+defineExpose({ dokumen: () => (berkas.value.length && siap.value ? isiExcel() : null) })
 async function salin() {
   try { await navigator.clipboard.writeText(teks.value); tersalin.value = true; setTimeout(() => { tersalin.value = false }, 1500) } catch {}
 }
