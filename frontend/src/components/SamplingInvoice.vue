@@ -1,11 +1,12 @@
 <script setup>
-// Tab Invoice halaman Sampling: invoice dari transaksi hasil sampling tab Rekening Koran, satu invoice per nama
-// "Tagihan ke" (transfer beberapa kali dari nama yang sama masuk note pembayaran satu invoice). Hasil: PDF A4 tegak,
+// Tab Invoice halaman Sampling. Dua sumber: isi manual (berdiri sendiri, tanpa rekening koran), atau transaksi hasil
+// sampling tab Rekening Koran, satu invoice per nama "Tagihan ke" (transfer beberapa kali dari nama yang sama masuk
+// note pembayaran satu invoice). Hasil: PDF A4 tegak,
 // satu invoice per halaman, tanpa kop surat (bagian atas kosong untuk kertas berkop); pratinjau memakai PDF yang sama.
 // Data tetap di browser.
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { rupiah, remarkSingkat } from '../lib/rekeningKoran.js'
-import { susunInvoice, kunciTrx, namaBawaan, tanggalPendek, keIso } from '../lib/invoice.js'
+import { susunInvoice, invoiceManual, kunciTrx, namaBawaan, tanggalPendek, keIso } from '../lib/invoice.js'
 import { TEMA, temaUntuk } from '../lib/invoicePdf.js'
 
 const props = defineProps({ hasil: { type: Object, default: null } })
@@ -22,12 +23,27 @@ const ubahT = (r, f, v) => { const k = kunciTrx(r); ubahTrx[k] = { ...(ubahTrx[k
 const ubahI = (inv, f, v) => { ubahInv[inv.kunci] = { ...(ubahInv[inv.kunci] || {}), [f]: v } }
 const dipakai = r => ubahTrx[kunciTrx(r)]?.pakai !== false
 const kepadaDari = r => ubahTrx[kunciTrx(r)]?.kepada ?? awal.value[kunciTrx(r)] ?? ''
-const daftar = computed(() => susunInvoice(rows.value, isian, ubahTrx, ubahInv))
+// Sumber invoice: 'manual' (bawaan, juga saat belum ada hasil sampling) atau 'sampling'. Begitu hasil sampling ada dan
+// isian manual belum disentuh, sumber pindah ke hasil sampling.
+const sumber = ref('manual')
+const manualDiubah = ref(false)
+const lihat = ref(0)
+watch(() => !!props.hasil, ada => { if (!ada) sumber.value = 'manual'; else if (!manualDiubah.value) sumber.value = 'sampling' }, { immediate: true })
+watch(sumber, () => { lihat.value = 0 })
+// Isian manual: daftar invoice, masing-masing dengan baris note pembayaran.
+let idBaru = 0
+const bayarKosong = () => ({ tanggal: '', ket: '', nominal: '' })
+const invoiceKosong = () => ({ id: 'm' + ++idBaru, kepada: '', tanggal: new Date().toISOString().slice(0, 10), nomor: '', uraian: '', pax: 1, harga: '', diskon: '', bayar: [bayarKosong()] })
+const manual = ref([invoiceKosong()])
+watch(manual, () => { manualDiubah.value = true }, { deep: true })
+const tambahInvoice = () => { manual.value.push(invoiceKosong()); lihat.value = manual.value.length - 1 }
+const hapusInvoice = i => { manual.value.splice(i, 1); if (!manual.value.length) manual.value.push(invoiceKosong()); lihat.value = Math.min(lihat.value, manual.value.length - 1) }
+const daftar = computed(() => sumber.value === 'manual' ? invoiceManual(manual.value, isian) : susunInvoice(rows.value, isian, ubahTrx, ubahInv))
 const namaInvoice = computed(() => daftar.value.map(x => x.kepada))
 const total = computed(() => daftar.value.reduce((s, x) => s + x.total, 0))
 
 // PDF: pratinjau (invoice terpilih) diperbarui sebentar setelah isian berhenti diubah; unduh berisi semua invoice.
-const lihat = ref(0), pratinjau = ref(''), sibuk = ref(false), pdfErr = ref('')
+const pratinjau = ref(''), sibuk = ref(false), pdfErr = ref('')
 let jeda = null
 async function buatPdf(isi, tema = isian.tema) {
   const [{ jsPDF }, { invoicePdf, invoicePdfName }] = await Promise.all([import('jspdf'), import('../lib/invoicePdf.js')])
@@ -54,11 +70,14 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
 
 <template>
   <section class="si">
-    <p v-if="!hasil" class="kartu small muted">Unggah rekening koran dan isi target di tab Rekening Koran dulu. Invoice dibuat dari transaksi hasil sampling di sana.</p>
-    <template v-else>
       <div class="kartu">
         <div class="baris">
-          <label>Bagian
+          <div class="sumber" role="tablist" aria-label="Sumber invoice">
+            <button type="button" role="tab" :aria-selected="String(sumber === 'manual')" :class="{ on: sumber === 'manual' }" @click="sumber = 'manual'">Isi manual</button>
+            <button type="button" role="tab" :aria-selected="String(sumber === 'sampling')" :class="{ on: sumber === 'sampling' }" :disabled="!hasil" @click="sumber = 'sampling'">Dari hasil sampling</button>
+          </div>
+          <span v-if="!hasil" class="small muted">Dari hasil sampling bisa dipakai setelah rekening koran diunggah dan target diisi di tab Rekening Koran.</span>
+          <label v-if="sumber === 'sampling'">Bagian
             <select v-model="pilih">
               <option v-for="b in BAGIAN" :key="b.k" :value="b.k" :disabled="!jumlahBagian(b.k)">{{ b.nama }} ({{ jumlahBagian(b.k) }} transaksi)</option>
             </select>
@@ -68,7 +87,7 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
           <label>Judul <input v-model="isian.judul"></label>
           <label>Pola nomor <input v-model="isian.pola"></label>
           <label>Mulai nomor <input v-model.number="isian.mulai" type="number" min="1"></label>
-          <label>Keterangan bawaan <input v-model="isian.uraian" placeholder="mis. Paket Umrah Reguler"></label>
+          <label v-if="sumber === 'sampling'">Keterangan bawaan <input v-model="isian.uraian" placeholder="mis. Paket Umrah Reguler"></label>
           <label>Hormat kami (nama) <input v-model="isian.hormat" placeholder="nama perusahaan"></label>
           <label>Ruang kosong atas (mm) <input v-model.number="isian.ruangAtas" type="number" min="10" max="150"></label>
           <label>Tema
@@ -78,7 +97,7 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
             </select>
           </label>
         </div>
-        <p class="small muted">Pola nomor: {n} nomor urut, {bln} bulan Romawi, {bulan} bulan 2 digit, {thn} tahun tanggal invoice. Transaksi dengan nama Tagihan ke yang sama digabung jadi satu invoice.</p>
+        <p class="small muted">Pola nomor: {n} nomor urut, {bln} bulan Romawi, {bulan} bulan 2 digit, {thn} tahun tanggal invoice. Nomor yang diisi sendiri dipakai apa adanya.<template v-if="sumber === 'sampling'"> Transaksi dengan nama Tagihan ke yang sama digabung jadi satu invoice.</template></p>
       </div>
 
       <div class="kartu">
@@ -87,7 +106,37 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
           <button type="button" class="utama" :disabled="!daftar.length || sibuk" @click="unduh">{{ sibuk ? 'Membuat PDF…' : 'Unduh PDF (A4)' }}</button>
         </div>
         <p v-if="pdfErr" class="err small">{{ pdfErr }}</p>
-        <div class="tbl">
+        <div v-if="sumber === 'manual'" class="manual">
+          <div v-for="(m, i) in manual" :key="m.id" class="inv" :class="{ pilih: i === lihat }">
+            <div class="baris">
+              <b>Invoice {{ i + 1 }}<span class="muted small"> · {{ daftar[i]?.nomor }}</span></b>
+              <span class="aksi"><button type="button" class="link" @click="lihat = i">lihat</button>
+                <button type="button" class="link" @click="hapusInvoice(i)">hapus</button></span>
+            </div>
+            <div class="grid">
+              <label>Tagihan ke <input v-model="m.kepada" placeholder="nama pelanggan / grup"></label>
+              <label>Tanggal <input v-model="m.tanggal" type="date"></label>
+              <label>Nomor <input v-model="m.nomor" :placeholder="daftar[i]?.nomor"></label>
+              <label class="lebar2">Keterangan <input v-model="m.uraian" placeholder="mis. Paket Umrah Reguler 02 Agu 2025"></label>
+              <label>Pax <input v-model.number="m.pax" type="number" min="1"></label>
+              <label>Harga satuan <input v-model="m.harga" inputmode="numeric" placeholder="33.250.000"></label>
+              <label>Diskon <input v-model="m.diskon" inputmode="numeric" placeholder="0"></label>
+            </div>
+            <p class="small">Sub total {{ rupiah(daftar[i]?.subtotal) }} · Total pembayaran <b>{{ rupiah(daftar[i]?.total) }}</b></p>
+            <div class="note">
+              <span class="small muted">Note pembayaran (boleh kosong)</span>
+              <div v-for="(b, j) in m.bayar" :key="j" class="nbaris">
+                <input v-model="b.tanggal" type="date" aria-label="Tanggal pembayaran">
+                <input v-model="b.ket" placeholder="keterangan, mis. BCA" aria-label="Keterangan pembayaran">
+                <input v-model="b.nominal" inputmode="numeric" placeholder="nominal" aria-label="Nominal pembayaran">
+                <button type="button" class="link" aria-label="Hapus baris pembayaran" @click="m.bayar.splice(j, 1)">hapus</button>
+              </div>
+              <button type="button" class="link" @click="m.bayar.push(bayarKosong())">+ baris pembayaran</button>
+            </div>
+          </div>
+          <button type="button" class="tambah" @click="tambahInvoice">+ Tambah invoice</button>
+        </div>
+        <div v-else class="tbl">
           <table>
             <thead><tr><th>Nomor</th><th>Tanggal</th><th>Tagihan ke</th><th>Keterangan</th><th>Pax</th><th class="rp">Harga satuan</th><th>Diskon</th><th class="rp">Total</th><th></th></tr></thead>
             <tbody>
@@ -112,7 +161,7 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
         <iframe :src="pratinjau" title="Pratinjau invoice" class="pdf"></iframe>
       </div>
 
-      <details class="kartu">
+      <details v-if="sumber === 'sampling'" class="kartu">
         <summary>Transaksi ({{ rows.length }}): pilih yang dipakai dan ganti nama Tagihan ke untuk memindah ke invoice lain</summary>
         <datalist id="nama-invoice"><option v-for="n in namaInvoice" :key="n" :value="n" /></datalist>
         <div class="tbl">
@@ -130,7 +179,6 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
           </table>
         </div>
       </details>
-    </template>
   </section>
 </template>
 
@@ -138,6 +186,19 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
 .si{display:grid;gap:14px}
 .kartu{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 16px;display:grid;gap:10px;margin:0}
 summary{cursor:pointer;font:600 13px var(--f-body)}
+.sumber{display:flex;gap:4px}
+.sumber button{border:1px solid var(--rule);background:var(--sheet);color:var(--ink-2);border-radius:16px;padding:5px 14px;cursor:pointer;font:600 13px var(--f-body)}
+.sumber button.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.sumber button:disabled{opacity:.5;cursor:default}
+.manual{display:grid;gap:12px}
+.inv{border:1px solid var(--rule);border-radius:8px;padding:10px 12px;display:grid;gap:8px}
+.inv.pilih{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.inv p{margin:0}
+.aksi{margin-left:auto;display:flex;gap:12px}
+.lebar2{grid-column:span 2}
+.note{display:grid;gap:6px;justify-items:start}
+.nbaris{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.tambah{justify-self:start;border:1px dashed var(--accent);background:none;color:var(--accent);border-radius:6px;padding:6px 12px;cursor:pointer;font:600 13px var(--f-body)}
 .baris{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:flex-end}
 .baris .utama{margin-left:auto}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
