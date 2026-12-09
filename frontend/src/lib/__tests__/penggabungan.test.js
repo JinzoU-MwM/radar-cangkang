@@ -139,7 +139,7 @@ TOTAL 963`
       t('01/03/2025', 100 * jt),
     ])
     const rekap = [{ tgl: '20/01/2025', pax: 2 }, { tgl: '10/02/2025', pax: 3 }, { tgl: '11/02/2025', pax: 3, pakai: false }, { tgl: '20/03/2025', pax: 3 }]
-    const opsi = { hargaAwal: 32 * jt, langkah: 0.5 * jt, hargaMin: 31 * jt, hariSebelum: 7, diskonMaks: 0.5 }
+    const opsi = { hargaAwal: 32 * jt, langkah: 0.5 * jt, hargaMin: 31 * jt, hariSebelum: 7, diskonPax: 0 }
     const [a, b, c, d] = gabungKeberangkatan(trx, rekap, opsi)
     // 20 Jan: 32 jt x 2 = 64 jt tidak tercapai (62,85 jt, selisih 1,15 jt > 0,5%); 31,5 jt x 2 = 63 jt → 62,85 jt, diskon 150 rb.
     expect(a).toMatchObject({ status: 'cocok', harga: 31.5 * jt, target: 63 * jt, terkumpul: 62.85 * jt, diskon: 150_000 })
@@ -182,7 +182,7 @@ TOTAL 963`
 
   it('harga acak: berbeda antar keberangkatan dan dalam sebulan, tetap bisa diulang', () => {
     const jt = 1_000_000
-    const o = { ...{ hargaAwal: 35 * jt, langkah: 1 * jt, hargaMin: 29 * jt, hariSebelum: 7, rentangHari: 365, diskonMaks: 0.5 } }
+    const o = { ...{ hargaAwal: 35 * jt, langkah: 1 * jt, hargaMin: 29 * jt, hariSebelum: 7, rentangHari: 365, diskonPax: 0 } }
     expect(urutanHarga(o)).toEqual([35, 34, 33, 32, 31, 30, 29].map(x => x * jt))
     const u = urutanHarga({ ...o, acak: 1 }, { tgl: '05/08/2025', hindari: [33 * jt] })
     expect(u.slice(0, -1)).not.toContain(33 * jt)
@@ -258,5 +258,18 @@ TOTAL 963`
     const c = cekInvoiceRekening(inv, trx)
     expect(c).toMatchObject({ cocok: 2, total: 4 })
     expect(c.beda.map(b => `${b.kepada} ${b.tanggal}`)).toEqual(['Grup B 2025-01-02', 'Grup B 2025-01-04'])
+  })
+
+  it('diskon per pax: diskon = pax x diskon per pax ditambah sisa, paling banyak dua kalinya', () => {
+    const jt = 1_000_000
+    // 25 pax x 30 jt = 750 jt; diskon dasar 25 x 50 rb = 1,25 jt → sasaran 748,75 jt.
+    const trx = beriId([...Array(24)].map((_, i) => t(`${String(i + 1).padStart(2, '0')}/01/2025`, 30 * jt)).concat([t('25/01/2025', 28.74 * jt)]))
+    const o = { hargaAwal: 30 * jt, langkah: 0.5 * jt, hargaMin: 30 * jt, hariSebelum: 7, rentangHari: 365, diskonPax: 50_000 }
+    const [h] = gabungKeberangkatan(trx, [{ tgl: '20/02/2025', pax: 25 }], o)
+    expect(h).toMatchObject({ status: 'cocok', harga: 30 * jt, target: 750 * jt, terkumpul: 748.74 * jt, diskon: 1_260_000 })
+    expect(h.target - h.diskon).toBe(h.terkumpul)
+    // Sisa melebihi diskon dasar → tidak cukup di harga ini.
+    const [k] = gabungKeberangkatan(beriId([t('01/01/2025', 740 * jt)]), [{ tgl: '20/02/2025', pax: 25 }], o)
+    expect(k.status).toBe('kurang')
   })
 })
