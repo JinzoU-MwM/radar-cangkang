@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import bacaSemua from 'read-excel-file/node'
-import { hijriah, namaGrup, urutanHarga, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, teksDariTabel, teksDariPdf, bacaRekap, totalRekap, trxDariExcel, trxDariHasil, gabungKeberangkatan, pilihMendekati, lembarGabung, warnaKeberangkatan, tanggalNama, invoiceGabung, invoiceDariExcel, invoiceDariExcelWarna, cekInvoiceRekening } from '../penggabungan.js'
+import { hijriah, namaGrup, urutanHarga, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, teksDariTabel, teksDariPdf, bacaRekap, totalRekap, trxDariExcel, trxDariHasil, gabungKeberangkatan, pilihMendekati, lembarGabung, warnaKeberangkatan, tanggalNama, invoiceGabung, invoiceDariExcel, invoiceDariExcelWarna, cekInvoiceRekening, kelompokKurang, cobaPilih } from '../penggabungan.js'
 import { bacaXlsxBerwarna } from '../excelWarna.js'
 import { xlsxDariLembar, GAYA_TANDA } from '../rekeningKoran.js'
 
@@ -271,5 +271,21 @@ TOTAL 963`
     // Sisa melebihi diskon dasar → tidak cukup di harga ini.
     const [k] = gabungKeberangkatan(beriId([t('01/01/2025', 740 * jt)]), [{ tgl: '20/02/2025', pax: 25 }], o)
     expect(k.status).toBe('kurang')
+  })
+
+  it('keberangkatan berurutan tidak cukup: dikelompokkan, dan memilih satu mengumpulkan dananya', () => {
+    const jt = 1_000_000
+    const h = (tgl, status) => ({ tgl, status })
+    expect(kelompokKurang([h('10/02/2025', 'kurang'), h('22/02/2025', 'kurang'), h('23/02/2025', 'kurang'), h('06/04/2025', 'cocok'), h('01/05/2025', 'kurang'), h('20/07/2025', 'kurang')]))
+      .toEqual([['10/02/2025', '22/02/2025', '23/02/2025']])
+    expect(kelompokKurang([h('10/02/2025', 'kurang'), h('12/02/2025', 'dilewati'), h('22/02/2025', 'kurang')])).toEqual([['10/02/2025', '22/02/2025']])
+    // Dana 60 jt: tiga keberangkatan @2 pax (harga min 30 jt) masing-masing kurang; dipilih yang terakhir → cocok.
+    const trx = beriId([t('02/01/2025', 20 * jt), t('20/01/2025', 20 * jt), t('10/02/2025', 20 * jt)])
+    const rekap = [{ tgl: '01/02/2025', pax: 2 }, { tgl: '10/02/2025', pax: 2 }, { tgl: '20/02/2025', pax: 2 }]
+    const o = { hargaAwal: 30 * jt, langkah: 0.5 * jt, hargaMin: 30 * jt, hariSebelum: 7, rentangHari: 365, diskonPax: 0 }
+    expect(gabungKeberangkatan(trx, rekap, o).map(x => x.status)).toEqual(['kurang', 'kurang', 'kurang'])
+    const tg = rekap.map(k => k.tgl)
+    expect(cobaPilih(trx, rekap, o, tg, '20/02/2025')).toMatchObject({ status: 'cocok', harga: 30 * jt, cocok: 1 })
+    expect(cobaPilih(trx, rekap, o, tg, '01/02/2025')).toMatchObject({ status: 'kurang', cocok: 0 })
   })
 })
