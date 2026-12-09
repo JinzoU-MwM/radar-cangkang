@@ -133,9 +133,18 @@ describe('invoice', () => {
         bayar: [{ tanggal: '2025-06-23', nominal: 135_000_000 }, { tanggal: '2025-06-30', ket: 'BCA', nominal: '91000000' }, { tanggal: '', nominal: '' }] },
       { id: 'b', kepada: 'Andi Pratama', tanggal: '2025-07-01', nomor: 'X-9', pax: 0, harga: 10_000_000, diskon: 500_000 },
     ], { pola: '{n}/RK/{bln}/{thn}', mulai: 28 })
-    expect(a).toMatchObject({ nomor: '028/RK/VI/2025', tanggal: '20 Jun 2025', kepada: 'Grup Contoh', pax: 8, harga: 33_250_000, subtotal: 266_000_000, diskon: 0, total: 266_000_000 })
+    expect(a).toMatchObject({ nomor: '028/RK/VI/2025', tanggal: '23 Jun 2025', kepada: 'Grup Contoh', pax: 8, harga: 33_250_000, subtotal: 266_000_000, diskon: 0, total: 266_000_000 })
     expect(a.bayar).toEqual([{ tanggal: '23 Jun 2025', bank: '', nominal: 135_000_000 }, { tanggal: '30 Jun 2025', bank: 'BCA', nominal: 91_000_000 }])
     expect(b).toMatchObject({ nomor: 'X-9', pax: 1, subtotal: 10_000_000, total: 9_500_000, bayar: [] })
     expect(invoicePdf([a, b], { isian: {} }, jsPDF).getNumberOfPages()).toBe(2)
+  })
+
+  it('invoice manual: tanggal dan bulan Romawi nomor mengikuti pembayaran paling awal', () => {
+    const [a, b] = invoiceManual([
+      { id: 'a', kepada: 'Grup A', tanggal: '2025-04-06', pax: 1, harga: 100, bayar: [{ tanggal: '2025-03-03', ket: 'BRI', nominal: 50 }, { tanggal: '2025-02-17', ket: 'BSI', nominal: 50 }, { tanggal: '2025-01-01', ket: 'BRI', nominal: '' }] },
+      { id: 'b', kepada: 'Grup B', tanggal: '2025-04-06', pax: 1, harga: 100, bayar: [] },
+    ], { pola: 'INV/{n}/{bln}/{thn}' })
+    expect([a.tgl, a.nomor]).toEqual(['17/02/2025', 'INV/001/II/2025'])
+    expect([b.tgl, b.nomor]).toEqual(['06/04/2025', 'INV/002/IV/2025'])
   })
 })

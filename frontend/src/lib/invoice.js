@@ -112,10 +112,13 @@ export function susunInvoice(rows, { pola = 'INV/{n}/{bln}/{thn}', mulai = 1, ur
 // Invoice isi manual (tab Invoice tanpa rekening koran). Tiap isian: { id, kepada, tanggal (yyyy-mm-dd), nomor, uraian,
 // pax, harga, diskon, bayar: [{ tanggal (yyyy-mm-dd), ket, nominal }] }. Sub total = pax x harga satuan; total
 // pembayaran = sub total - diskon. Note pembayaran hanya baris yang nominalnya diisi. Nomor kosong → dari pola.
+// Invoice terbit saat pembayaran: bila ada note pembayaran bertanggal, tanggal invoice (dan bulan/tahun di nomor) =
+// tanggal pembayaran paling awal; tanpa itu, tanggal yang diisi.
 const angka = v => Math.max(0, Math.round(Number(String(v ?? '').replace(/[^\d-]/g, '')) || 0))
 export function invoiceManual(list, { pola = '{n}/RK/{bln}/{thn}', mulai = 1 } = {}) {
   return (list || []).map((x, i) => {
-    const tgl = dariIso(x.tanggal)
+    const bayarTgl = (x.bayar || []).filter(b => angka(b.nominal) > 0).map(b => String(b.tanggal || '')).filter(t => /^\d{4}-\d{2}-\d{2}$/.test(t)).sort()
+    const tgl = dariIso(bayarTgl[0] || x.tanggal)
     const pax = bulatPositif(x.pax, 1), harga = angka(x.harga), diskon = angka(x.diskon)
     const subtotal = pax * harga, total = Math.max(0, subtotal - diskon)
     return {
