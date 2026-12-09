@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { jsPDF } from 'jspdf'
-import { susunRun, petaTemplat, isiTemplat, tanggalSeperti, tanggalDariTeks } from '../invoiceTemplat.js'
+import { susunRun, petaTemplat, isiTemplat, tanggalSeperti, tanggalDariTeks, blokBawah, areaMutasi } from '../invoiceTemplat.js'
 import { invoicePdf } from '../invoicePdf.js'
 
 // Potongan teks contoh invoice fiktif (pt, garis dasar dari atas), dipecah seperti keluaran pdf.js.
@@ -65,5 +65,29 @@ describe('tema invoice dari contoh PDF', () => {
     const isi = doc.output()
     expect(isi).toContain('/Subtype /Image')
     expect(isi).toContain('INV/008')
+  })
+
+  it('footer = blok tinta terakhir; ruang mutasi di kiri bawah tabel, di atas footer', () => {
+    const baris = new Array(1000).fill(false)
+    for (let y = 100; y < 400; y++) baris[y] = true         // kop dan tabel
+    for (let y = 600; y < 620; y++) baris[y] = true         // nomor rekening
+    for (let y = 640; y < 700; y++) baris[y] = true         // alamat kantor (celah 20 px < 5%, satu blok)
+    expect(blokBawah(baris)).toEqual({ y0: 600, y1: 699 })
+    expect(blokBawah(new Array(10).fill(false))).toBe(null)
+    const a = areaMutasi(petaTemplat(ITEMS), { kiriKotak: 252, atasFooter: 700 })
+    expect(a).toEqual({ x0: 81, x1: 232, y0: 276, y1: 692 })
+    expect(areaMutasi(petaTemplat(ITEMS), { kiriKotak: 120, atasFooter: 700 })).toBe(null)
+  })
+
+  it('tema unggahan menulis mutasi rekening (tanggal sama digabung) bila ada ruang', () => {
+    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+    const bidang = petaTemplat(ITEMS)
+    const templat = { data: png, w: 612, h: 792, bidang, mutasi: areaMutasi(bidang, { kiriKotak: 252, atasFooter: 700 }) }
+    const bayar = [{ tanggal: '02/01/2025', bank: 'BRI', nominal: 500_000_000 }, { tanggal: '02/01/2025', bank: 'BSI', nominal: 100_000_000 }, { tanggal: '10/01/2025', bank: 'BRI', nominal: 357_840_000 }]
+    const isi = invoicePdf([{ ...INV, bayar }], { isian: { templat } }, jsPDF).output()
+    expect(isi).toContain('Mutasi Rekening')
+    expect(isi).toContain('Rp 600.000.000')
+    expect(isi).toContain('BRI, BSI')
+    expect(isi).toContain('Rp 957.840.000')
   })
 })

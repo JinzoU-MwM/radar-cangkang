@@ -94,6 +94,31 @@ export function petaTemplat(items) {
   return isian
 }
 
+// Blok tinta terakhir di halaman (footer: nomor rekening, alamat kantor, dsb.) dari tanda tinta per baris piksel.
+// Blok dipisah celah putih setinggi 5% halaman; jarak lebih kecil dianggap satu blok. null bila halaman kosong.
+export function blokBawah(baris) {
+  const h = baris.length, celah = Math.max(2, Math.round(h * 0.05))
+  const y1 = baris.lastIndexOf(true)
+  if (y1 < 0) return null
+  let y0 = y1, kosong = 0
+  for (let y = y1; y >= 0; y--) { if (baris[y]) { y0 = y; kosong = 0 } else if (++kosong >= celah) break }
+  return { y0, y1 }
+}
+
+// Ruang kosong untuk mutasi rekening (pt), berjarak dari tabel di atasnya dan kotak di kanannya: di bawah baris rincian, dari kiri tabel sampai sebelum kotak Diskon/Jumlah
+// Terbayar (kiriKotak, pt; tanpa itu 40 pt sebelum angka diskon), dan di atas footer (atasFooter, pt).
+export function areaMutasi(bidang, { kiriKotak, atasFooter } = {}) {
+  const rinci = bidang.filter(f => ['no', 'uraian', 'pax', 'harga', 'subtotal'].includes(f.kunci))
+  if (!rinci.length) return null
+  const ukuran = Math.max(...rinci.map(f => f.size))
+  const x0 = Math.min(...bidang.filter(f => f.kunci === 'kepada' || f.kunci === 'no').map(f => f.x0))
+  const y0 = Math.max(...rinci.map(f => f.y)) + ukuran * 1.6 + 12
+  const diskon = bidang.find(f => f.kunci === 'diskon')
+  const x1 = (kiriKotak || (diskon ? diskon.x0 - 40 : x0 + 200)) - 20
+  const y1 = (atasFooter || y0 + 300) - 8
+  return x1 - x0 >= 60 && y1 - y0 >= 30 ? { x0, x1, y0, y1 } : null
+}
+
 const BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
 const BULAN_PANJANG = { januari: 1, februari: 2, maret: 3, april: 4, mei: 5, juni: 6, juli: 7, agustus: 8, september: 9, oktober: 10, november: 11, desember: 12 }
 // Tanggal dd/mm/yyyy ditulis mengikuti gaya contoh: "02-Jan-25", "02/01/2025", atau "2 Jan 2025".
