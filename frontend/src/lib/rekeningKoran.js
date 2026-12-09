@@ -708,7 +708,11 @@ export function barisExcel(bagian, { berkas = [], dibuat = new Date(), opsi = {}
 }
 export const berkasXlsx = (bagian, info = {}) => xlsxDariLembar(barisExcel(bagian, info))
 // Warna latar sel (ARGB) untuk menandai kelompok baris, mis. transaksi per keberangkatan di tab Penggabungan.
-export const WARNA_XL = ['FFFFFF00', 'FFFFC000', 'FF00B0F0', 'FF92D050', 'FFFF99CC', 'FFB4A7D6', 'FFF4B183', 'FF8EA9DB']
+// 24 warna latar yang berbeda jelas (urutan berselang-seling supaya keberangkatan berdekatan tidak mirip); 8 pertama
+// sama dengan contoh lembar kerja tim. Lebih dari 24 keberangkatan baru berulang.
+export const WARNA_XL = ['FFFFFF00', 'FFFFC000', 'FF00B0F0', 'FF92D050', 'FFFF99CC', 'FFB4A7D6', 'FFF4B183', 'FF8EA9DB',
+  'FF66FFFF', 'FFFF6666', 'FFCCFF66', 'FFCC99FF', 'FFFFE699', 'FF33CCCC', 'FFFF9966', 'FF99CCFF',
+  'FF00FF99', 'FFFF3399', 'FFD9D9D9', 'FFBF8F00', 'FFFFCCFF', 'FF70AD47', 'FFDDA0DD', 'FFC6E0B4']
 export const gayaWarna = (i, teks = false) => 5 + 2 * (((i % WARNA_XL.length) + WARNA_XL.length) % WARNA_XL.length) + (teks ? 1 : 0)
 export const GAYA_TANDA = 5 + 2 * WARNA_XL.length
 function stylesXml() {
