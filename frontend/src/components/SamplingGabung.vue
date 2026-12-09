@@ -143,7 +143,7 @@ const aturan = reactive({ ...GABUNG })
 const pakaiAcak = ref(true), nomorAcak = ref(1)
 const aturanPakai = computed(() => ({ ...aturan, acak: pakaiAcak.value ? nomorAcak.value : 0 }))
 const ATURAN = [['hargaAwal', 'Harga tertinggi per pax'], ['langkah', 'Turun harga per langkah'], ['hargaMin', 'Harga terendah per pax'],
-  ['hariSebelum', 'Paling lambat (hari sebelum berangkat)'], ['rentangHari', 'Mundur paling jauh (hari)'], ['diskonMaks', 'Diskon maksimal (%)']]
+  ['hariSebelum', 'Paling lambat (hari sebelum berangkat)'], ['rentangHari', 'Mundur paling jauh (hari)'], ['diskonPax', 'Diskon per pax (Rp)']]
 
 // Target sampel, sama seperti tab Rekening Koran: total pendapatan laporan keuangan, sampel persen (info: total invoice
 // dibanding target), nominal minimal, dan wajib bulat. Minimal dan bulat menyaring transaksi yang boleh dipakai.
@@ -248,7 +248,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
       </fieldset>
       <p class="small muted">Total {{ J.kecil }} dan sampel hanya untuk info (hasil tetap tampil semua). Minimal dan bulat menyaring transaksi yang boleh dipakai: {{ trxPakai.length }} dari {{ trx.length }} transaksi.</p>
       <div class="grid">
-        <label v-for="[k, nama] in ATURAN" :key="k">{{ nama }} <input v-model.number="aturan[k]" type="number" min="0" :step="k === 'diskonMaks' ? 0.1 : 1"></label>
+        <label v-for="[k, nama] in ATURAN" :key="k">{{ nama }} <input v-model.number="aturan[k]" type="number" min="0" :step="1"></label>
       </div>
       <div class="baris">
         <label class="cek small"><input v-model="pakaiAcak" type="checkbox"> Harga per pax acak (berbeda tiap keberangkatan)</label>
@@ -257,7 +257,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
       <p class="small muted">{{ pakaiAcak
         ? 'Tiap keberangkatan mulai dari harga acak antara harga terendah dan tertinggi, berbeda dari keberangkatan sebelumnya dan dari keberangkatan lain di bulan yang sama.'
         : 'Semua keberangkatan mulai dari harga tertinggi.' }}
-        Bila dana belum cukup (selisih melebihi diskon maksimal), harga diturunkan sebesar "turun harga per langkah" (mis. 35 jt → 34 jt → 33 jt) sampai harga terendah. Bila di harga terendah tetap kurang, keberangkatan ditandai TIDAK CUKUP.</p>
+        Diskon = pax × diskon per pax (mis. Rp50.000 × 25 pax = Rp1.250.000), ditambah sisa yang tidak tertutup transaksi. Bila dana belum cukup (sisa melebihi diskon dasar), harga diturunkan sebesar "turun harga per langkah" (mis. 35 jt → 34 jt → 33 jt) sampai harga terendah. Bila di harga terendah tetap kurang, keberangkatan ditandai TIDAK CUKUP.</p>
       <p class="small muted">Transaksi hanya diambil mundur: sisa periode sebelumnya boleh dipakai keberangkatan berikutnya, tetapi keberangkatan tidak mengambil transaksi sesudah batasnya. Satu transaksi hanya untuk satu keberangkatan. Yang tidak cukup tetap dicatat (TIDAK CUKUP) dan transaksinya ikut dipakai.</p>
     </div>
 

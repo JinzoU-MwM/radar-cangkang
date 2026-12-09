@@ -5,14 +5,15 @@
 //   dipakai keberangkatan berikutnya, tetapi keberangkatan tidak boleh mengambil transaksi periode sesudahnya;
 // - harga per pax dicoba dari `hargaAwal`, turun `langkah`, sampai `hargaMin`: target = pax x harga;
 // - transaksi dipilih (yang terlama dulu, lalu ditukar supaya makin dekat) sampai jumlahnya mendekati target tanpa
-//   melebihi; selisihnya menjadi diskon dan paling banyak `diskonMaks` persen dari target;
+//   melebihi. Sasaran = target - pax x `diskonPax` (diskon per pax, mis. Rp50.000 x 25 pax = Rp1.250.000); selisih
+//   target dengan dana terkumpul menjadi diskon, paling sedikit pax x diskonPax dan paling banyak dua kalinya;
 // - bila tidak ada harga yang terpenuhi, keberangkatan tetap dicatat dengan tanda TIDAK CUKUP (rata-rata dana per pax),
 //   transaksinya ikut dipakai, dan tidak dilanjutkan ke invoice.
 // Semua diproses di browser; tidak ada data yang dikirim ke server.
 import { bulat, parseAngka, rupiah, remarkSingkat, namaPihak, labelAkun, gayaWarna, GAYA_TANDA } from './rekeningKoran.js'
 import { namaBank } from './invoice.js'
 
-export const GABUNG = { hargaAwal: 32_000_000, langkah: 500_000, hargaMin: 30_000_000, hariSebelum: 7, rentangHari: 365, diskonMaks: 0.5 }
+export const GABUNG = { hargaAwal: 32_000_000, langkah: 500_000, hargaMin: 30_000_000, hariSebelum: 7, rentangHari: 365, diskonPax: 50_000 }
 
 const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember']
 // "20/01/2025" → "20 Januari 2025".
@@ -309,11 +310,14 @@ export function gabungKeberangkatan(trx, rekap, opsi = {}) {
     const unit = unitNama(pool)
     for (const satukan of unit.length < pool.length ? [true, false] : [false]) {
       for (const harga of urutanHarga(o, { tgl: k.tgl, hindari })) {
-        const target = pax * harga, toleransi = target * o.diskonMaks / 100
-        if (tersedia < target - toleransi) continue
-        const rows = satukan ? pilihMendekati(unit, target).flatMap(u => u.rows) : pilihMendekati(pool, target)
+        // Diskon dasar pax x diskon per pax; sisa yang tidak tertutup transaksi (paling banyak sebesar diskon dasar,
+        // atau 0,5% target bila diskon per pax 0) ikut jadi diskon.
+        const target = pax * harga, dasarDiskon = pax * Math.max(0, Number(o.diskonPax) || 0)
+        const sasaran = target - dasarDiskon, toleransi = dasarDiskon || target * 0.005
+        if (tersedia < sasaran - toleransi) continue
+        const rows = satukan ? pilihMendekati(unit, sasaran).flatMap(u => u.rows) : pilihMendekati(pool, sasaran)
         const terkumpul = rows.reduce((s, r) => s + r.nominal, 0)
-        if (target - terkumpul <= toleransi) { cocok = { harga, target, terkumpul, rows }; break }
+        if (sasaran - terkumpul <= toleransi) { cocok = { harga, target, terkumpul, rows }; break }
       }
       if (cocok) break
     }
@@ -543,8 +547,8 @@ export function lembarGabung(hasil, trx, opsi = {}) {
     ...banks.map(b => ({ v: cocok.reduce((s, h) => s + (h.perBank[b] || 0), 0), s: 4 })), { v: jml('terkumpul'), s: 4 }, { v: jml('diskon'), s: 4 }, '', ''])
   const info = [[tebal('HASIL PENGGABUNGAN KEBERANGKATAN DAN MUTASI')],
     [o.acak
-      ? `Harga per pax acak per keberangkatan antara ${rupiah(o.hargaMin)} dan ${rupiah(o.hargaAwal)} (berbeda dari keberangkatan sebelumnya dan sebulan), turun ${rupiah(o.langkah)} bila dana kurang; diskon paling banyak ${o.diskonMaks}% dari target.`
-      : `Harga per pax dicoba dari ${rupiah(o.hargaAwal)} turun ${rupiah(o.langkah)} sampai ${rupiah(o.hargaMin)}; diskon paling banyak ${o.diskonMaks}% dari target.`],
+      ? `Harga per pax acak per keberangkatan antara ${rupiah(o.hargaMin)} dan ${rupiah(o.hargaAwal)} (berbeda dari keberangkatan sebelumnya dan sebulan), turun ${rupiah(o.langkah)} bila dana kurang; diskon ${rupiah(o.diskonPax)} per pax (ditambah sisa yang tidak tertutup transaksi, paling banyak sebesar itu lagi).`
+      : `Harga per pax dicoba dari ${rupiah(o.hargaAwal)} turun ${rupiah(o.langkah)} sampai ${rupiah(o.hargaMin)}; diskon ${rupiah(o.diskonPax)} per pax (ditambah sisa yang tidak tertutup transaksi, paling banyak sebesar itu lagi).`],
     [`Transaksi dipakai dari ${o.rentangHari} hari sampai ${o.hariSebelum} hari sebelum keberangkatan; satu transaksi hanya untuk satu keberangkatan.`],
     ['Keberangkatan yang dananya tidak cukup tetap dicatat (TIDAK CUKUP) dan transaksinya ikut diwarnai, tidak dilanjutkan ke invoice.'],
     [`Warna sel ${J.kolom} di sheet bank = keberangkatan yang memakai transaksi itu (lihat kotak di kanan sheet bank pertama dan sheet Rekap).`]]
