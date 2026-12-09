@@ -148,7 +148,7 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
             <button type="button" role="tab" :aria-selected="String(sumber === 'gabung')" :class="{ on: sumber === 'gabung' }" :disabled="!dariGabung.length && !gabung.length" @click="pilihGabung">Dari pendapatan</button>
             <button type="button" role="tab" :aria-selected="String(sumber === 'sampling')" :class="{ on: sumber === 'sampling' }" :disabled="!hasil" @click="sumber = 'sampling'">Dari hasil sampling</button>
           </div>
-          <span v-if="!dariGabung.length && !gabung.length" class="small muted">Dari pendapatan bisa dipakai setelah ada keberangkatan yang cocok di tab Pendapatan atau HPP.</span>
+          <span v-if="!dariGabung.length && !gabung.length" class="small muted">Dari pendapatan bisa dipakai setelah ada keberangkatan yang cocok di tab Pendapatan.</span>
           <span v-if="sumber === 'gabung'" class="small muted">{{ gabung.length }} invoice dari keberangkatan yang cocok.
             <button type="button" class="link" :disabled="!dariGabung.length" @click="muatGabung()">Muat ulang dari Pendapatan</button></span>
           <span v-if="!hasil" class="small muted">Dari hasil sampling bisa dipakai setelah rekening koran diunggah dan target diisi di tab Rekening Koran.</span>
