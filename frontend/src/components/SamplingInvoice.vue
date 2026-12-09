@@ -9,6 +9,7 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { rupiah, remarkSingkat } from '../lib/rekeningKoran.js'
 import { susunInvoice, invoiceManual, kunciTrx, namaBawaan, tanggalPendek, keIso } from '../lib/invoice.js'
 import { TEMA, temaUntuk, TATA, tataUntuk, bacaKop, ruangUntukKop } from '../lib/invoicePdf.js'
+import { petaTemplat } from '../lib/invoiceTemplat.js'
 
 const props = defineProps({ hasil: { type: Object, default: null }, kiriman: { type: Object, default: null }, dariGabung: { type: Array, default: () => [] } })
 const BAGIAN = [{ k: 'pendapatan', nama: 'Pendapatan' }, { k: 'hpp', nama: 'HPP' }, { k: 'beban', nama: 'Beban usaha' }]
@@ -78,6 +79,88 @@ async function unggahKop(e) {
   } catch (x) { kopErr.value = x.message || String(x) } finally { kopProses.value = false }
 }
 function hapusKop() { isian.kop = null; isian.ruangAtas = 40 }
+
+// Tema unggahan: contoh invoice PDF (yang teksnya bisa dipilih). Tampilannya dipakai apa adanya; isian yang berubah
+// per invoice (Kepada, nomor, tanggal, keberangkatan, rincian, diskon, total) dihapus dari gambar dengan warna latar
+// di sekitarnya, lalu ditulis ulang per invoice di tempat yang sama. Disimpan di browser ini saja (localStorage).
+const SIMPAN_TEMPLAT = 'radar.invoice.templat'
+const templatList = ref((() => { try { return JSON.parse(localStorage.getItem(SIMPAN_TEMPLAT) || '[]') } catch { return [] } })())
+const templatErr = ref(''), templatProses = ref(false)
+const templatDipilih = computed(() => String(isian.tema).startsWith('u:') ? templatList.value.find(t => 'u:' + t.id === isian.tema) || null : null)
+const namaTema = i => templatDipilih.value ? templatDipilih.value.nama : temaUntuk(isian.tema, i).nama
+function simpanTemplat() {
+  try { localStorage.setItem(SIMPAN_TEMPLAT, JSON.stringify(templatList.value)) } catch { templatErr.value = 'Tema dipakai, tetapi tidak tersimpan di browser (ruang penyimpanan penuh).' }
+}
+// Warna terbanyak (dibulatkan) di dalam kotak teks (huruf hanya sebagian kecil piksel): dipakai menutup teks lama.
+function warnaLatar(data, lebar, tinggi, x0, y0, x1, y1) {
+  const hit = new Map()
+  const ambil = (x, y) => {
+    if (x < 0 || y < 0 || x >= lebar || y >= tinggi) return
+    const p = (y * lebar + x) * 4, k = [data[p], data[p + 1], data[p + 2]].map(v => Math.round(v / 8) * 8).join(',')
+    hit.set(k, (hit.get(k) || 0) + 1)
+  }
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) ambil(x, y)
+  const k = [...hit].sort((a, b) => b[1] - a[1])[0]?.[0] || '255,255,255'
+  return k.split(',').map(v => Math.min(255, Number(v)))
+}
+async function unggahTemplat(e) {
+  const file = e.target.files?.[0]
+  e.target.value = ''
+  if (!file) return
+  templatErr.value = ''
+  templatProses.value = true
+  try {
+    if (!(file.type === 'application/pdf' || /\.pdf$/i.test(file.name))) throw new Error('Tema unggahan harus PDF contoh invoice (teksnya bisa dipilih), bukan gambar.')
+    const pdfjs = await import('pdfjs-dist')
+    pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default
+    const pdf = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise
+    const page = await pdf.getPage(1)
+    const v = page.getViewport({ scale: 1 })
+    const teks = await page.getTextContent()
+    const items = teks.items.map(i => ({ str: i.str || '', x: i.transform[4], y: v.height - i.transform[5], w: i.width, size: Math.hypot(i.transform[0], i.transform[1]) }))
+    const bidang = petaTemplat(items)
+    if (!bidang.some(f => f.kunci === 'total') || bidang.length < 3) throw new Error('Isian invoice (No. Invoice, Kepada, Total/Jumlah Terbayar, tabel Harga) tidak terbaca. Pastikan PDF berisi teks, bukan hasil pindai.')
+    const k = 1800 / v.width, vp = page.getViewport({ scale: k })
+    const c = document.createElement('canvas')
+    c.width = Math.round(vp.width); c.height = Math.round(vp.height)
+    const g = c.getContext('2d')
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height)
+    await page.render({ canvasContext: g, viewport: vp }).promise
+    const { data } = g.getImageData(0, 0, c.width, c.height)
+    // Per isian: kepekatan tinta (untuk menebak huruf tebal) dan warna teks, lalu ditutup warna latar.
+    const kotak = bidang.map(f => ({ f, x0: Math.floor((f.x0 - 0.6) * k), x1: Math.ceil((f.x1 + 0.6) * k), y0: Math.floor((f.y - f.size * 0.8) * k), y1: Math.ceil((f.y + f.size * 0.24) * k) }))
+    for (const b of kotak) {
+      const latar = warnaLatar(data, c.width, c.height, b.x0, b.y0, b.x1, b.y1)
+      let n = 0, tinta = 0
+      const jum = [0, 0, 0]
+      for (let y = Math.max(0, b.y0); y <= Math.min(c.height - 1, b.y1); y++) for (let x = Math.max(0, b.x0); x <= Math.min(c.width - 1, b.x1); x++) {
+        const p = (y * c.width + x) * 4
+        n++
+        if (Math.abs(data[p] - latar[0]) + Math.abs(data[p + 1] - latar[1]) + Math.abs(data[p + 2] - latar[2]) > 120) { tinta++; jum[0] += data[p]; jum[1] += data[p + 1]; jum[2] += data[p + 2] }
+      }
+      b.pekat = n ? tinta / n : 0
+      b.f.warna = tinta ? jum.map(x => Math.round(x / tinta)) : [0, 0, 0]
+      b.latar = latar
+    }
+    const urut = kotak.map(b => b.pekat).sort((a, b) => a - b), tengah = urut[Math.floor(urut.length / 2)] || 0
+    for (const b of kotak) {
+      b.f.tebal = tengah > 0 && b.pekat > tengah * 1.35
+      g.fillStyle = `rgb(${b.latar.join(',')})`
+      g.fillRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0)
+    }
+    const t = { id: Date.now().toString(36), nama: file.name.replace(/\.pdf$/i, ''), data: c.toDataURL('image/jpeg', 0.9), w: v.width, h: v.height, bidang }
+    templatList.value = [...templatList.value, t]
+    simpanTemplat()
+    isian.tema = 'u:' + t.id
+  } catch (x) { templatErr.value = x.message || String(x) } finally { templatProses.value = false }
+}
+function hapusTemplat() {
+  const t = templatDipilih.value
+  if (!t) return
+  templatList.value = templatList.value.filter(x => x.id !== t.id)
+  simpanTemplat()
+  isian.tema = 'teal'
+}
 const ubahTrx = reactive({}), ubahInv = reactive({})
 const awal = computed(() => namaBawaan(rows.value))
 const ubahT = (r, f, v) => { const k = kunciTrx(r); ubahTrx[k] = { ...(ubahTrx[k] || {}), [f]: v } }
@@ -118,7 +201,7 @@ const pratinjau = ref(''), sibuk = ref(false), pdfErr = ref('')
 let jeda = null
 async function buatPdf(isi, tema = isian.tema, tata = isian.tata) {
   const [{ jsPDF }, { invoicePdf, invoicePdfName }] = await Promise.all([import('jspdf'), import('../lib/invoicePdf.js')])
-  return { doc: invoicePdf(isi, { isian: { ...isian, tema, tata } }, jsPDF), nama: invoicePdfName(isi) }
+  return { doc: invoicePdf(isi, { isian: { ...isian, tema, tata, templat: templatDipilih.value } }, jsPDF), nama: invoicePdfName(isi) }
 }
 watch([daftar, () => ({ ...isian }), lihat], () => {
   clearTimeout(jeda)
@@ -172,18 +255,30 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
           </label>
           <label>Tema
             <select v-model="isian.tema">
-              <option v-for="t in TEMA" :key="t.k" :value="t.k">{{ t.nama }}</option>
-              <option value="acak">berbeda tiap invoice</option>
+              <optgroup label="Tema rekomendasi">
+                <option v-for="t in TEMA" :key="t.k" :value="t.k">{{ t.nama }}</option>
+                <option value="acak">berbeda tiap invoice</option>
+              </optgroup>
+              <optgroup v-if="templatList.length" label="Tema unggahan">
+                <option v-for="t in templatList" :key="t.id" :value="'u:' + t.id">{{ t.nama }}</option>
+              </optgroup>
             </select>
           </label>
+          <label>Unggah tema (contoh invoice PDF)
+            <input type="file" accept="application/pdf,.pdf" @change="unggahTemplat">
+            <span v-if="templatProses" class="small muted">membaca contoh…</span>
+            <span v-else-if="templatDipilih" class="kop"><img :src="templatDipilih.data" alt="Tema unggahan"> <span class="small muted">{{ templatDipilih.bidang.length }} isian</span> <button type="button" class="link" @click="hapusTemplat">hapus tema</button></span>
+          </label>
           <label>Tata letak
-            <select v-model="isian.tata">
+            <select v-model="isian.tata" :disabled="!!templatDipilih">
               <option v-for="t in TATA" :key="t.k" :value="t.k">{{ t.nama }}</option>
               <option value="acak">berbeda tiap invoice</option>
             </select>
           </label>
         </div>
         <p v-if="kopErr" class="err small">{{ kopErr }}</p>
+        <p v-if="templatErr" class="err small">{{ templatErr }}</p>
+        <p class="small muted">Tema unggahan: unggah contoh invoice PDF yang sudah jadi. Tampilan, kop, dan tata letaknya dipakai apa adanya; yang diganti per invoice hanya isian Kepada, nomor dan tanggal invoice, rencana keberangkatan, rincian (keterangan, pax, harga, total), diskon, dan total. Kop surat dan tata letak di atas tidak dipakai untuk tema unggahan. Tema tersimpan di browser ini.</p>
         <p class="small muted">Setiap invoice tepat satu halaman A4; note pembayaran yang banyak dibagi beberapa kolom dan dirapatkan supaya muat. Kop surat dibaca otomatis: kertas berkop satu halaman (walau bukan persis A4) direntangkan penuh A4 dan isi invoice diletakkan di antara kop dan footer; kop berbentuk pita dipotong tepi kosongnya lalu dipasang selebar halaman, dan "Ruang kosong atas" diisi sesuai tingginya. Tanpa kop, bagian atas tetap kosong untuk kertas berkop.</p>
         <p class="small muted">Pola nomor: {n} nomor urut, {bln} bulan Romawi, {bulan} bulan 2 digit, {thn} tahun tanggal invoice. Nomor yang diisi sendiri dipakai apa adanya.<template v-if="sumber === 'sampling'"> Transaksi dengan nama Tagihan ke yang sama digabung jadi satu invoice.</template></p>
       </div>
@@ -245,7 +340,7 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
       </div>
 
       <div v-if="pratinjau" class="kartu">
-        <span class="small muted">Pratinjau: {{ daftar[Math.min(lihat, daftar.length - 1)]?.kepada }} · tema {{ temaUntuk(isian.tema, Math.min(lihat, daftar.length - 1)).nama }} · tata letak {{ tataUntuk(isian.tata, Math.min(lihat, daftar.length - 1)).nama }}</span>
+        <span class="small muted">Pratinjau: {{ daftar[Math.min(lihat, daftar.length - 1)]?.kepada }} · tema {{ namaTema(Math.min(lihat, daftar.length - 1)) }}<template v-if="!templatDipilih"> · tata letak {{ tataUntuk(isian.tata, Math.min(lihat, daftar.length - 1)).nama }}</template></span>
         <iframe :src="pratinjau" title="Pratinjau invoice" class="pdf"></iframe>
       </div>
 

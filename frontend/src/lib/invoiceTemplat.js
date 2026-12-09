@@ -1,0 +1,138 @@
+// Tema invoice dari contoh PDF yang diunggah: tampilan contoh dipakai apa adanya (dirender jadi gambar latar), lalu
+// isian yang berubah per invoice (Kepada, nomor, tanggal, rencana keberangkatan, total, baris paket, diskon, jumlah
+// terbayar) dihapus dari gambar dan ditulis ulang di posisi yang sama dengan ukuran huruf yang sama.
+// Bagian ini murni (tanpa pdf.js/kanvas): masukannya potongan teks halaman { str, x, y (garis dasar, pt dari atas),
+// w (lebar pt), size }; komponen yang merender dan menghapus area di kanvas.
+
+// Satukan potongan teks per baris (garis dasar berdekatan), lalu per "run" (potongan yang berdempetan, mis. pdf.js
+// memecah "31.500.000" jadi "31", ".", "5", "00.000").
+export function susunRun(items) {
+  const isi = (items || []).filter(i => String(i.str || '').trim())
+    .map(i => ({ ...i, str: String(i.str), x1: i.x + (i.w || 0) }))
+    .sort((a, b) => a.y - b.y || a.x - b.x)
+  const baris = []
+  for (const it of isi) {
+    const b = baris.find(r => Math.abs(r.y - it.y) <= Math.max(1.5, it.size * 0.25))
+    if (b) b.items.push(it); else baris.push({ y: it.y, items: [it] })
+  }
+  return baris.map(b => {
+    const urut = b.items.sort((p, q) => p.x - q.x)
+    const runs = []
+    for (const it of urut) {
+      const r = runs[runs.length - 1]
+      const celah = r ? it.x - r.x1 : Infinity
+      if (r && celah <= it.size * 0.45) { r.str += (celah > it.size * 0.12 ? ' ' : '') + it.str.trim(); r.x1 = Math.max(r.x1, it.x1) }
+      else runs.push({ str: it.str.trim(), x0: it.x, x1: it.x1, y: it.y, size: it.size })
+    }
+    return { y: b.y, runs }
+  }).sort((a, b) => a.y - b.y)
+}
+
+const ANGKA = /\d[\d.,]*/
+const adaAngka = r => ANGKA.test(r.str)
+const hanyaRp = r => /^\(?\s*rp\.?\s*\)?$/i.test(r.str)
+
+// Label yang dikenali dan isian yang ditulis ulang. kanan: isian di baris yang sama di kanan label; bawah: isian di
+// baris berikutnya (mis. "Kepada :" lalu nama di bawahnya).
+const LABEL = [
+  { kunci: 'nomor', re: /^no\.?\s*(invoice|faktur|tagihan)\b/i, letak: 'kanan' },
+  { kunci: 'tanggal', re: /^tanggal\s*(invoice|faktur|tagihan)?\s*:?$/i, letak: 'kanan' },
+  { kunci: 'berangkat', re: /^(rencana|tanggal|tgl\.?)\s*keberangkatan\b/i, letak: 'kanan' },
+  { kunci: 'total', re: /^total\s*(pembayaran|tagihan|bayar)\b/i, letak: 'kanan', angka: true },
+  { kunci: 'diskon', re: /^(diskon|potongan)\b/i, letak: 'kanan', angka: true },
+  { kunci: 'total', re: /^(jumlah\s*terbayar|jumlah\s*dibayar|grand\s*total|total\s*akhir)\b/i, letak: 'kanan', angka: true },
+  { kunci: 'kepada', re: /^(kepada|tagihan\s*ke|ditagihkan\s*kepada|bill\s*to)\b/i, letak: 'bawah' },
+]
+// Kolom tabel rincian menurut teks kepala kolom.
+const KOLOM = [
+  { kunci: 'no', re: /^(no\.?|pembayaran|#)$/i },
+  { kunci: 'uraian', re: /^(deskripsi|keterangan|uraian|item|paket)/i },
+  { kunci: 'pax', re: /^(pax|jamaah|jumlah\s*jamaah|qty|jml)/i },
+  { kunci: 'harga', re: /^harga/i, angka: true },
+  { kunci: 'subtotal', re: /^(total|jumlah|sub\s*total)$/i, angka: true },
+]
+
+// Peta isian contoh invoice: daftar { kunci, str (teks asli), x0, x1, y, size, rata ('kiri', 'tengah', 'kanan') }.
+export function petaTemplat(items) {
+  const baris = susunRun(items)
+  const isian = []
+  const ambil = (kunci, r, angka) => {
+    if (!r || isian.some(f => f.x0 === r.x0 && f.y === r.y)) return
+    isian.push({ kunci, str: r.str, x0: r.x0, x1: r.x1, y: r.y, size: r.size, rata: angka || /^\(?\s*rp/i.test(r.str) || /^[\d.,\-()\s]+$/.test(r.str) ? 'kanan' : 'kiri' })
+  }
+  baris.forEach((b, bi) => {
+    b.runs.forEach((run, ri) => {
+      const label = LABEL.find(l => l.re.test(run.str.replace(/\s*:$/, '')))
+      if (!label) return
+      if (label.letak === 'kanan') {
+        const kanan = b.runs.slice(ri + 1).filter(r => r.str !== ':' && !hanyaRp(r))
+        const nilai = label.angka ? kanan.filter(adaAngka).pop() : kanan.pop()
+        ambil(label.kunci, nilai, label.angka)
+        // Teks (nomor, tanggal) di kanan label biasanya di tengah sel: ditulis ulang rata tengah di posisi yang sama.
+        const f = isian[isian.length - 1]
+        if (f && f.x0 === nilai?.x0 && f.rata === 'kiri') f.rata = 'tengah'
+      } else {
+        // Isian di baris-baris berikutnya yang berdekatan dan dimulai di dekat x label.
+        const bawah = baris.slice(bi + 1).find(n => n.y - b.y <= run.size * 3)
+        const nilai = bawah?.runs.find(r => Math.abs(r.x0 - run.x0) <= run.size * 2)
+        ambil(label.kunci, nilai)
+      }
+    })
+  })
+  // Tabel rincian: baris kepala berisi kolom harga dan total/pax; baris isinya tepat di bawahnya.
+  const iKepala = baris.findIndex(b => b.runs.some(r => /^harga/i.test(r.str)) && b.runs.some(r => /^(pax|total|jumlah)/i.test(r.str)))
+  if (iKepala >= 0) {
+    const kolom = baris[iKepala].runs.map(r => ({ r, k: KOLOM.find(k => k.re.test(r.str)) })).filter(x => x.k)
+    const isi = baris.slice(iKepala + 1).find(b => b.y - baris[iKepala].y <= baris[iKepala].runs[0].size * 4 && b.runs.some(adaAngka))
+    for (const run of isi?.runs || []) {
+      if (hanyaRp(run)) continue
+      const tengah = (run.x0 + run.x1) / 2
+      const k = kolom.reduce((a, c) => (Math.abs((c.r.x0 + c.r.x1) / 2 - tengah) < Math.abs((a.r.x0 + a.r.x1) / 2 - tengah) ? c : a), kolom[0])
+      if (k) ambil(k.k.kunci, run, k.k.angka || k.k.kunci === 'no' || k.k.kunci === 'pax')
+    }
+  }
+  return isian
+}
+
+const BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
+const BULAN_PANJANG = { januari: 1, februari: 2, maret: 3, april: 4, mei: 5, juni: 6, juli: 7, agustus: 8, september: 9, oktober: 10, november: 11, desember: 12 }
+// Tanggal dd/mm/yyyy ditulis mengikuti gaya contoh: "02-Jan-25", "02/01/2025", atau "2 Jan 2025".
+export function tanggalSeperti(contoh, tgl) {
+  const m = String(tgl || '').match(/^(\d{2})\/(\d{2})\/(\d{4})$/)
+  if (!m) return String(tgl || '')
+  const [, d, b, y] = m
+  if (/^\d{1,2}-[A-Za-z]{3}-\d{2}$/.test(contoh)) return `${d}-${BULAN[+b - 1]}-${y.slice(2)}`
+  if (/^\d{1,2}-[A-Za-z]{3}-\d{4}$/.test(contoh)) return `${d}-${BULAN[+b - 1]}-${y}`
+  if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(contoh)) return `${d}/${b}/${y}`
+  return `${+d} ${BULAN[+b - 1]} ${y}`
+}
+// Tanggal keberangkatan dari keterangan ("Paket Umrah 20 Januari 2025") bila ada.
+export function tanggalDariTeks(t) {
+  const m = String(t || '').match(/(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})/)
+  const b = m && BULAN_PANJANG[m[2].toLowerCase()]
+  if (b) return `${m[1].padStart(2, '0')}/${String(b).padStart(2, '0')}/${m[3]}`
+  return String(t || '').match(/\d{2}\/\d{2}\/\d{4}/)?.[0] || ''
+}
+// Angka baru ditulis menggantikan angka di teks contoh, awalan/akhiran dipertahankan ("1.150.000)" → "2.160.000)").
+const angkaSeperti = (contoh, v) => {
+  const n = Math.round(Number(v) || 0)
+  return String(contoh).replace(ANGKA, n ? n.toLocaleString('id-ID') : '-')
+}
+
+// Teks pengganti satu isian untuk invoice (hasil susunInvoice / invoiceManual).
+export function isiTemplat(f, inv) {
+  switch (f.kunci) {
+    case 'kepada': return String(inv.kepada || '')
+    case 'nomor': return String(inv.nomor || '')
+    case 'tanggal': return tanggalSeperti(f.str, inv.tgl)
+    case 'berangkat': return tanggalSeperti(f.str, tanggalDariTeks(inv.uraian) || inv.tgl)
+    case 'total': return angkaSeperti(f.str, inv.total)
+    case 'diskon': return angkaSeperti(f.str, inv.diskon)
+    case 'no': return '1'
+    case 'uraian': return String(inv.uraian || '')
+    case 'pax': return String(inv.pax ?? '')
+    case 'harga': return angkaSeperti(f.str, inv.harga)
+    case 'subtotal': return angkaSeperti(f.str, inv.subtotal)
+    default: return f.str
+  }
+}

@@ -1,0 +1,69 @@
+import { describe, it, expect } from 'vitest'
+import { jsPDF } from 'jspdf'
+import { susunRun, petaTemplat, isiTemplat, tanggalSeperti, tanggalDariTeks } from '../invoiceTemplat.js'
+import { invoicePdf } from '../invoicePdf.js'
+
+// Potongan teks contoh invoice fiktif (pt, garis dasar dari atas), dipecah seperti keluaran pdf.js.
+const k = (str, x, y, w, size = 10) => ({ str, x, y, w, size })
+const ITEMS = [
+  k('PT CONTOH FIKTIF', 320, 67, 120, 13),
+  k('Kepada', 81, 135, 30), k(':', 114, 135, 3), k('Grup Contoh', 81, 148, 45),
+  k('No.', 322, 134, 14), k('Invoice', 339, 134, 30), k('INV', 454, 134, 14), k('01', 469, 134, 9), k('ABC2025', 479, 134, 40),
+  k('Tanggal Invoice', 322, 148, 62), k('02', 467, 148, 9), k('-', 477, 148, 3), k('Jan-25', 480, 148, 26),
+  k('Rencana Keberangkatan', 322, 161, 95), k('20-Jan-25', 467, 161, 39),
+  k('Total Pembayaran', 322, 174, 70), k('Rp', 409, 174, 11), k('754.850.000', 475, 174, 50),
+  k('Pembayaran', 82, 221, 50), k('Deskripsi', 158, 221, 40), k('Pax', 287, 221, 15), k('Harga /pax', 341, 221, 45), k('Total', 456, 221, 22),
+  k('1', 106, 248, 5), k('Paket Umroh 20 Januari 2025', 137, 248, 120), k('24', 289, 248, 11),
+  k('Rp', 328, 248, 11), k('31', 355, 248, 9), k('.', 365, 248, 2), k('5', 367, 248, 5), k('00.000', 372, 248, 27),
+  k('Rp', 409, 248, 11), k('756.000.000', 477, 248, 50),
+  k('Diskon', 321, 276, 28), k('(', 407, 276, 3), k('Rp', 410, 276, 11), k('1.150.000', 483, 276, 40), k(')', 523, 276, 3),
+  k('Jumlah Terbayar', 302, 306, 70), k('Rp', 409, 306, 11), k('754.850.000', 475, 306, 50),
+  k('REK BRI 0000 / REK BSI 1111', 134, 562, 300),
+]
+const INV = { kepada: 'Grup Safar 2', nomor: 'INV/007', tgl: '05/03/2025', uraian: 'Paket Umrah 22 Maret 2025', pax: 30, harga: 32_000_000, subtotal: 960_000_000, diskon: 2_160_000, total: 957_840_000, bayar: [] }
+
+describe('tema invoice dari contoh PDF', () => {
+  it('menyatukan potongan teks yang berdempetan', () => {
+    const b = susunRun(ITEMS).find(x => x.y === 248)
+    expect(b.runs.map(r => r.str)).toEqual(['1', 'Paket Umroh 20 Januari 2025', '24', 'Rp', '31.500.000', 'Rp', '756.000.000'])
+  })
+
+  it('mengenali isian dan menulis penggantinya mengikuti gaya contoh', () => {
+    const peta = petaTemplat(ITEMS)
+    const isi = Object.fromEntries(peta.map(f => [`${f.kunci}@${f.y}`, [isiTemplat(f, INV), f.rata]]))
+    expect(isi).toEqual({
+      'kepada@148': ['Grup Safar 2', 'kiri'],
+      'nomor@134': ['INV/007', 'tengah'],
+      'tanggal@148': ['05-Mar-25', 'tengah'],
+      'berangkat@161': ['22-Mar-25', 'tengah'],
+      'total@174': ['957.840.000', 'kanan'],
+      'no@248': ['1', 'kanan'],
+      'uraian@248': ['Paket Umrah 22 Maret 2025', 'kiri'],
+      'pax@248': ['30', 'kanan'],
+      'harga@248': ['32.000.000', 'kanan'],
+      'subtotal@248': ['960.000.000', 'kanan'],
+      'diskon@276': ['2.160.000)', 'kanan'],
+      'total@306': ['957.840.000', 'kanan'],
+    })
+    // Teks tetap (judul perusahaan, nomor rekening) tidak disentuh.
+    expect(peta.some(f => /REK|FIKTIF/.test(f.str))).toBe(false)
+    expect(isiTemplat(peta.find(f => f.kunci === 'diskon'), { ...INV, diskon: 0 })).toBe('-)')
+  })
+
+  it('format tanggal mengikuti contoh', () => {
+    expect(tanggalSeperti('02-Jan-25', '13/08/2025')).toBe('13-Agu-25')
+    expect(tanggalSeperti('02/01/2025', '13/08/2025')).toBe('13/08/2025')
+    expect(tanggalSeperti('2 Jan 2025', '13/08/2025')).toBe('13 Agu 2025')
+    expect(tanggalDariTeks('Paket Umrah 20 Januari 2025')).toBe('20/01/2025')
+  })
+
+  it('PDF dengan tema unggahan: satu halaman per invoice, gambar latar terpasang', () => {
+    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+    const templat = { data: png, w: 612, h: 792, bidang: petaTemplat(ITEMS) }
+    const doc = invoicePdf([INV, { ...INV, nomor: 'INV/008' }], { isian: { templat } }, jsPDF)
+    expect(doc.getNumberOfPages()).toBe(2)
+    const isi = doc.output()
+    expect(isi).toContain('/Subtype /Image')
+    expect(isi).toContain('INV/008')
+  })
+})

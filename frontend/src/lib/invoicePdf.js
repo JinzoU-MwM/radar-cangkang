@@ -4,6 +4,7 @@
 // Tema mengatur warna, tata letak mengatur susunan kepala invoice; isinya sama: judul, tanggal, nomor, tagihan ke,
 // rincian, note pembayaran, sub total, diskon, total pembayaran, lalu Hormat kami.
 // Dibuat di browser dengan jsPDF; tidak ada data yang dikirim ke server.
+import { isiTemplat } from './invoiceTemplat.js'
 const W = 210, H = 297, KIRI = 18, KANAN = W - 18, LEBAR = KANAN - KIRI
 // Batas bawah tulisan terakhir (nama di bawah Hormat kami).
 const BAWAH = H - 14
@@ -58,6 +59,11 @@ export function gabungNote(bayar) {
 // 'halaman'), bawah (mm, kop halaman) } | null }.
 export function invoicePdf(daftar, { isian = {} } = {}, jsPDF) {
   const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' })
+  // Tema unggahan: contoh invoice jadi latar satu halaman A4, isian per invoice ditulis di tempat isian contoh.
+  if (isian.templat) {
+    daftar.forEach((inv, i) => { if (i) doc.addPage(); halamanTemplat(doc, inv, isian.templat) })
+    return doc
+  }
   const atas = Math.min(150, Math.max(10, Number(isian.ruangAtas) || 40))
   daftar.forEach((inv, i) => {
     if (i) doc.addPage()
@@ -66,6 +72,33 @@ export function invoicePdf(daftar, { isian = {} } = {}, jsPDF) {
     halaman(doc, inv, isian, atas, temaUntuk(isian.tema, i), tataUntuk(isian.tata, i), bawah)
   })
   return doc
+}
+
+// templat: { data (gambar contoh yang isiannya sudah dihapus), w, h (ukuran halaman contoh, pt), bidang (petaTemplat,
+// boleh berisi tebal dan warna [r,g,b] hasil membaca gambar) }. Halaman contoh yang bukan A4 direntangkan ke A4.
+function halamanTemplat(doc, inv, t) {
+  doc.addImage(t.data, /^data:image\/png/.test(t.data) ? 'PNG' : 'JPEG', 0, 0, W, H)
+  const sx = W / t.w, sy = H / t.h
+  for (const f of t.bidang || []) {
+    const teks = isiTemplat(f, inv)
+    if (!teks) continue
+    doc.setFont('helvetica', f.tebal ? 'bold' : 'normal')
+    doc.setTextColor(...(f.warna || [0, 0, 0]))
+    let pt = f.size * sy * 72 / 25.4
+    doc.setFontSize(pt)
+    // Huruf contoh (mis. Calibri) lebih ramping dari Helvetica: ukuran disesuaikan supaya teks contoh selebar aslinya.
+    const lebar = (f.x1 - f.x0) * sx, asli = doc.getTextWidth(f.str)
+    if (asli > lebar && asli > 0) { pt *= lebar / asli; doc.setFontSize(pt) }
+    // Teks yang jauh lebih panjang dari isian contoh dikecilkan supaya tidak menabrak kolom sebelahnya.
+    const maks = f.kunci === 'kepada' ? lebar * 3 : f.kunci === 'uraian' ? lebar * 1.3 : lebar * 1.2
+    const w = doc.getTextWidth(teks)
+    if (w > maks && w > 0) { pt = Math.max(pt * 0.6, pt * maks / w); doc.setFontSize(pt) }
+    const y = f.y * sy
+    if (f.rata === 'kanan') doc.text(teks, f.x1 * sx, y, { align: 'right' })
+    else if (f.rata === 'tengah') doc.text(teks, (f.x0 + f.x1) / 2 * sx, y, { align: 'center' })
+    else doc.text(teks, f.x0 * sx, y)
+  }
+  doc.setTextColor(0, 0, 0)
 }
 
 // Membaca gambar kop surat dari tanda tinta per baris dan per kolom piksel (true = ada tulisan/gambar).
