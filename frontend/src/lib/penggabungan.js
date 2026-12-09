@@ -9,7 +9,7 @@
 // - bila tidak ada harga yang terpenuhi, keberangkatan tetap dicatat dengan tanda TIDAK CUKUP (rata-rata dana per pax),
 //   transaksinya ikut dipakai, dan tidak dilanjutkan ke invoice.
 // Semua diproses di browser; tidak ada data yang dikirim ke server.
-import { parseAngka, rupiah, remarkSingkat, namaPihak, labelAkun, gayaWarna, GAYA_TANDA } from './rekeningKoran.js'
+import { bulat, parseAngka, rupiah, remarkSingkat, namaPihak, labelAkun, gayaWarna, GAYA_TANDA } from './rekeningKoran.js'
 
 export const GABUNG = { hargaAwal: 32_000_000, langkah: 500_000, hargaMin: 30_000_000, hariSebelum: 7, rentangHari: 365, diskonMaks: 0.5 }
 
@@ -37,6 +37,59 @@ export function bacaRekap(teks) {
     hasil.push(pax > 0 ? { tgl: tglBaku(tgl[1]), pax } : { tgl: tglBaku(tgl[1]), pax: '', ragu: true })
   }
   return hasil.sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl))
+}
+// Satukan beberapa pembacaan OCR gambar yang sama (perlakuan gambar berbeda) supaya jamaah tidak kosong atau salah
+// baca. `bacaan` = [{ teks, angka }] dengan `angka: true` untuk pembacaan khusus angka (kata "Hari" hilang/jadi angka).
+// Per keberangkatan (dicocokkan lewat tanggal), jamaah hanya dipakai bila minimal 2 pembacaan sepakat dan tidak ada
+// yang berbeda; selain itu ditulis "?" supaya ditandai dan diisi manual. Keberangkatan yang hilang di pembacaan
+// pertama tetapi sepakat di pembacaan lain ditambahkan. Hasilnya teks rekap (baris pembacaan pertama).
+const RE_TGL = /\b\d{1,2}[/.-]\d{1,2}[/.-]\d{4}\b/g
+function paxBacaan(baris, angka) {
+  const tglAkhir = [...baris.matchAll(RE_TGL)].at(-1)
+  if (!tglAkhir) return null
+  const sisa = baris.slice(tglAkhir.index + tglAkhir[0].length)
+  if (!angka) {
+    const n = +([...sisa.replace(/\d+\s*Hari\b\*?/gi, ' ').matchAll(/(?:^|\s)(\d{1,4})(?=\s|$)/g)].at(-1)?.[1] || 0)
+    return { durasi: sisa.match(/(\d+)\s*Hari/i)?.[1] || null, pax: n > 0 ? n : null }
+  }
+  // Pembacaan angka: angka pertama durasi, angka terakhir jamaah (minimal dua angka).
+  const n = [...sisa.matchAll(/\d+/g)].map(m => m[0])
+  return { durasi: n[0] || null, pax: n.length >= 2 && +n.at(-1) > 0 && +n.at(-1) < 10000 ? +n.at(-1) : null }
+}
+export function satukanBacaan(bacaan) {
+  const daftar = (bacaan || []).map(b => {
+    const m = new Map()
+    for (const baris of String(b.teks || '').split(/\r?\n/)) {
+      const tgl = baris.match(RE_TGL)?.[0]
+      if (tgl && !m.has(tgl)) m.set(tgl, { baris, ...paxBacaan(baris, b.angka) })
+    }
+    return { m, angka: !!b.angka }
+  })
+  if (!daftar.length) return ''
+  const putuskan = (tgl, durasi) => {
+    const calon = daftar.map(d => d.m.get(tgl)).filter(x => x?.pax && (!durasi || !x.durasi || x.durasi === durasi)).map(x => x.pax)
+    return calon.length >= 2 && calon.every(v => v === calon[0]) ? calon[0] : null
+  }
+  const tulis = (baris, pax) => {
+    const tglAkhir = [...baris.matchAll(RE_TGL)].at(-1)
+    const kepala = baris.slice(0, tglAkhir.index + tglAkhir[0].length)
+    const durasi = baris.slice(kepala.length).match(/\d+\s*Hari\*?/i)?.[0]
+    return `${kepala}${durasi ? ' ' + durasi : ''} ${pax ?? '?'}`
+  }
+  const utama = daftar[0]
+  const keluar = String(bacaan[0].teks || '').split(/\r?\n/).map(baris => {
+    const tgl = baris.match(RE_TGL)?.[0]
+    if (!tgl) return baris
+    return tulis(baris, putuskan(tgl, utama.m.get(tgl)?.durasi))
+  })
+  // Keberangkatan yang tidak ada di pembacaan pertama: ditambahkan bila tanggalnya muncul di minimal dua pembacaan lain.
+  const lain = daftar.slice(1).filter(d => !d.angka)
+  const tambahan = new Set()
+  for (const d of lain) for (const [tgl, x] of d.m) {
+    if (utama.m.has(tgl) || tambahan.has(tgl)) continue
+    if (daftar.filter(e => e.m.has(tgl)).length >= 2) { tambahan.add(tgl); keluar.push(tulis(x.baris, putuskan(tgl, x.durasi))) }
+  }
+  return keluar.join('\n')
 }
 // Angka baris TOTAL rekap (jumlah jamaah), untuk dicocokkan dengan jumlah yang terbaca; null bila tidak ada.
 export function totalRekap(teks) {
@@ -180,22 +233,33 @@ export function gabungKeberangkatan(trx, rekap, opsi = {}) {
 }
 
 
-// Bandingkan hasil penggabungan dengan total pendapatan laporan keuangan (opsional). Hanya informasi: hasil tetap
-// ditampilkan semua. invoice = jumlah dana keberangkatan yang cocok (target - diskon), terpakai = semua transaksi
-// yang dipakai (termasuk TIDAK CUKUP). Mengembalikan null bila total tidak diisi.
-export function cekPendapatan(hasil, total) {
+// Saringan transaksi seperti target sampel tab Rekening Koran: nominal minimal dan wajib bulat (kelipatan 1.000,
+// 1.000.000, atau 1.000.000.000). 0/kosong = saringan tidak dipakai.
+export function saringTrx(trx, { minimal = 0, kelipatan = 0 } = {}) {
+  return (trx || []).filter(r => (!(minimal > 0) || r.nominal >= minimal) && (!(kelipatan > 0) || bulat(r.nominal, kelipatan)))
+}
+
+// Bandingkan hasil penggabungan dengan total pendapatan laporan keuangan (dan target sampel persen bila dipakai).
+// Hanya informasi: hasil tetap ditampilkan semua. invoice = jumlah dana keberangkatan yang cocok (target - diskon),
+// terpakai = semua transaksi yang dipakai (termasuk TIDAK CUKUP). Mengembalikan null bila total tidak diisi.
+export function cekPendapatan(hasil, total, persenSampel = 0) {
   const t = Number(total) || 0
   if (t <= 0) return null
   const jumlah = st => (hasil || []).filter(h => st.includes(h.status)).reduce((s, h) => s + (h.terkumpul || 0), 0)
   const invoice = jumlah(['cocok']), terpakai = jumlah(['cocok', 'kurang'])
-  return { total: t, invoice, terpakai, lebih: invoice > t, selisih: invoice - t, persen: invoice / t * 100 }
+  const p = Number(persenSampel) || 0
+  const target = p > 0 ? t * p / 100 : 0
+  return { total: t, invoice, terpakai, lebih: invoice > t, selisih: invoice - t, persen: invoice / t * 100,
+    persenSampel: p, target, capai: target > 0 ? invoice >= target : null }
 }
 export function pesanPendapatan(c) {
   if (!c) return ''
   const pct = c.persen.toLocaleString('id-ID', { maximumFractionDigits: 1 })
-  return c.lebih
+  const dasar = c.lebih
     ? `Total invoice ${rupiah(c.invoice)} LEBIH dari total pendapatan ${rupiah(c.total)} (selisih ${rupiah(c.selisih)}, ${pct}%). Hasil tetap ditampilkan semua.`
     : `Total invoice ${rupiah(c.invoice)} = ${pct}% dari total pendapatan ${rupiah(c.total)} (sisa ${rupiah(-c.selisih)}).`
+  if (!c.target) return dasar
+  return `${dasar} Target sampel ${c.persenSampel}% = ${rupiah(c.target)}: ${c.capai ? 'tercapai' : `belum tercapai (kurang ${rupiah(c.target - c.invoice)})`}.`
 }
 
 export const STATUS = { cocok: 'cocok', kurang: 'TIDAK CUKUP', dilewati: 'dilewati' }
@@ -289,7 +353,7 @@ export function lembarGabung(hasil, trx, opsi = {}) {
     [`Transaksi dipakai dari ${o.rentangHari} hari sampai ${o.hariSebelum} hari sebelum keberangkatan; satu transaksi hanya untuk satu keberangkatan.`],
     ['Keberangkatan yang dananya tidak cukup tetap dicatat (TIDAK CUKUP) dan transaksinya ikut diwarnai, tidak dilanjutkan ke invoice.'],
     ['Warna sel Credit di sheet bank = keberangkatan yang memakai transaksi itu (lihat kotak di kanan sheet bank pertama dan sheet Rekap).']]
-  const cek = cekPendapatan(hasil, o.totalPendapatan)
+  const cek = cekPendapatan(hasil, o.totalPendapatan, o.persenSampel)
   if (cek) info.push([cek.lebih ? { v: pesanPendapatan(cek), s: GAYA_TANDA } : pesanPendapatan(cek)])
   return [
     ...lembarBank,
