@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { jsPDF } from 'jspdf'
-import { susunRun, petaTemplat, isiTemplat, tanggalSeperti, tanggalDariTeks, blokBawah, areaMutasi } from '../invoiceTemplat.js'
+import { susunRun, petaTemplat, isiTemplat, tanggalSeperti, tanggalDariTeks, blokBawah, areaMutasi, tglAwalBayar } from '../invoiceTemplat.js'
 import { invoicePdf } from '../invoicePdf.js'
 
 // Potongan teks contoh invoice fiktif (pt, garis dasar dari atas), dipecah seperti keluaran pdf.js.
@@ -48,6 +48,15 @@ describe('tema invoice dari contoh PDF', () => {
     // Teks tetap (judul perusahaan, nomor rekening) tidak disentuh.
     expect(peta.some(f => /REK|FIKTIF/.test(f.str))).toBe(false)
     expect(isiTemplat(peta.find(f => f.kunci === 'diskon'), { ...INV, diskon: 0 })).toBe('-)')
+  })
+
+  it('tanggal invoice mengikuti mutasi rekening paling awal', () => {
+    const bayar = [{ tanggal: '3 Mar 2025' }, { tanggal: '17 Feb 2025' }, { tanggal: '5 Agu 2024' }, { tanggal: 'x' }]
+    expect(tglAwalBayar(bayar)).toBe('05/08/2024')
+    expect(tglAwalBayar([])).toBe('')
+    const f = petaTemplat(ITEMS).find(x => x.kunci === 'tanggal')
+    expect(isiTemplat(f, { ...INV, bayar: [{ tanggal: '17 Feb 2025' }, { tanggal: '20 Feb 2025' }] })).toBe('17-Feb-25')
+    expect(isiTemplat(f, INV)).toBe('05-Mar-25')
   })
 
   it('format tanggal mengikuti contoh', () => {
