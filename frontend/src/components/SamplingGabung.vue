@@ -130,7 +130,11 @@ const belumPax = computed(() => rekap.value.filter(k => !(Number(k.pax) > 0)).le
 
 // Aturan pencocokan.
 const aturan = reactive({ ...GABUNG })
-const ATURAN = [['hargaAwal', 'Harga awal per pax'], ['langkah', 'Turun harga per langkah'], ['hargaMin', 'Harga terendah per pax'],
+// Harga per pax acak per keberangkatan (bawaan aktif): berbeda antar keberangkatan dan dalam sebulan. Nomor acak
+// tetap selama tidak diacak ulang, jadi hasil tidak berubah saat isian lain diubah.
+const pakaiAcak = ref(true), nomorAcak = ref(1)
+const aturanPakai = computed(() => ({ ...aturan, acak: pakaiAcak.value ? nomorAcak.value : 0 }))
+const ATURAN = [['hargaAwal', 'Harga tertinggi per pax'], ['langkah', 'Turun harga per langkah'], ['hargaMin', 'Harga terendah per pax'],
   ['hariSebelum', 'Paling lambat (hari sebelum berangkat)'], ['rentangHari', 'Mundur paling jauh (hari)'], ['diskonMaks', 'Diskon maksimal (%)']]
 
 // Target sampel, sama seperti tab Rekening Koran: total pendapatan laporan keuangan, sampel persen (info: total invoice
@@ -140,7 +144,7 @@ const pakaiMinimal = ref(true), minimalTeks = ref(SAMPLING.besar.toLocaleString(
 const pakaiBulat = ref(true), kelipatan = ref(SAMPLING.bulatK || 1_000)
 const POLA_WAJIB = POLA_BULAT.filter(([v]) => v > 0)
 const trxPakai = computed(() => saringTrx(trx.value, { minimal: pakaiMinimal.value ? parseAngka(minimalTeks.value) || 0 : 0, kelipatan: pakaiBulat.value ? kelipatan.value : 0 }))
-const hasilGabung = computed(() => trxPakai.value.length && rekap.value.length ? gabungKeberangkatan(trxPakai.value, rekap.value.filter(k => k.tgl && Number(k.pax) > 0), aturan) : [])
+const hasilGabung = computed(() => trxPakai.value.length && rekap.value.length ? gabungKeberangkatan(trxPakai.value, rekap.value.filter(k => k.tgl && Number(k.pax) > 0), aturanPakai.value) : [])
 const warna = computed(() => warnaKeberangkatan(hasilGabung.value))
 const warnaCss = h => { const i = warna.value.get(h.tgl); return i == null ? null : { background: '#' + WARNA_XL[i % WARNA_XL.length].slice(2) } }
 const cocok = computed(() => hasilGabung.value.filter(h => h.status === 'cocok'))
@@ -149,7 +153,7 @@ const cekTotal = computed(() => cekPendapatan(hasilGabung.value, parseAngka(tota
 const buka = ref(null)
 
 function unduh() {
-  const blob = new Blob([xlsxDariLembar(lembarGabung(hasilGabung.value, trxPakai.value, { ...aturan, totalPendapatan: parseAngka(totalPendapatan.value), persenSampel: pakaiSampel.value ? persenSampel.value : 0 }))], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+  const blob = new Blob([xlsxDariLembar(lembarGabung(hasilGabung.value, trxPakai.value, { ...aturanPakai.value, totalPendapatan: parseAngka(totalPendapatan.value), persenSampel: pakaiSampel.value ? persenSampel.value : 0 }))], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
   a.download = 'hasil-penggabungan.xlsx'
@@ -229,7 +233,14 @@ function keInvoice() {
       <div class="grid">
         <label v-for="[k, nama] in ATURAN" :key="k">{{ nama }} <input v-model.number="aturan[k]" type="number" min="0" :step="k === 'diskonMaks' ? 0.1 : 1"></label>
       </div>
-      <p class="small muted">Harga per pax dicoba dari harga awal; bila dana belum cukup (selisih melebihi diskon maksimal), harga diturunkan sebesar "turun harga per langkah" (mis. 32 jt → 31,5 jt → 31 jt) sampai harga terendah. Bila di harga terendah tetap kurang, keberangkatan ditandai TIDAK CUKUP.</p>
+      <div class="baris">
+        <label class="cek small"><input v-model="pakaiAcak" type="checkbox"> Harga per pax acak (berbeda tiap keberangkatan)</label>
+        <button type="button" class="kedua" :disabled="!pakaiAcak" @click="nomorAcak++">Acak ulang</button>
+      </div>
+      <p class="small muted">{{ pakaiAcak
+        ? 'Tiap keberangkatan mulai dari harga acak antara harga terendah dan tertinggi, berbeda dari keberangkatan sebelumnya dan dari keberangkatan lain di bulan yang sama.'
+        : 'Semua keberangkatan mulai dari harga tertinggi.' }}
+        Bila dana belum cukup (selisih melebihi diskon maksimal), harga diturunkan sebesar "turun harga per langkah" (mis. 35 jt → 34 jt → 33 jt) sampai harga terendah. Bila di harga terendah tetap kurang, keberangkatan ditandai TIDAK CUKUP.</p>
       <p class="small muted">Transaksi hanya diambil mundur: sisa periode sebelumnya boleh dipakai keberangkatan berikutnya, tetapi keberangkatan tidak mengambil transaksi sesudah batasnya. Satu transaksi hanya untuk satu keberangkatan. Yang tidak cukup tetap dicatat (TIDAK CUKUP) dan transaksinya ikut dipakai.</p>
     </div>
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, teksDariTabel, teksDariPdf, bacaRekap, totalRekap, trxDariExcel, trxDariHasil, gabungKeberangkatan, pilihMendekati, lembarGabung, warnaKeberangkatan, tanggalNama } from '../penggabungan.js'
+import { urutanHarga, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, teksDariTabel, teksDariPdf, bacaRekap, totalRekap, trxDariExcel, trxDariHasil, gabungKeberangkatan, pilihMendekati, lembarGabung, warnaKeberangkatan, tanggalNama } from '../penggabungan.js'
 import { xlsxDariLembar, GAYA_TANDA } from '../rekeningKoran.js'
 
 // Data fiktif.
@@ -138,6 +138,25 @@ TOTAL 963`
     expect(cekPendapatan(hasil, 1000, 50)).toMatchObject({ target: 500, capai: false })
     expect(pesanPendapatan(cekPendapatan(hasil, 1000, 50))).toContain('belum tercapai')
     expect(pesanPendapatan(cekPendapatan(hasil, 1000, 30))).toContain('tercapai')
+  })
+
+  it('harga acak: berbeda antar keberangkatan dan dalam sebulan, tetap bisa diulang', () => {
+    const jt = 1_000_000
+    const o = { ...{ hargaAwal: 35 * jt, langkah: 1 * jt, hargaMin: 29 * jt, hariSebelum: 7, rentangHari: 365, diskonMaks: 0.5 } }
+    expect(urutanHarga(o)).toEqual([35, 34, 33, 32, 31, 30, 29].map(x => x * jt))
+    const u = urutanHarga({ ...o, acak: 1 }, { tgl: '05/08/2025', hindari: [33 * jt] })
+    expect(u.slice(0, -1)).not.toContain(33 * jt)
+    expect(urutanHarga({ ...o, acak: 1 }, { tgl: '05/08/2025', hindari: [33 * jt] })).toEqual(u)
+    // Dana berlimpah: 12 keberangkatan, harga tidak semua sama dan tidak ada yang sama dengan sebelumnya / sebulan.
+    const rekap = Array.from({ length: 12 }, (_, i) => ({ tgl: `${String(5 + (i % 3) * 8).padStart(2, '0')}/${String(4 + Math.floor(i / 3)).padStart(2, '0')}/2025`, pax: 1 }))
+    const trx = beriId(Array.from({ length: 1200 }, (_, i) => t(`${String(1 + (i % 28)).padStart(2, '0')}/0${1 + Math.floor(i / 200)}/2025`, 0.5 * jt)))
+    const h = gabungKeberangkatan(trx, rekap, { ...o, acak: 7 })
+    const harga = h.map(x => x.harga)
+    expect(h.every(x => x.status === 'cocok')).toBe(true)
+    expect(new Set(harga).size).toBeGreaterThan(3)
+    harga.forEach((x, i) => { if (i) expect(x).not.toBe(harga[i - 1]) })
+    for (const bln of new Set(h.map(x => x.tgl.slice(3)))) { const d = h.filter(x => x.tgl.slice(3) === bln).map(x => x.harga); expect(new Set(d).size).toBe(d.length) }
+    expect(gabungKeberangkatan(trx, rekap, { ...o, acak: 7 }).map(x => x.harga)).toEqual(harga)
   })
 
   it('Excel: sheet bank berwarna per keberangkatan, kotak di kanan, tanda TIDAK CUKUP, rekap', () => {
