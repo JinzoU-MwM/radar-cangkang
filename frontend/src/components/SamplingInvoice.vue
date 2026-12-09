@@ -10,6 +10,7 @@ import { rupiah, remarkSingkat } from '../lib/rekeningKoran.js'
 import { susunInvoice, invoiceManual, kunciTrx, namaBawaan, tanggalPendek, keIso } from '../lib/invoice.js'
 import { TEMA, temaUntuk, TATA, tataUntuk, bacaKop, ruangUntukKop } from '../lib/invoicePdf.js'
 import { petaTemplat, blokBawah, areaMutasi } from '../lib/invoiceTemplat.js'
+import { invoiceDariExcel, invoiceDariExcelWarna } from '../lib/penggabungan.js'
 
 const props = defineProps({ hasil: { type: Object, default: null }, kiriman: { type: Object, default: null }, dariGabung: { type: Array, default: () => [] } })
 const BAGIAN = [{ k: 'pendapatan', nama: 'Pendapatan' }, { k: 'hpp', nama: 'HPP' }, { k: 'beban', nama: 'Beban usaha' }]
@@ -233,6 +234,29 @@ const gabung = ref([])
 const dariGabung = daftarG => (daftarG || []).map(x => ({ ...invoiceKosong(), ...x, bayar: x.bayar?.length ? x.bayar.map(b => ({ ...b })) : [bayarKosong()] }))
 function muatGabung(daftarG = props.dariGabung) { gabung.value = dariGabung(daftarG); lihat.value = 0 }
 function pilihGabung() { if (!gabung.value.length) muatGabung(); sumber.value = 'gabung' }
+// Excel hasil unduhan tab Pendapatan (sheet "Data invoice"): invoice dimuat lagi tanpa mengulang penggabungan, mis.
+// setelah halaman dimuat ulang. Dibaca di browser saja.
+const excelErr = ref(''), excelInfo = ref('')
+async function unggahExcelPendapatan(e) {
+  const file = e.target.files?.[0]
+  e.target.value = ''
+  if (!file) return
+  excelErr.value = ''; excelInfo.value = ''
+  try {
+    const { default: bacaSemua } = await import('read-excel-file/browser')
+    let list = invoiceDariExcel(await bacaSemua(file))
+    // Excel versi lama (tanpa sheet "Data invoice"): transaksi tiap keberangkatan dibaca dari warna selnya.
+    if (!list) {
+      const { bacaXlsxBerwarna } = await import('../lib/excelWarna.js')
+      list = invoiceDariExcelWarna(bacaXlsxBerwarna(new Uint8Array(await file.arrayBuffer())))
+    }
+    if (!list) throw new Error('Bukan Excel hasil tab Pendapatan (sheet Rekap dan sheet bank tidak ditemukan).')
+    if (!list.length) throw new Error('Sheet "Data invoice" kosong: belum ada keberangkatan yang cocok.')
+    muatGabung(list)
+    sumber.value = 'gabung'
+    excelInfo.value = `${list.length} invoice dimuat dari ${file.name}.`
+  } catch (x) { excelErr.value = x.message || String(x) }
+}
 watch(() => props.kiriman, k => { if (k?.daftar?.length) { muatGabung(k.daftar); sumber.value = 'gabung' } })
 // Editor invoice dipakai bersama oleh isi manual dan dari penggabungan.
 const aktif = computed(() => sumber.value === 'gabung' ? gabung.value : manual.value)
@@ -275,9 +299,12 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
           <div class="sumber" role="tablist" aria-label="Sumber invoice">
             <button type="button" role="tab" :aria-selected="String(sumber === 'manual')" :class="{ on: sumber === 'manual' }" @click="sumber = 'manual'">Isi manual</button>
             <button type="button" role="tab" :aria-selected="String(sumber === 'gabung')" :class="{ on: sumber === 'gabung' }" :disabled="!dariGabung.length && !gabung.length" @click="pilihGabung">Dari pendapatan</button>
+            <label class="unggah-excel">Unggah Excel pendapatan<input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" @change="unggahExcelPendapatan"></label>
             <button type="button" role="tab" :aria-selected="String(sumber === 'sampling')" :class="{ on: sumber === 'sampling' }" :disabled="!hasil" @click="sumber = 'sampling'">Dari hasil sampling</button>
           </div>
-          <span v-if="!dariGabung.length && !gabung.length" class="small muted">Dari pendapatan bisa dipakai setelah ada keberangkatan yang cocok di tab Pendapatan.</span>
+          <span v-if="!dariGabung.length && !gabung.length" class="small muted">Dari pendapatan bisa dipakai setelah ada keberangkatan yang cocok di tab Pendapatan, atau unggah Excel hasil unduhan tab Pendapatan.</span>
+          <span v-if="excelInfo" class="small muted">{{ excelInfo }}</span>
+          <span v-if="excelErr" class="small err">{{ excelErr }}</span>
           <span v-if="sumber === 'gabung'" class="small muted">{{ gabung.length }} invoice dari keberangkatan yang cocok.
             <button type="button" class="link" :disabled="!dariGabung.length" @click="muatGabung()">Muat ulang dari Pendapatan</button></span>
           <span v-if="!hasil" class="small muted">Dari hasil sampling bisa dipakai setelah rekening koran diunggah dan target diisi di tab Rekening Koran.</span>
@@ -419,6 +446,8 @@ summary{cursor:pointer;font:600 13px var(--f-body)}
 .sumber button{border:1px solid var(--rule);background:var(--sheet);color:var(--ink-2);border-radius:16px;padding:5px 14px;cursor:pointer;font:600 13px var(--f-body)}
 .sumber button.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .sumber button:disabled{opacity:.5;cursor:default}
+.sumber .unggah-excel{border:1px dashed var(--accent);background:var(--sheet);color:var(--accent);border-radius:16px;padding:5px 14px;cursor:pointer;font:600 13px var(--f-body);margin-left:6px}
+.sumber .unggah-excel input{display:none}
 .manual{display:grid;gap:12px}
 .kop{display:flex;gap:8px;align-items:center}
 .kop img{max-height:36px;max-width:220px;border:1px solid var(--rule);border-radius:4px;background:var(--sheet)}

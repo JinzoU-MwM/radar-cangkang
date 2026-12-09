@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { hijriah, namaGrup, urutanHarga, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, teksDariTabel, teksDariPdf, bacaRekap, totalRekap, trxDariExcel, trxDariHasil, gabungKeberangkatan, pilihMendekati, lembarGabung, warnaKeberangkatan, tanggalNama } from '../penggabungan.js'
+import bacaSemua from 'read-excel-file/node'
+import { hijriah, namaGrup, urutanHarga, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, teksDariTabel, teksDariPdf, bacaRekap, totalRekap, trxDariExcel, trxDariHasil, gabungKeberangkatan, pilihMendekati, lembarGabung, warnaKeberangkatan, tanggalNama, invoiceGabung, invoiceDariExcel, invoiceDariExcelWarna } from '../penggabungan.js'
+import { bacaXlsxBerwarna } from '../excelWarna.js'
 import { xlsxDariLembar, GAYA_TANDA } from '../rekeningKoran.js'
 
 // Data fiktif.
@@ -211,7 +213,7 @@ TOTAL 963`
     const hasil = gabungKeberangkatan(trx, [{ tgl: '20/01/2025', pax: 2 }, { tgl: '10/02/2025', pax: 3 }], { hargaMin: 31 * jt })
     expect(warnaKeberangkatan(hasil).size).toBe(2)
     const lembar = lembarGabung(hasil, trx, { hargaMin: 31 * jt })
-    expect(lembar.map(l => l.nama)).toEqual(['Pendapatan BRI 1111', 'Pendapatan BSI 2222', 'Rekap', 'Info'])
+    expect(lembar.map(l => l.nama)).toEqual(['Pendapatan BRI 1111', 'Pendapatan BSI 2222', 'Rekap', 'Info', 'Data invoice'])
     const bri = lembar[0].baris
     // Baris 3 (transaksi 2 Jan) diwarnai keberangkatan pertama, transaksi 20 Mar tidak dipakai (tanpa warna).
     expect(bri[2][2]).toMatchObject({ v: 40 * jt })
@@ -223,5 +225,29 @@ TOTAL 963`
     expect(teks).toContain(`"v":"TIDAK CUKUP","s":${GAYA_TANDA}`)
     expect(lembar[2].baris.length).toBe(4)
     expect(xlsxDariLembar(lembar).length).toBeGreaterThan(1000)
+  })
+
+  it('Excel hasil bisa dimuat lagi jadi invoice (sheet Data invoice), sama dengan invoice dari penggabungan', async () => {
+    const jt = 1_000_000
+    const trx = beriId([t('02/01/2025', 40 * jt), t('05/01/2025', 22.85 * jt, 'BSI 2222'), t('06/01/2025', 10 * jt), t('01/02/2025', 5 * jt), t('20/03/2025', 1 * jt)])
+    const hasil = gabungKeberangkatan(trx, [{ tgl: '20/01/2025', pax: 2 }, { tgl: '10/02/2025', pax: 3 }], { hargaMin: 31 * jt })
+    const asli = invoiceGabung(hasil)
+    expect(asli.length).toBeGreaterThan(0)
+    expect(asli[0]).toMatchObject({ kepada: 'Grup Rajab', tanggal: '2025-01-20', uraian: 'Paket Umrah 20 Januari 2025' })
+    const sheets = await bacaSemua(Buffer.from(xlsxDariLembar(lembarGabung(hasil, trx, { hargaMin: 31 * jt }))))
+    expect(invoiceDariExcel(sheets)).toEqual(asli)
+    expect(invoiceDariExcel(sheets.filter(x => x.sheet !== 'Data invoice'))).toBe(null)
+  })
+
+  it('Excel hasil versi lama (tanpa Data invoice): invoice dibaca dari warna sel nominal', () => {
+    const jt = 1_000_000
+    const trx = beriId([t('02/01/2025', 40 * jt), t('05/01/2025', 22.85 * jt, 'BSI 2222'), t('06/01/2025', 10 * jt), t('01/02/2025', 50 * jt), t('03/02/2025', 45 * jt, 'BSI 2222'), t('20/03/2025', 1 * jt)])
+    const hasil = gabungKeberangkatan(trx, [{ tgl: '20/01/2025', pax: 2 }, { tgl: '10/02/2025', pax: 3 }], { hargaMin: 25 * jt })
+    const lama = lembarGabung(hasil, trx, { hargaMin: 25 * jt }).filter(l => l.nama !== 'Data invoice')
+    const urut = list => list.map(i => ({ ...i, bayar: [...i.bayar].sort((a, b) => a.tanggal.localeCompare(b.tanggal) || a.ket.localeCompare(b.ket)) }))
+    const baca = invoiceDariExcelWarna(bacaXlsxBerwarna(xlsxDariLembar(lama)))
+    expect(baca.length).toBeGreaterThan(0)
+    expect(urut(baca)).toEqual(urut(invoiceGabung(hasil)))
+    expect(invoiceDariExcelWarna([{ sheet: 'Lain', data: [] }])).toBe(null)
   })
 })
