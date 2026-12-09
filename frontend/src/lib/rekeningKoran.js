@@ -899,28 +899,77 @@ export function periksaRekening(trx, info = {}) {
 export function koreksiSaldo(trx, info = {}) {
   const t = (trx || []).map(x => ({ ...x }))
   if (t.length > 1 && tglKunci(t[0].tgl) > tglKunci(t.at(-1).tgl)) t.reverse()
-  const nyambung = (p, x) => p != null && x.saldo != null && x.nominal != null && (x.arah === 'K'
-    ? Math.abs(p + x.nominal - x.saldo) < 1 : x.arah === 'D' ? Math.abs(p - x.nominal - x.saldo) < 1 : Math.abs(Math.abs(x.saldo - p) - x.nominal) < 1)
   const bulat = n => Math.round(n * 100) / 100
-  // Koreksi hanya bila angka baru mirip angka terbaca (jumlah digit sama, beda paling banyak 2 digit): salah baca OCR
-  // biasanya satu-dua angka (2↔8, 6↔5). Beda jauh berarti ada yang lain salah (baris terlewat), dibiarkan untuk diperiksa.
+  const sama = (a, b) => a != null && b != null && Math.abs(a - b) < 1
+  // Salah baca OCR biasanya satu-dua angka (2↔8, 6↔5): angka dianggap mirip bila jumlah digitnya sama dan bedanya
+  // paling banyak 2 digit.
   const digit = n => String(Math.round(Math.abs(n) * 100))
   const mirip = (a, b) => { const x = digit(a), y = digit(b); return x.length === y.length && [...x].filter((c, i) => c !== y[i]).length <= 2 }
-  // Dua putaran: salah baca yang berurutan (saldo baris ini dan baris berikutnya) baru bisa dikoreksi setelah
-  // tetangganya benar.
-  for (let putaran = 0; putaran < 2; putaran++) for (let i = 0; i < t.length; i++) {
-    const x = t[i], p = i ? t[i - 1].saldo : info?.saldoAwal ?? null, n = t[i + 1]
-    if (p == null || x.saldo == null || nyambung(p, x)) continue
-    const saldoBenar = n ? nyambung(x.saldo, n) : info?.saldoAkhir != null && Math.abs(info.saldoAkhir - x.saldo) < 1
-    if (saldoBenar) {
-      const d = bulat(x.saldo - p)
-      if (Math.abs(d) < 1 || (x.nominal != null && !mirip(x.nominal, d))) continue
-      x.koreksi = x.koreksi || `nominal terbaca ${rupiah(x.nominal ?? 0)}, dari selisih saldo ${rupiah(Math.abs(d))}`
-      x.nominal = Math.abs(d); x.arah = d > 0 ? 'K' : 'D'
-    } else if (x.arah && x.nominal != null) {
-      const s = bulat(p + (x.arah === 'K' ? x.nominal : -x.nominal))
-      if (mirip(s, x.saldo) && (n ? nyambung(s, n) : true)) { x.koreksi = x.koreksi || `saldo terbaca ${rupiah(x.saldo)}, dihitung ${rupiah(s)}`; x.saldo = s }
+  const arahDari = x => (x.arah ? [x.arah] : ['K', 'D'])
+  const harap = (c, x, a) => bulat(c + (a === 'K' ? x.nominal : -x.nominal))
+  // Berapa baris berikutnya yang saldonya tepat nyambung bila saldo baris ini c. Saldo terbaca yang mirip hasil hitung
+  // dianggap salah baca (dilanjutkan dari hasil hitung); berhenti di baris pertama yang beda jauh.
+  const skor = (c, i) => {
+    let kena = 0
+    for (let j = i; j < Math.min(t.length, i + 5); j++) {
+      const x = t[j]
+      if (x.saldo == null || x.nominal == null) { if (x.saldo != null) c = x.saldo; continue }
+      const e = arahDari(x).map(a => harap(c, x, a))
+      if (e.some(v => sama(v, x.saldo))) { kena++; c = x.saldo; continue }
+      const m = e.find(v => mirip(v, x.saldo))
+      if (m == null) return kena
+      c = m
     }
+    if (t.length - i < 5 && info?.saldoAkhir != null && sama(c, info.saldoAkhir)) kena++
+    return kena
+  }
+  // Rantai saldo ditelusuri dari saldo awal (kop atau baris pertama). Di baris yang tidak nyambung ada dua dugaan:
+  // nominal salah baca (saldo terbaca benar) atau saldo salah baca (hasil hitung benar). Dipilih yang membuat baris-baris
+  // berikutnya paling banyak nyambung. Bila tak satu pun meyakinkan (beda jauh, tak ada baris berikut yang nyambung),
+  // baris dibiarkan untuk diperiksa: kemungkinan ada transaksi terlewat.
+  let c = info?.saldoAwal ?? null
+  for (let i = 0; i < t.length; i++) {
+    const x = t[i]
+    if (x.saldo == null) continue
+    if (c == null || x.nominal == null) {
+      // Saldo baris pertama tanpa saldo awal: dicek dengan baris berikutnya.
+      const n = t[i + 1]
+      if (c == null && n?.saldo != null && n.nominal != null && !arahDari(n).some(a => sama(harap(x.saldo, n, a), n.saldo))) {
+        const s = arahDari(n).map(a => bulat(n.saldo - (a === 'K' ? n.nominal : -n.nominal))).find(v => mirip(v, x.saldo) && skor(v, i + 1) > skor(x.saldo, i + 1))
+        if (s != null) { x.koreksi = x.koreksi || `saldo terbaca ${rupiah(x.saldo)}, dihitung ${rupiah(s)}`; x.saldo = s }
+      }
+      c = x.saldo
+      continue
+    }
+    const pas = arahDari(x).find(a => sama(harap(c, x, a), x.saldo))
+    if (pas) { if (!x.arah) x.arah = pas; c = x.saldo; continue }
+    const d = bulat(x.saldo - c)
+    // Saldo hasil hitung: yang mirip saldo terbaca, atau (saldo terbaca rusak, mis. digit lebih) yang nyambung tepat ke
+    // dua baris berikutnya.
+    const calon = arahDari(x).map(a => harap(c, x, a))
+    let e = calon.find(v => mirip(v, x.saldo)), sB = e != null ? skor(e, i + 1) : -1
+    if (e == null) { const v = calon.find(v => skor(v, i + 1) >= 2); if (v != null) { e = v; sB = skor(v, i + 1) } }
+    const sA = Math.abs(d) >= 1 ? skor(x.saldo, i + 1) : -1
+    // Nominal hanya diganti selisih saldo bila mirip nominal terbaca (salah baca satu-dua digit); beda jauh ditandai saja.
+    const okA = sA >= 0 && mirip(x.nominal, d) && (sA >= 1 || i === t.length - 1)
+    // Saldo hitung yang mirip juga diterima bila nominal terbaca tidak mungkin salah baca menjadi selisih saldo itu.
+    const okB = sB >= 1 || (sB >= 0 && (i === t.length - 1 || (mirip(e, x.saldo) && !mirip(x.nominal, d))))
+    // Yang membuat lebih banyak baris berikutnya nyambung menang. Seri: nominal terbaca dipercaya bila selisih saldonya
+    // tidak mirip nominal itu.
+    const pilihB = okB && (sB > sA || !okA || (sB === sA && !mirip(x.nominal, d)))
+    if (pilihB) {
+      x.koreksi = x.koreksi || `saldo terbaca ${rupiah(x.saldo)}, dihitung ${rupiah(e)}`
+      x.saldo = e
+    } else if (okA) {
+      x.koreksi = x.koreksi || `nominal terbaca ${rupiah(x.nominal)}, dari selisih saldo ${rupiah(Math.abs(d))}`
+      x.nominal = Math.abs(d); x.arah = d > 0 ? 'K' : 'D'
+    } else {
+      // Tak terpecahkan (baris terlewat atau saldo rusak): rantai dimulai lagi dari baris berikutnya, tanpa menebak
+      // nominal dari saldo yang belum tentu benar.
+      c = null
+      continue
+    }
+    c = x.saldo
   }
   return t
 }
