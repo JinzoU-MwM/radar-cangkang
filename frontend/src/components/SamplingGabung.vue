@@ -163,9 +163,11 @@ function unduh() {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
 const iso = t => { const m = String(t).match(/^(\d{2})\/(\d{2})\/(\d{4})$/); return m ? `${m[3]}-${m[2]}-${m[1]}` : '' }
+// Note pembayaran invoice: nama bank saja ("BRI 5563" → "BRI"), tanpa nomor rekening.
+const namaBank = b => String(b || '').replace(/\s*\d+$/, '').trim() || String(b || '')
 function keInvoice() {
   emit('ke-invoice', cocok.value.map(h => ({ kepada: grup.value.get(h.tgl) || '', tanggal: iso(h.tgl), uraian: `Paket Umrah ${tanggalNama(h.tgl)}`, pax: h.pax, harga: String(h.harga), diskon: String(h.diskon || ''),
-    bayar: h.rows.map(r => ({ tanggal: iso(r.tgl), ket: r.bank, nominal: String(r.nominal) })) })))
+    bayar: h.rows.map(r => ({ tanggal: iso(r.tgl), ket: namaBank(r.bank), nominal: String(r.nominal) })) })))
 }
 </script>
 
