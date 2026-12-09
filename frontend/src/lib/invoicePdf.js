@@ -106,53 +106,47 @@ function halaman(doc, inv, isian, y0, halBaru, batas, t) {
   doc.setLineWidth(0.3)
   doc.line(KIRI, y, KANAN, y)
 
-  // Kiri: note pembayaran (transaksi rekening koran, atau isian manual). Kanan: sub total, diskon, total pembayaran.
+  // Urutan ke bawah: note pembayaran (transaksi rekening koran, atau isian manual), lalu sub total, diskon, total
+  // pembayaran, lalu "Hormat kami," dengan ruang tanda tangan/stempel dan nama. Note panjang berlanjut ke halaman
+  // berikutnya; ringkasan dan tanda tangan selalu utuh di satu halaman.
   y += 10
-  const yAwal = y
-  const adaNote = inv.bayar.length > 0
-  if (adaNote) teks(doc, 'NOTE PEMBAYARAN', KIRI, y, { size: 8.5, bold: true, color: ABU })
-  y += 2
   const lebarNote = 88
-  let pindah = false
-  for (const b of inv.bayar) {
-    // Note pembayaran panjang: dilanjutkan di halaman berikutnya.
-    if (y + 6 > batas - 8) {
-      y = halBaru(false) + 4
-      teks(doc, `NOTE PEMBAYARAN (lanjutan) · ${inv.nomor}`, KIRI, y, { size: 8.5, bold: true, color: ABU })
-      y += 2
-      pindah = true
+  if (inv.bayar.length) {
+    teks(doc, 'NOTE PEMBAYARAN', KIRI, y, { size: 8.5, bold: true, color: ABU })
+    y += 2
+    for (const b of inv.bayar) {
+      if (y + 6 > batas - 8) {
+        y = halBaru(false) + 4
+        teks(doc, `NOTE PEMBAYARAN (lanjutan) · ${inv.nomor}`, KIRI, y, { size: 8.5, bold: true, color: ABU })
+        y += 2
+      }
+      y += 6
+      teks(doc, b.tanggal, KIRI + 2, y, { size: 9.5 })
+      if (b.bank) teks(doc, b.bank, KIRI + 30, y, { size: 8.5, color: ABU })
+      teks(doc, rp(b.nominal), KIRI + lebarNote - 2, y, { size: 9.5, align: 'right' })
+      doc.setDrawColor(...GARIS)
+      doc.line(KIRI, y + 2, KIRI + lebarNote, y + 2)
     }
-    y += 6
-    teks(doc, b.tanggal, KIRI + 2, y, { size: 9.5 })
-    if (b.bank) teks(doc, b.bank, KIRI + 30, y, { size: 8.5, color: ABU })
-    teks(doc, rp(b.nominal), KIRI + lebarNote - 2, y, { size: 9.5, align: 'right' })
-    doc.setDrawColor(...GARIS)
-    doc.line(KIRI, y + 2, KIRI + lebarNote, y + 2)
-  }
-  // Tanpa note pembayaran (invoice isi manual tanpa pembayaran): bagian note tidak digambar.
-  if (adaNote) {
     y += 6.5
     teks(doc, 'Total', KIRI + 2, y, { size: 9.5, bold: true })
     teks(doc, rp(inv.bayar.reduce((s, b) => s + b.nominal, 0)), KIRI + lebarNote - 2, y, { size: 9.5, bold: true, align: 'right' })
+    y += 12
   }
-  const yNote = y
-
+  // Ringkasan + tanda tangan setinggi sekitar 72 mm.
+  if (y + 72 > batas) y = halBaru(false) + 4
   const xL = 118
-  let yr = yAwal + 6
-  teks(doc, 'SUB TOTAL', xL, yr, { size: 9.5, color: ABU })
-  teks(doc, rp(inv.subtotal), KANAN - 2, yr, { size: 9.5, align: 'right' })
-  yr += 6.5
-  teks(doc, 'DISKON', xL, yr, { size: 9.5, color: ABU })
-  teks(doc, rpDiskon(inv.diskon), KANAN - 2, yr, { size: 9.5, align: 'right' })
-  yr += 4
+  y += 4
+  teks(doc, 'SUB TOTAL', xL, y, { size: 9.5, color: ABU })
+  teks(doc, rp(inv.subtotal), KANAN - 2, y, { size: 9.5, align: 'right' })
+  y += 6.5
+  teks(doc, 'DISKON', xL, y, { size: 9.5, color: ABU })
+  teks(doc, rpDiskon(inv.diskon), KANAN - 2, y, { size: 9.5, align: 'right' })
+  y += 4
   doc.setFillColor(...AKSEN)
-  doc.rect(xL - 3, yr, KANAN - xL + 3, 10, 'F')
-  teks(doc, 'TOTAL PEMBAYARAN', xL, yr + 6.5, { size: 9.5, bold: true, color: PUTIH })
-  teks(doc, rp(inv.total), KANAN - 2, yr + 6.5, { size: 10.5, bold: true, color: PUTIH, align: 'right' })
-
-  // Hormat kami (kanan), ruang untuk tanda tangan/stempel, lalu nama.
-  y = (pindah ? yNote : Math.max(yNote, yr + 10)) + 16
-  if (y + 30 > batas) y = halBaru(false) + 10
+  doc.rect(xL - 3, y, KANAN - xL + 3, 10, 'F')
+  teks(doc, 'TOTAL PEMBAYARAN', xL, y + 6.5, { size: 9.5, bold: true, color: PUTIH })
+  teks(doc, rp(inv.total), KANAN - 2, y + 6.5, { size: 10.5, bold: true, color: PUTIH, align: 'right' })
+  y += 26
   teks(doc, 'Hormat kami,', KANAN - 2, y, { size: 10, bold: true, align: 'right' })
   if (isian.hormat) teks(doc, isian.hormat, KANAN - 2, y + 28, { size: 10, bold: true, align: 'right' })
 }
