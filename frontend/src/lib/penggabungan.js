@@ -1,0 +1,251 @@
+// Penggabungan (tab ketiga halaman Sampling): mencocokkan rekap keberangkatan umroh (tanggal dan jumlah jamaah, mis.
+// dari SISKOPATUH) dengan mutasi pendapatan per bank hasil sampling. Untuk tiap keberangkatan, urut tanggal:
+// - transaksi yang boleh dipakai: pendapatan semua bank yang belum dipakai keberangkatan lain, dari `rentangHari`
+//   sebelum keberangkatan sampai `hariSebelum` hari sebelum keberangkatan. Hanya mundur: sisa periode sebelumnya boleh
+//   dipakai keberangkatan berikutnya, tetapi keberangkatan tidak boleh mengambil transaksi periode sesudahnya;
+// - harga per pax dicoba dari `hargaAwal`, turun `langkah`, sampai `hargaMin`: target = pax x harga;
+// - transaksi dipilih (yang terlama dulu, lalu ditukar supaya makin dekat) sampai jumlahnya mendekati target tanpa
+//   melebihi; selisihnya menjadi diskon dan paling banyak `diskonMaks` persen dari target;
+// - bila tidak ada harga yang terpenuhi, keberangkatan tetap dicatat dengan tanda TIDAK CUKUP (rata-rata dana per pax),
+//   transaksinya ikut dipakai, dan tidak dilanjutkan ke invoice.
+// Semua diproses di browser; tidak ada data yang dikirim ke server.
+import { parseAngka, rupiah, remarkSingkat, namaPihak, labelAkun, gayaWarna, GAYA_TANDA } from './rekeningKoran.js'
+
+export const GABUNG = { hargaAwal: 32_000_000, langkah: 500_000, hargaMin: 30_000_000, hariSebelum: 7, rentangHari: 365, diskonMaks: 0.5 }
+
+const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember']
+// "20/01/2025" → "20 Januari 2025".
+export const tanggalNama = t => { const m = String(t || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); return m ? `${+m[1]} ${BULAN[+m[2] - 1]} ${m[3]}` : String(t || '') }
+// "20/01/2025" ↔ nomor hari (UTC) untuk hitung selisih dan urutan.
+const hariKe = t => { const m = String(t || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); return m ? Date.UTC(+m[3], +m[2] - 1, +m[1]) / 86400000 : NaN }
+const dariHari = n => { const d = new Date(n * 86400000); return `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()}` }
+const tglBaku = t => { const m = String(t || '').match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/); return m ? `${m[1].padStart(2, '0')}/${m[2].padStart(2, '0')}/${m[3]}` : '' }
+
+// Rekap keberangkatan dari teks yang ditempel (tabel disalin dari dokumen/Excel/chat): baris dengan tanggal
+// (dd/mm/yyyy) pertama = tanggal keberangkatan, bilangan bulat terakhir di baris = jumlah jamaah. Baris tanpa tanggal
+// (kepala, TOTAL) dilewati. Contoh baris: "1  20/01/2025  31/01/2025  12 Hari  24".
+export function bacaRekap(teks) {
+  const hasil = []
+  for (const baris of String(teks || '').split(/\r?\n/)) {
+    const tgl = baris.match(/\b(\d{1,2}[/.-]\d{1,2}[/.-]\d{4})\b/)
+    if (!tgl) continue
+    const sisa = baris.replace(/\b\d{1,2}[/.-]\d{1,2}[/.-]\d{4}\b/g, ' ')
+    const angka = [...sisa.matchAll(/(?:^|\s)(\d{1,4})(?=\s*$|\s)(?!\s*Hari)/gi)].map(m => +m[1])
+    const pax = angka.at(-1)
+    if (pax > 0) hasil.push({ tgl: tglBaku(tgl[1]), pax })
+  }
+  return hasil.sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl))
+}
+
+// Tanggal sel Excel: Date, nomor seri Excel, atau teks dd/mm/yyyy → "dd/mm/yyyy".
+const SERI_1900 = Date.UTC(1899, 11, 30) / 86400000
+function tglSel(v) {
+  if (v instanceof Date) return `${String(v.getUTCDate()).padStart(2, '0')}/${String(v.getUTCMonth() + 1).padStart(2, '0')}/${v.getUTCFullYear()}`
+  if (typeof v === 'number' && v > 20000 && v < 80000) return dariHari(SERI_1900 + Math.floor(v))
+  return tglBaku(String(v ?? '').trim())
+}
+
+// Transaksi pendapatan dari Excel hasil sampling (unduhan tab Rekening Koran): sheet "Pendapatan" atau
+// "Pendapatan <bank> <4 digit>", kepala kolom Tanggal | Remark | Credit, baris judul bank (opsional) di atasnya,
+// berhenti di baris TOTAL. sheets: [{ sheet, data: [[...]] }] (hasil read-excel-file).
+export function trxDariExcel(sheets) {
+  const hasil = []
+  for (const s of sheets || []) {
+    if (!/^pendapatan\b/i.test(s.sheet || '')) continue
+    const data = s.data || []
+    const iKepala = data.findIndex(r => (r || []).some(v => /^tanggal$/i.test(String(v ?? '').trim())) && (r || []).some(v => /^(credit|kredit)$/i.test(String(v ?? '').trim())))
+    if (iKepala < 0) continue
+    const kepala = data[iKepala].map(v => String(v ?? '').trim().toLowerCase())
+    const kT = kepala.indexOf('tanggal'), kR = kepala.indexOf('remark'), kN = kepala.findIndex(v => v === 'credit' || v === 'kredit')
+    const kK = kepala.indexOf('kategori'), kM = kepala.indexOf('nama')
+    const bank = String(s.sheet).replace(/^pendapatan\s*/i, '').trim() || 'Bank'
+    const judul = iKepala > 0 ? String(data[iKepala - 1]?.[0] ?? '').trim() : ''
+    for (const r of data.slice(iKepala + 1)) {
+      if (/^total$/i.test(String(r?.[kT] ?? '').trim())) break
+      const tgl = tglSel(r?.[kT])
+      const nominal = typeof r?.[kN] === 'number' ? r[kN] : parseAngka(String(r?.[kN] ?? ''))
+      if (!tgl || !(nominal > 0)) continue
+      hasil.push({ tgl, nominal, ket: kR >= 0 ? String(r[kR] ?? '') : '', bank, judulBank: judul, sheet: s.sheet,
+        kategori: kK >= 0 ? String(r[kK] ?? '') : '', nama: kM >= 0 ? String(r[kM] ?? '') : '' })
+    }
+  }
+  return beriId(hasil)
+}
+
+// Transaksi pendapatan dari hasil tab Rekening Koran (tanpa unduh Excel).
+export function trxDariHasil(hasil) {
+  return beriId((hasil?.pendapatan?.rows || []).map(r => {
+    const bank = [r.bank, r.rekening ? String(r.rekening).replace(/\D/g, '').slice(-4) : ''].filter(Boolean).join(' ') || 'Bank'
+    return { tgl: tglBaku(r.tgl), nominal: r.nominal, ket: remarkSingkat(r.ket), bank, judulBank: labelAkun(r), sheet: `Pendapatan ${bank}`,
+      kategori: r.kategori || '', nama: r.kelompok ?? namaPihak(r.ket) }
+  }).sort((a, b) => a.bank.localeCompare(b.bank) || hariKe(a.tgl) - hariKe(b.tgl)))
+}
+const beriId = rows => rows.map((r, i) => ({ ...r, id: i }))
+export const daftarBank = trx => [...new Set((trx || []).map(r => r.bank))]
+
+// Pilih transaksi yang jumlahnya mendekati target tanpa melebihi: ambil yang terlama dulu (dana lama tidak tertinggal
+// untuk keberangkatan berikutnya), lalu tukar satu-satu (yang dipakai ↔ yang belum) selama selisih masih bisa dikecilkan.
+export function pilihMendekati(pool, target) {
+  const urut = [...pool].sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl) || b.nominal - a.nominal)
+  // Isi dengan transaksi terlama yang masih muat (tanpa melebihi target).
+  const isi = (pakai, jumlah, kecuali = null) => {
+    for (const r of urut) if (r !== kecuali && !pakai.has(r) && jumlah + r.nominal <= target) { pakai.add(r); jumlah += r.nominal }
+    return jumlah
+  }
+  let pakai = new Set()
+  let jumlah = isi(pakai, 0)
+  // Perbaikan: tukar satu transaksi terpakai dengan satu yang belum, atau keluarkan satu lalu isi ulang; ambil yang
+  // paling mendekatkan, ulangi sampai tidak ada perbaikan.
+  for (let putaran = 0; putaran < 60 && jumlah < target; putaran++) {
+    let terbaik = null
+    for (const a of pakai) {
+      for (const b of urut) {
+        if (pakai.has(b)) continue
+        const baru = jumlah - a.nominal + b.nominal
+        if (baru > jumlah && baru <= target && (!terbaik || baru > terbaik.jumlah)) terbaik = { jumlah: baru, tukar: [a, b] }
+      }
+      const coba = new Set(pakai)
+      coba.delete(a)
+      const baru = isi(coba, jumlah - a.nominal, a)
+      if (baru > jumlah && (!terbaik || baru > terbaik.jumlah)) terbaik = { jumlah: baru, set: coba }
+    }
+    if (!terbaik) break
+    if (terbaik.set) pakai = terbaik.set
+    else { pakai.delete(terbaik.tukar[0]); pakai.add(terbaik.tukar[1]) }
+    jumlah = isi(pakai, terbaik.jumlah)
+  }
+  return urut.filter(r => pakai.has(r))
+}
+
+// Cocokkan rekap keberangkatan dengan transaksi. rekap: [{ tgl, pax, pakai }]; pakai === false → dilewati (mis. dua
+// keberangkatan berdekatan dan yang dipilih hanya satu). Hasil per keberangkatan:
+// { tgl, pax, status: 'cocok' | 'kurang' | 'dilewati', harga, target, terkumpul, diskon, perBank, rows, tersedia, rataPax, dari, sampai }.
+export function gabungKeberangkatan(trx, rekap, opsi = {}) {
+  const o = { ...GABUNG, ...Object.fromEntries(Object.entries(opsi).filter(([, v]) => v !== '' && v != null && !Number.isNaN(Number(v))).map(([k, v]) => [k, Number(v)])) }
+  const terpakai = new Set()
+  const hasil = []
+  for (const k of [...(rekap || [])].sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl))) {
+    const hari = hariKe(k.tgl), pax = Math.max(0, Math.round(Number(k.pax) || 0))
+    const dari = dariHari(hari - o.rentangHari), sampai = dariHari(hari - o.hariSebelum)
+    const dasar = { tgl: k.tgl, pax, dari, sampai, harga: 0, target: 0, terkumpul: 0, diskon: 0, perBank: {}, rows: [], tersedia: 0, rataPax: 0 }
+    if (k.pakai === false || !pax || Number.isNaN(hari)) { hasil.push({ ...dasar, status: 'dilewati' }); continue }
+    const pool = (trx || []).filter(r => !terpakai.has(r.id) && hariKe(r.tgl) >= hari - o.rentangHari && hariKe(r.tgl) <= hari - o.hariSebelum)
+    const tersedia = pool.reduce((s, r) => s + r.nominal, 0)
+    let cocok = null
+    for (let harga = o.hargaAwal; harga >= o.hargaMin - 0.5 && o.langkah > 0; harga -= o.langkah) {
+      const target = pax * harga, toleransi = target * o.diskonMaks / 100
+      if (tersedia < target - toleransi) continue
+      const rows = pilihMendekati(pool, target)
+      const terkumpul = rows.reduce((s, r) => s + r.nominal, 0)
+      if (target - terkumpul <= toleransi) { cocok = { harga, target, terkumpul, rows }; break }
+    }
+    // Tidak cukup: tetap dicatat dan semua transaksi di rentangnya dipakai (ditandai), supaya tidak terhitung lagi
+    // untuk keberangkatan berikutnya.
+    const rows = (cocok ? cocok.rows : pool).sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl))
+    for (const r of rows) terpakai.add(r.id)
+    const perBank = {}
+    for (const r of rows) perBank[r.bank] = (perBank[r.bank] || 0) + r.nominal
+    if (!cocok) { hasil.push({ ...dasar, status: 'kurang', rows, perBank, terkumpul: tersedia, tersedia, rataPax: tersedia / pax }); continue }
+    hasil.push({ ...dasar, ...cocok, rows, status: 'cocok', diskon: cocok.target - cocok.terkumpul, perBank, tersedia, rataPax: cocok.terkumpul / pax })
+  }
+  return hasil
+}
+
+
+export const STATUS = { cocok: 'cocok', kurang: 'TIDAK CUKUP', dilewati: 'dilewati' }
+export function keteranganStatus(h, hargaMin = GABUNG.hargaMin) {
+  if (h.status === 'cocok') return `${rupiah(h.harga)}/pax, diskon ${rupiah(h.diskon)}`
+  if (h.status === 'kurang') return `dana ${rupiah(h.tersedia)} (rata-rata ${rupiah(h.rataPax)}/pax) di bawah ${rupiah(hargaMin)}/pax, tidak dilanjutkan`
+  return 'tidak dihitung'
+}
+// Warna tiap keberangkatan yang memakai transaksi (cocok dan tidak cukup), urut tanggal: indeks warna Excel/layar.
+export function warnaKeberangkatan(hasil) {
+  const m = new Map()
+  for (const h of hasil) if (h.status !== 'dilewati' && h.rows.length) m.set(h.tgl, m.size)
+  return m
+}
+
+// Excel "Hasil penggabungan", mengikuti lembar kerja tim:
+// - satu sheet pendapatan per bank (Tanggal | Remark | Credit | Kategori | Nama, semua transaksi hasil sampling); sel
+//   Credit diberi warna keberangkatan yang memakainya;
+// - di kanan sheet bank pertama: kotak per keberangkatan (tanggal berwarna, total per bank dan total, rata-rata per pax,
+//   target total dan harga per pax, diskon); yang tidak cukup diberi tanda merah "TIDAK CUKUP";
+// - sheet Rekap (satu baris per keberangkatan) dan Info (aturan yang dipakai).
+export function lembarGabung(hasil, trx, opsi = {}) {
+  const o = { ...GABUNG, ...opsi }
+  const tebal = v => ({ v, s: 1 })
+  const banks = daftarBank(trx)
+  const warna = warnaKeberangkatan(hasil)
+  const milik = new Map()
+  for (const h of hasil) for (const r of h.rows) milik.set(r.id, h.tgl)
+  const serial = t => { const n = hariKe(t); return Number.isNaN(n) ? t : { v: n - SERI_1900, s: 2 } }
+
+  // Sheet per bank, urut kemunculan.
+  const lembarBank = banks.map(bank => {
+    const rows = trx.filter(r => r.bank === bank)
+    const judul = rows[0]?.judulBank ? [[tebal(rows[0].judulBank)]] : []
+    const baris = [...judul, [tebal('Tanggal'), tebal('Remark'), tebal('Credit'), tebal('Kategori'), tebal('Nama')]]
+    for (const r of rows) {
+      const t = milik.get(r.id)
+      baris.push([serial(r.tgl), r.ket, t != null && warna.has(t) ? { v: r.nominal, s: gayaWarna(warna.get(t)) } : r.nominal, r.kategori, r.nama])
+    }
+    const a = judul.length + 2
+    baris.push([tebal('TOTAL'), tebal(`${rows.length} transaksi`), rows.length ? { rumus: `SUM(C${a}:C${rows.length + a - 1})`, v: rows.reduce((x, r) => x + r.nominal, 0), s: 4 } : { v: 0, s: 4 }, '', ''])
+    return { nama: String(rows[0]?.sheet || `Pendapatan ${bank}`).slice(0, 31), baris, lebar: [12, Math.min(80, Math.max(12, ...rows.map(r => r.ket.length))), 16, 14, 30], beku: judul.length + 1 }
+  })
+
+  // Kotak per keberangkatan di kolom G dst. sheet bank pertama.
+  if (lembarBank.length) {
+    const kotak = []
+    const kolomBank = banks.length > 1 ? [...banks, 'total'] : banks
+    for (const h of hasil) {
+      const w = warna.get(h.tgl)
+      const label = w != null ? { v: tanggalNama(h.tgl), s: gayaWarna(w, true) } : tanggalNama(h.tgl)
+      const perBank = kolomBank.map(b => (b === 'total' ? h.terkumpul : h.perBank[b] || '') || '')
+      kotak.push(['', '', ...kolomBank.map(b => tebal(b))])
+      kotak.push([label, 'total', ...perBank.map(v => (v === '' ? '' : { v, s: 3 }))])
+      kotak.push([h.pax, 'pax', h.pax && h.terkumpul ? { v: Math.round(h.terkumpul / h.pax), s: 3 } : ''])
+      if (h.status === 'cocok') {
+        kotak.push([])
+        kotak.push(['', 'total', { v: h.target, s: 3 }])
+        kotak.push(['', 'pax', { v: h.harga, s: 3 }])
+        kotak.push([])
+        kotak.push(['', 'diskon', { v: h.diskon, s: 3 }])
+      } else {
+        kotak.push(['', { v: STATUS[h.status], s: GAYA_TANDA }, keteranganStatus(h, o.hargaMin)])
+      }
+      kotak.push([])
+    }
+    const b0 = lembarBank[0].baris
+    kotak.forEach((k, i) => {
+      if (!k.length) return
+      const baris = b0[i] || (b0[i] = [])
+      while (baris.length < 6) baris.push('')
+      baris.push(...k)
+    })
+    lembarBank[0].lebar.push(2, 18, 9, ...kolomBank.map(() => 16))
+  }
+
+  // Rekap.
+  const rekap = [[tebal('No'), tebal('Keberangkatan'), tebal('Pax'), tebal('Harga/pax'), tebal('Target'), ...banks.map(b => tebal(b)), tebal('Terkumpul'), tebal('Diskon'), tebal('Status'), tebal('Keterangan')]]
+  hasil.forEach((h, i) => {
+    const w = warna.get(h.tgl)
+    rekap.push([i + 1, w != null ? { v: tanggalNama(h.tgl), s: gayaWarna(w, true) } : tanggalNama(h.tgl), h.pax, h.harga || '', h.target || '',
+      ...banks.map(b => h.perBank[b] || ''), h.terkumpul || '', h.status === 'cocok' ? h.diskon : '',
+      h.status === 'kurang' ? { v: STATUS.kurang, s: GAYA_TANDA } : STATUS[h.status], keteranganStatus(h, o.hargaMin)])
+  })
+  const cocok = hasil.filter(h => h.status === 'cocok')
+  const jml = k => cocok.reduce((s, h) => s + h[k], 0)
+  rekap.push([tebal('TOTAL'), tebal(`${cocok.length} cocok dari ${hasil.length}`), { v: jml('pax'), s: 4 }, '', { v: jml('target'), s: 4 },
+    ...banks.map(b => ({ v: cocok.reduce((s, h) => s + (h.perBank[b] || 0), 0), s: 4 })), { v: jml('terkumpul'), s: 4 }, { v: jml('diskon'), s: 4 }, '', ''])
+  const info = [[tebal('HASIL PENGGABUNGAN KEBERANGKATAN DAN MUTASI')],
+    [`Harga per pax dicoba dari ${rupiah(o.hargaAwal)} turun ${rupiah(o.langkah)} sampai ${rupiah(o.hargaMin)}; diskon paling banyak ${o.diskonMaks}% dari target.`],
+    [`Transaksi dipakai dari ${o.rentangHari} hari sampai ${o.hariSebelum} hari sebelum keberangkatan; satu transaksi hanya untuk satu keberangkatan.`],
+    ['Keberangkatan yang dananya tidak cukup tetap dicatat (TIDAK CUKUP) dan transaksinya ikut diwarnai, tidak dilanjutkan ke invoice.'],
+    ['Warna sel Credit di sheet bank = keberangkatan yang memakai transaksi itu (lihat kotak di kanan sheet bank pertama dan sheet Rekap).']]
+  return [
+    ...lembarBank,
+    { nama: 'Rekap', baris: rekap, lebar: [5, 20, 7, 14, 16, ...banks.map(() => 16), 16, 13, 14, 70] },
+    { nama: 'Info', baris: info, lebar: [120] },
+  ]
+}

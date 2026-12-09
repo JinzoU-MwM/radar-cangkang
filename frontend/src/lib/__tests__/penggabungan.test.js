@@ -1,0 +1,85 @@
+import { describe, it, expect } from 'vitest'
+import { bacaRekap, trxDariExcel, trxDariHasil, gabungKeberangkatan, pilihMendekati, lembarGabung, warnaKeberangkatan, tanggalNama } from '../penggabungan.js'
+import { xlsxDariLembar, GAYA_TANDA } from '../rekeningKoran.js'
+
+// Data fiktif.
+const t = (tgl, nominal, bank = 'BRI 1111') => ({ tgl, nominal, ket: `Transfer Dari Budi ${nominal}`, bank, judulBank: bank, sheet: `Pendapatan ${bank}`, kategori: 'perorangan', nama: 'Budi' })
+const beriId = rows => rows.map((r, i) => ({ ...r, id: i }))
+
+describe('penggabungan', () => {
+  it('membaca rekap keberangkatan yang ditempel', () => {
+    const teks = `No. Keberangkatan Akhir periode Durasi Jamaah
+1 20/01/2025 31/01/2025 12 Hari 24
+2\t10/02/2025\t18/02/2025\t9 Hari\t160
+17 03/12/2025 13/01/2026 42 Hari* 36
+TOTAL 963`
+    expect(bacaRekap(teks)).toEqual([{ tgl: '20/01/2025', pax: 24 }, { tgl: '10/02/2025', pax: 160 }, { tgl: '03/12/2025', pax: 36 }])
+    expect(tanggalNama('06/04/2025')).toBe('6 April 2025')
+  })
+
+  it('membaca Excel hasil sampling per bank (judul bank, kepala, berhenti di TOTAL)', () => {
+    const sheets = [
+      { sheet: 'Info', data: [['SAMPLING']] },
+      { sheet: 'Pendapatan BRI 1111', data: [['Bank Rakyat Indonesia (BRI), rekening 1111'], ['Tanggal', 'Remark', 'Credit', 'Kategori', 'Nama'],
+        [new Date(Date.UTC(2025, 0, 3)), 'Transfer Dari Budi', 41_800_000, 'perorangan', 'Budi'], [45661, 'Setor Sari', 19_800_000, 'perorangan', 'Sari'],
+        ['TOTAL', '2 transaksi', 61_600_000]] },
+      { sheet: 'HPP BRI 1111', data: [['Tanggal', 'Remark', 'Debit'], ['05/01/2025', 'x', 1]] },
+    ]
+    const trx = trxDariExcel(sheets)
+    expect(trx.map(r => [r.tgl, r.nominal, r.bank, r.nama])).toEqual([['03/01/2025', 41_800_000, 'BRI 1111', 'Budi'], ['04/01/2025', 19_800_000, 'BRI 1111', 'Sari']])
+    expect(trx[0].judulBank).toBe('Bank Rakyat Indonesia (BRI), rekening 1111')
+    const dariTab = trxDariHasil({ pendapatan: { rows: [{ tgl: '05/01/2025', nominal: 5_000_000, ket: 'Transfer Dari Andi Pratama via BRImo 8888301', bank: 'BSI', rekening: '7001234567' }] } })
+    expect(dariTab[0]).toMatchObject({ bank: 'BSI 4567', nama: 'Andi Pratama', nominal: 5_000_000 })
+  })
+
+  it('pilihMendekati: jumlah mendekati target tanpa melebihi', () => {
+    const pool = beriId([t('01/01/2025', 300), t('02/01/2025', 500), t('03/01/2025', 260), t('04/01/2025', 240)])
+    const pilih = pilihMendekati(pool, 1000)
+    expect(pilih.reduce((s, r) => s + r.nominal, 0)).toBe(1000)
+  })
+
+  it('cocok dengan diskon, tidak cukup tetap dicatat, hanya mundur, dan dilewati', () => {
+    const jt = 1_000_000
+    const trx = beriId([
+      // Januari: cukup untuk 2 pax x 31,5 juta (63 juta) dengan sisa.
+      t('02/01/2025', 40 * jt), t('05/01/2025', 22.85 * jt, 'BSI 2222'), t('06/01/2025', 10 * jt),
+      // Februari: sedikit.
+      t('01/02/2025', 5 * jt),
+      // Maret: banyak, tapi tidak boleh dipakai keberangkatan Februari.
+      t('01/03/2025', 100 * jt),
+    ])
+    const rekap = [{ tgl: '20/01/2025', pax: 2 }, { tgl: '10/02/2025', pax: 3 }, { tgl: '11/02/2025', pax: 3, pakai: false }, { tgl: '20/03/2025', pax: 3 }]
+    const opsi = { hargaAwal: 32 * jt, langkah: 0.5 * jt, hargaMin: 31 * jt, hariSebelum: 7, diskonMaks: 0.5 }
+    const [a, b, c, d] = gabungKeberangkatan(trx, rekap, opsi)
+    // 20 Jan: 32 jt x 2 = 64 jt tidak tercapai (62,85 jt, selisih 1,15 jt > 0,5%); 31,5 jt x 2 = 63 jt → 62,85 jt, diskon 150 rb.
+    expect(a).toMatchObject({ status: 'cocok', harga: 31.5 * jt, target: 63 * jt, terkumpul: 62.85 * jt, diskon: 150_000 })
+    expect(a.perBank).toEqual({ 'BRI 1111': 40 * jt, 'BSI 2222': 22.85 * jt })
+    // 10 Feb: sisa Januari (10 jt) + Februari 5 jt = 15 jt untuk 3 pax → tidak cukup, tetap dicatat, transaksinya dipakai.
+    expect(b).toMatchObject({ status: 'kurang', terkumpul: 15 * jt, rataPax: 5 * jt })
+    expect(b.rows.map(r => r.tgl)).toEqual(['06/01/2025', '01/02/2025'])
+    expect(c.status).toBe('dilewati')
+    // 20 Mar: hanya transaksi Maret (Januari/Februari sudah terpakai) → 100 jt ≥ 3 x 32 jt = 96 jt? tidak melebihi target:
+    // pilihan tanpa melebihi 96 jt tidak ada (satu transaksi 100 jt) → turun harga, tetap tidak ada → tidak cukup.
+    expect(d.status).toBe('kurang')
+  })
+
+  it('Excel: sheet bank berwarna per keberangkatan, kotak di kanan, tanda TIDAK CUKUP, rekap', () => {
+    const jt = 1_000_000
+    const trx = beriId([t('02/01/2025', 40 * jt), t('05/01/2025', 22.85 * jt, 'BSI 2222'), t('06/01/2025', 10 * jt), t('01/02/2025', 5 * jt), t('20/03/2025', 1 * jt)])
+    const hasil = gabungKeberangkatan(trx, [{ tgl: '20/01/2025', pax: 2 }, { tgl: '10/02/2025', pax: 3 }], { hargaMin: 31 * jt })
+    expect(warnaKeberangkatan(hasil).size).toBe(2)
+    const lembar = lembarGabung(hasil, trx, { hargaMin: 31 * jt })
+    expect(lembar.map(l => l.nama)).toEqual(['Pendapatan BRI 1111', 'Pendapatan BSI 2222', 'Rekap', 'Info'])
+    const bri = lembar[0].baris
+    // Baris 3 (transaksi 2 Jan) diwarnai keberangkatan pertama, transaksi 20 Mar tidak dipakai (tanpa warna).
+    expect(bri[2][2]).toMatchObject({ v: 40 * jt })
+    expect(bri[2][2].s).not.toBe(bri[3][2].s)
+    expect(bri.find(r => r[0] === 'TOTAL' || r[0]?.v === 'TOTAL')).toBeTruthy()
+    const teks = JSON.stringify(bri)
+    expect(teks).toContain('20 Januari 2025')
+    expect(teks).toContain('"diskon"')
+    expect(teks).toContain(`"v":"TIDAK CUKUP","s":${GAYA_TANDA}`)
+    expect(lembar[2].baris.length).toBe(4)
+    expect(xlsxDariLembar(lembar).length).toBeGreaterThan(1000)
+  })
+})

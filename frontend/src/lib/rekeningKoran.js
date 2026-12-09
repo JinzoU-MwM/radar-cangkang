@@ -654,7 +654,7 @@ const serialExcel = tgl => {
   const [d, m, y] = String(tgl).split('/').map(Number)
   return y ? (Date.UTC(y, m - 1, d) - Date.UTC(1899, 11, 30)) / 86400000 : null
 }
-const KOLOM_XL = 'ABCDEFGH'
+const KOLOM_XL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 function sheetXml(baris, lebar, beku = 1) {
   const sel = (v, r, c) => {
     const ref = KOLOM_XL[c] + r
@@ -706,15 +706,35 @@ export function barisExcel(bagian, { berkas = [], dibuat = new Date(), opsi = {}
   }
   return lembar
 }
-export function berkasXlsx(bagian, info = {}) {
-  const lembar = barisExcel(bagian, info)
+export const berkasXlsx = (bagian, info = {}) => xlsxDariLembar(barisExcel(bagian, info))
+// Warna latar sel (ARGB) untuk menandai kelompok baris, mis. transaksi per keberangkatan di tab Penggabungan.
+export const WARNA_XL = ['FFFFFF00', 'FFFFC000', 'FF00B0F0', 'FF92D050', 'FFFF99CC', 'FFB4A7D6', 'FFF4B183', 'FF8EA9DB']
+export const gayaWarna = (i, teks = false) => 5 + 2 * (((i % WARNA_XL.length) + WARNA_XL.length) % WARNA_XL.length) + (teks ? 1 : 0)
+export const GAYA_TANDA = 5 + 2 * WARNA_XL.length
+function stylesXml() {
+  const fills = ['<fill><patternFill patternType="none"/></fill>', '<fill><patternFill patternType="gray125"/></fill>',
+    ...WARNA_XL.map(w => `<fill><patternFill patternType="solid"><fgColor rgb="${w}"/><bgColor indexed="64"/></patternFill></fill>`)]
+  const xf = ['<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>', '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>',
+    '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>', '<xf numFmtId="3" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>',
+    '<xf numFmtId="3" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/>',
+    ...WARNA_XL.flatMap((_, i) => [`<xf numFmtId="3" fontId="0" fillId="${i + 2}" borderId="0" xfId="0" applyNumberFormat="1" applyFill="1"/>`,
+      `<xf numFmtId="0" fontId="0" fillId="${i + 2}" borderId="0" xfId="0" applyFill="1"/>`]),
+    '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>']
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/></numFmts>'
+    + '<fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFC00000"/><name val="Calibri"/></font></fonts>'
+    + `<fills count="${fills.length}">${fills.join('')}</fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>`
+    + `<cellXfs count="${xf.length}">${xf.join('')}</cellXfs></styleSheet>`
+}
+// Berkas .xlsx dari daftar lembar { nama, baris, lebar, beku }; dipakai juga oleh tab Penggabungan.
+export function xlsxDariLembar(lembar) {
   const f = {
     '[Content_Types].xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${lembar.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`,
     '_rels/.rels': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
     'xl/workbook.xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${lembar.map((l, i) => `<sheet name="${xmlAman(l.nama)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets><calcPr fullCalcOnLoad="1"/></workbook>`,
     'xl/_rels/workbook.xml.rels': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${lembar.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${lembar.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
-    // Gaya: 0 biasa, 1 tebal, 2 tanggal dd/mm/yyyy, 3 angka #,##0, 4 angka tebal.
-    'xl/styles.xml': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="3" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="3" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/></cellXfs></styleSheet>',
+    // Gaya: 0 biasa, 1 tebal, 2 tanggal dd/mm/yyyy, 3 angka #,##0, 4 angka tebal, lalu per warna WARNA_XL[i]:
+    // 5 + 2i angka berlatar warna, 6 + 2i teks berlatar warna; terakhir teks tebal merah (tanda). Lihat gayaWarna/GAYA_TANDA.
+    'xl/styles.xml': stylesXml(),
   }
   lembar.forEach((l, i) => { f[`xl/worksheets/sheet${i + 1}.xml`] = sheetXml(l.baris, l.lebar, l.beku) })
   return zipSync(Object.fromEntries(Object.entries(f).map(([k, v]) => [k, strToU8(v)])))
