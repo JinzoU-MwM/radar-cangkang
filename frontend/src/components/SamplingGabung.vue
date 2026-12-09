@@ -5,7 +5,7 @@
 // keberangkatan, kotak ringkasan di kanan), dan kiriman ke tab Invoice. Data tetap di browser.
 import { computed, reactive, ref } from 'vue'
 import { rupiah, xlsxDariLembar, WARNA_XL, bacaCsv, parseAngka, SAMPLING, POLA_BULAT } from '../lib/rekeningKoran.js'
-import { GABUNG, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, bacaRekap, totalRekap, teksDariTabel, teksDariPdf, trxDariExcel, trxDariHasil, daftarBank, gabungKeberangkatan, lembarGabung, warnaKeberangkatan, keteranganStatus, tanggalNama, STATUS } from '../lib/penggabungan.js'
+import { GABUNG, namaGrup, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, bacaRekap, totalRekap, teksDariTabel, teksDariPdf, trxDariExcel, trxDariHasil, daftarBank, gabungKeberangkatan, lembarGabung, warnaKeberangkatan, keteranganStatus, tanggalNama, STATUS } from '../lib/penggabungan.js'
 
 const props = defineProps({ hasil: { type: Object, default: null } })
 const emit = defineEmits(['ke-invoice'])
@@ -148,6 +148,8 @@ const hasilGabung = computed(() => trxPakai.value.length && rekap.value.length ?
 const warna = computed(() => warnaKeberangkatan(hasilGabung.value))
 const warnaCss = h => { const i = warna.value.get(h.tgl); return i == null ? null : { background: '#' + WARNA_XL[i % WARNA_XL.length].slice(2) } }
 const cocok = computed(() => hasilGabung.value.filter(h => h.status === 'cocok'))
+// Nama grup dari bulan Hijriah keberangkatan (Grup Rajab, Grup Safar 1, ...), dipakai sebagai "Tagihan ke" invoice.
+const grup = computed(() => namaGrup(hasilGabung.value))
 // Total pendapatan laporan keuangan (opsional): hasil tetap tampil semua, hanya diberi info bila melebihi.
 const cekTotal = computed(() => cekPendapatan(hasilGabung.value, parseAngka(totalPendapatan.value), pakaiSampel.value ? persenSampel.value : 0))
 const buka = ref(null)
@@ -162,7 +164,7 @@ function unduh() {
 }
 const iso = t => { const m = String(t).match(/^(\d{2})\/(\d{2})\/(\d{4})$/); return m ? `${m[3]}-${m[2]}-${m[1]}` : '' }
 function keInvoice() {
-  emit('ke-invoice', cocok.value.map(h => ({ tanggal: iso(h.tgl), uraian: `Paket Umrah ${tanggalNama(h.tgl)}`, pax: h.pax, harga: String(h.harga), diskon: String(h.diskon || ''),
+  emit('ke-invoice', cocok.value.map(h => ({ kepada: grup.value.get(h.tgl) || '', tanggal: iso(h.tgl), uraian: `Paket Umrah ${tanggalNama(h.tgl)}`, pax: h.pax, harga: String(h.harga), diskon: String(h.diskon || ''),
     bayar: h.rows.map(r => ({ tanggal: iso(r.tgl), ket: r.bank, nominal: String(r.nominal) })) })))
 }
 </script>
@@ -261,7 +263,7 @@ function keInvoice() {
             <template v-for="h in hasilGabung" :key="h.tgl">
               <tr :class="{ mati: h.status === 'dilewati' }">
                 <td><span class="warna" :style="warnaCss(h)" aria-hidden="true"></span></td>
-                <td class="nw"><button type="button" class="link" :disabled="!h.rows.length" @click="buka = buka === h.tgl ? null : h.tgl">{{ tanggalNama(h.tgl) }}</button></td>
+                <td class="nw"><button type="button" class="link" :disabled="!h.rows.length" @click="buka = buka === h.tgl ? null : h.tgl">{{ tanggalNama(h.tgl) }}</button><div v-if="grup.get(h.tgl)" class="small muted">{{ grup.get(h.tgl) }}</div></td>
                 <td class="rp">{{ h.pax }}</td>
                 <td class="rp">{{ h.harga ? rupiah(h.harga) : '' }}</td>
                 <td class="rp">{{ h.target ? rupiah(h.target) : '' }}</td>
