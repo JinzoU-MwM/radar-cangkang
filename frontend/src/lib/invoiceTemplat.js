@@ -105,14 +105,16 @@ export function blokBawah(baris) {
   return { y0, y1 }
 }
 
-// Ruang kosong untuk mutasi rekening (pt), berjarak dari tabel di atasnya dan kotak di kanannya: di bawah baris rincian, dari kiri tabel sampai sebelum kotak Diskon/Jumlah
+// Ruang kosong untuk mutasi rekening (pt), berjarak dari tabel di atasnya dan kotak di kanannya: di bawah garis bawah
+// kotak Jumlah Terbayar, dari kiri tabel sampai sebelum kotak Diskon/Jumlah
 // Terbayar (kiriKotak, pt; tanpa itu 40 pt sebelum angka diskon), dan di atas footer (atasFooter, pt).
 export function areaMutasi(bidang, { kiriKotak, atasFooter } = {}) {
   const rinci = bidang.filter(f => ['no', 'uraian', 'pax', 'harga', 'subtotal'].includes(f.kunci))
   if (!rinci.length) return null
   const ukuran = Math.max(...rinci.map(f => f.size))
   const x0 = Math.min(...bidang.filter(f => f.kunci === 'kepada' || f.kunci === 'no').map(f => f.x0))
-  const y0 = Math.max(...rinci.map(f => f.y)) + ukuran * 1.6 + 12
+  // Mulai di bawah baris terakhir tabel, termasuk Diskon dan Jumlah Terbayar.
+  const y0 = Math.max(...rinci.map(f => f.y), ...bidang.filter(f => f.kunci === 'diskon' || f.kunci === 'total').map(f => f.y)) + ukuran * 1.6 + 12
   const diskon = bidang.find(f => f.kunci === 'diskon')
   const x1 = (kiriKotak || (diskon ? diskon.x0 - 40 : x0 + 200)) - 20
   const y1 = (atasFooter || y0 + 300) - 8

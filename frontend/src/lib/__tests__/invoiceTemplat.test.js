@@ -75,7 +75,7 @@ describe('tema invoice dari contoh PDF', () => {
     expect(blokBawah(baris)).toEqual({ y0: 600, y1: 699 })
     expect(blokBawah(new Array(10).fill(false))).toBe(null)
     const a = areaMutasi(petaTemplat(ITEMS), { kiriKotak: 252, atasFooter: 700 })
-    expect(a).toEqual({ x0: 81, x1: 232, y0: 276, y1: 692 })
+    expect(a).toEqual({ x0: 81, x1: 232, y0: 334, y1: 692 })
     expect(areaMutasi(petaTemplat(ITEMS), { kiriKotak: 120, atasFooter: 700 })).toBe(null)
   })
 
