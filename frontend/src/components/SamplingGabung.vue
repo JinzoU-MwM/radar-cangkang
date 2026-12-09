@@ -4,6 +4,7 @@
 // Logika di lib/penggabungan.js. Hasil: tabel per keberangkatan, Excel "Hasil penggabungan" (sel Credit diwarnai per
 // keberangkatan, kotak ringkasan di kanan), dan kiriman ke tab Invoice. Data tetap di browser.
 import { computed, reactive, ref, watch } from 'vue'
+import { AKSEN_TERIMA } from '../lib/bacaBerkas.js'
 import { rupiah, xlsxDariLembar, WARNA_XL, bacaCsv, parseAngka, SAMPLING, POLA_BULAT } from '../lib/rekeningKoran.js'
 import { GABUNG, invoiceGabung, namaGrup, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, bacaRekap, totalRekap, teksDariTabel, teksDariPdf, trxDariExcel, trxDariHasil, JENIS, daftarBank, gabungKeberangkatan, lembarGabung, warnaKeberangkatan, keteranganStatus, tanggalNama, STATUS, kelompokKurang, cobaPilih } from '../lib/penggabungan.js'
 
@@ -12,7 +13,7 @@ const props = defineProps({ hasil: { type: Object, default: null }, nama: { type
 // Tab HPP membaca sisi debit (sheet HPP, kolom Debit); tab Pendapatan sisi kredit.
 const jenis = computed(() => props.nama === 'HPP' ? 'hpp' : 'pendapatan')
 const J = computed(() => JENIS[jenis.value])
-const emit = defineEmits(['ke-invoice', 'invoice', 'mutasi'])
+const emit = defineEmits(['ke-invoice', 'invoice', 'mutasi', 'rekening-asli'])
 
 // Mutasi: Excel hasil sampling yang diunggah, atau hasil tab Rekening Koran.
 const sumber = ref(''), namaBerkas = ref(''), err = ref(''), trxExcel = ref([]), memuat = ref('')
@@ -22,15 +23,20 @@ const trx = computed(() => sumber.value === 'tab' ? trxDariHasil(props.hasil, je
 watch(() => !!props.hasil, ada => { if (ada && sumber.value !== 'excel') sumber.value = 'tab'; else if (!ada && sumber.value === 'tab') sumber.value = '' }, { immediate: true })
 const banks = computed(() => daftarBank(trx.value))
 const ringkasBank = computed(() => banks.value.map(b => { const r = trx.value.filter(x => x.bank === b); return { bank: b, n: r.length, total: r.reduce((s, x) => s + x.nominal, 0) } }))
+// Rekening koran asli (PDF, scan, foto, CSV, atau Excel bank) diteruskan ke tab Rekening Koran untuk dibaca dan
+// disaring dulu; Excel unduhan tab Rekening Koran langsung dipakai di sini.
 async function unggahExcel(e) {
   const file = e.target.files?.[0]
   e.target.value = ''
   if (!file) return
   err.value = ''; memuat.value = `Membaca ${file.name}…`
   try {
-    const { default: bacaSemua } = await import('read-excel-file/browser')
-    const rows = trxDariExcel(await bacaSemua(file), jenis.value)
-    if (!rows.length) throw new Error(`Tidak ada sheet ${J.value.nama} (kolom Tanggal dan ${J.value.kolom}) di berkas ini. Pakai Excel unduhan tab Rekening Koran.`)
+    let rows = []
+    if (/\.xlsx$/i.test(file.name)) {
+      const { default: bacaSemua } = await import('read-excel-file/browser')
+      rows = trxDariExcel(await bacaSemua(file), jenis.value)
+    }
+    if (!rows.length) { emit('rekening-asli', file); return }
     trxExcel.value = rows
     namaBerkas.value = file.name
     berkasUnggah = file
@@ -47,18 +53,14 @@ function bacaTeks() {
 const tambahBaris = () => rekap.value.push({ tgl: '', pax: '', pakai: true })
 // Unggah rekap (PDF, gambar, Excel, CSV, TXT): isinya diubah jadi teks di kotak tempel, lalu tabel terisi otomatis
 // (tanggal keberangkatan dan jumlah jamaah). Gambar dan PDF tanpa teks (hasil scan / tangkapan layar) dibaca dengan
-// OCR di browser (tesseract.js, berkasnya dari server sendiri); gambarnya tidak dikirim ke mana pun.
+// OCR di browser (lib/ocr.js: tesseract.js, berkasnya dari server sendiri); gambarnya tidak dikirim ke mana pun.
 const namaRekap = ref(''), errRekap = ref(''), prosesRekap = ref('')
 let ocr = null
 // Gambar dibaca tiga kali (asli, abu-abu kontras tinggi, dan abu-abu khusus angka); jamaah per keberangkatan hanya
 // dipakai bila minimal dua pembacaan sepakat (lib/penggabungan.js satukanBacaan), selain itu ditandai untuk diisi.
 async function ocrKanvas(kanvas) {
-  if (!ocr) {
-    prosesRekap.value = 'Menyiapkan pembaca gambar (sekali, sekitar 7 MB)…'
-    const { createWorker } = await import('tesseract.js')
-    const dasar = new URL(`./${__OCR__}/`, document.baseURI).href
-    ocr = await createWorker('eng', 1, { workerPath: dasar + 'worker.min.js', corePath: dasar, langPath: dasar.replace(/\/$/, ''), gzip: true })
-  }
+  // Pekerja OCR dipakai bersama tab Rekening Koran (lib/ocr.js).
+  if (!ocr) ocr = await (await import('../lib/ocr.js')).pekerjaOcr(m => { prosesRekap.value = m })
   const abu = olah(kanvas, 'grayscale(1) contrast(1.6)')
   prosesRekap.value = 'Membaca gambar (1/3)…'
   const biasa = (await ocr.recognize(kanvas)).data.text
@@ -197,7 +199,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
       <div class="baris">
         <div class="sumber" role="tablist" aria-label="Sumber mutasi">
           <button type="button" role="tab" :aria-selected="String(sumber === 'tab')" :class="{ on: sumber === 'tab' }" :disabled="!hasil" @click="sumber = 'tab'">Dari rekening koran</button>
-          <label :class="['unggah-excel', { on: sumber === 'excel' }]">Unggah Excel rekening koran<input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" @change="unggahExcel"></label>
+          <label :class="['unggah-excel', { on: sumber === 'excel' }]">Unggah rekening koran<input type="file" :accept="AKSEN_TERIMA" @change="unggahExcel"></label>
         </div>
         <span v-if="memuat" class="small muted">{{ memuat }}</span>
       </div>

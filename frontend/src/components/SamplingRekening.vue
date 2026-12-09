@@ -1,10 +1,12 @@
 <script setup>
-// Sampling (tab Rekomendasi): unggah rekening koran (PDF teks, CSV, atau Excel; banyak berkas, bisa seret-lepas),
+// Sampling (tab Rekomendasi): unggah rekening koran (PDF teks atau hasil scan, foto/gambar, CSV, atau Excel; banyak
+// berkas, bisa seret-lepas; dibaca lib/bacaBerkas.js),
 // saring transaksinya, hasilnya teks untuk Notepad: PENDAPATAN (tanggal, remark, credit) dan HPP (tanggal, remark,
 // debit). Sampel diarahkan ke persentase masing-masing total pendapatan dan total HPP yang diinput (bawaan 50%). Dibaca seluruhnya di browser
 // (lib/rekeningKoran.js); berkas tidak dikirim ke server.
 import { computed, ref, watch } from 'vue'
-import { SAMPLING, KATEGORI_HPP, KATEGORI_BEBAN, POLA_BULAT, susunBaris, bacaRekening, trxDariTabel, bacaCsv, deteksiBank, kopTeks, nomorRekening, akunDari, tebakTahun,
+import { bacaBerkasRekening, JENIS_DITERIMA, AKSEN_TERIMA } from '../lib/bacaBerkas.js'
+import { SAMPLING, KATEGORI_HPP, KATEGORI_BEBAN, POLA_BULAT, akunDari, saldoTahun, cocokLapkeu,
   saringSampling, pilihTarget, pilihPerPos, urutkan, notepadSampling, berkasXlsx, periksaRekening, ringkasPeriksa, rincianBuang, buangGanda, bulanKosong, namaBulan, rupiah, parseAngka } from '../lib/rekeningKoran.js'
 
 // Nominal minimal diketik (mis. 5.000.000); kosong atau tidak terbaca = 0, semua nominal yang bulat masuk.
@@ -55,49 +57,20 @@ const seret = ref(false)
 const tersalin = ref(false)
 let nomor = 0
 
-const DITERIMA = /\.(pdf|csv|txt|xlsx)$/i
-
-async function bacaPdf(file) {
-  const pdfjs = await import('pdfjs-dist')
-  pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default
-  const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), password: sandi.value || undefined }).promise
-  const items = []
-  for (let p = 1; p <= doc.numPages; p++) {
-    const c = await (await doc.getPage(p)).getTextContent()
-    for (const it of c.items) items.push({ str: it.str, x: it.transform[4], y: it.transform[5], page: p })
-  }
-  const baris = susunBaris(items)
-  const semua = baris.map(b => b.text).join('\n')
-  const { trx, info } = bacaRekening(baris, { tahun: tebakTahun(semua) })
-  // Bank dan nomor rekening dari isi kop rekening koran dulu; nama berkas hanya cadangan.
-  return { bank: deteksiBank(kopTeks(baris)) || deteksiBank(file.name.toUpperCase().replace(/[_.-]/g, ' ')),
-    rekening: nomorRekening(kopTeks(baris)) || nomorRekening(file.name), trx, info }
-}
-
-async function bacaTabel(file) {
-  let rows
-  if (/\.xlsx$/i.test(file.name)) {
-    // read-excel-file v9: readSheet membaca sheet pertama sebagai baris (fungsi bawaan kini mengembalikan semua sheet).
-    const { readSheet } = await import('read-excel-file/browser')
-    rows = (await readSheet(file)).map(r => r.map(v => v ?? ''))
-  } else rows = bacaCsv(await file.text())
-  const teks = rows.slice(0, 15).map(r => r.join(' ')).join('\n')
-  return { bank: deteksiBank(kopTeks(rows.map(r => r.join(' ')))) || deteksiBank(file.name.toUpperCase().replace(/[_.-]/g, ' ')),
-    rekening: nomorRekening(kopTeks(rows.map(r => r.join(' ')))) || nomorRekening(file.name), trx: trxDariTabel(rows, { tahun: tebakTahun(teks) }), info: {} }
-}
+const DITERIMA = JENIS_DITERIMA
 
 async function baca(b) {
   memuat.value++
   try {
-    const r = /\.pdf$/i.test(b.nama) ? await bacaPdf(b.file) : await bacaTabel(b.file)
-    Object.assign(b, { bank: r.bank, rekening: r.rekening, jumlah: r.trx.length, trx: r.trx, terkunci: false,
+    const r = await bacaBerkasRekening(b.file, { sandi: sandi.value, lapor: m => { b.proses = m } })
+    Object.assign(b, { bank: r.bank, rekening: r.rekening, jumlah: r.trx.length, trx: r.trx, info: r.info, ocr: r.ocr, koreksi: r.koreksi, terkunci: false,
       periksa: r.trx.length ? periksaRekening(r.trx, r.info) : null,
-      galat: r.trx.length ? '' : 'Tidak ada transaksi terbaca. PDF hasil scan (gambar) belum didukung; coba unduh mutasi CSV/Excel.' })
+      galat: r.trx.length ? '' : 'Tidak ada transaksi terbaca: tabel mutasi (judul Tanggal, Debet/Kredit, Saldo) tidak ditemukan. Coba berkas lain (Excel/CSV dari internet banking) atau foto/scan yang lebih jelas dan tegak.' })
   } catch (e) {
     const terkunci = e?.name === 'PasswordException'
     Object.assign(b, { jumlah: 0, trx: [], terkunci, periksa: null,
       galat: terkunci ? 'PDF dikunci kata sandi: isi kata sandi lalu klik Baca ulang.' : `Gagal dibaca: ${e?.message || e}` })
-  }
+  } finally { b.proses = '' }
   memuat.value--
 }
 
@@ -107,7 +80,7 @@ async function tambah(files) {
   for (const f of files) {
     if (!DITERIMA.test(f.name)) continue
     berkas.value = berkas.value.filter(b => b.nama !== f.name)
-    const b = { id: ++nomor, nama: f.name, bank: '', rekening: '', jumlah: 0, trx: [], galat: '', terkunci: false, periksa: null, file: f }
+    const b = { id: ++nomor, nama: f.name, bank: '', rekening: '', jumlah: 0, trx: [], info: {}, ocr: 0, koreksi: 0, proses: '', galat: '', terkunci: false, periksa: null, file: f }
     berkas.value.push(b)
     baru.push(berkas.value.at(-1))
   }
@@ -120,6 +93,12 @@ function pilih(e) {
 function lepas(e) {
   seret.value = false
   tambah([...(e.dataTransfer?.files || [])])
+}
+// Transaksi dibetulkan di daftar berkas (nominal/arah baris yang saldonya putus): pemeriksaan dihitung ulang.
+function ubahTrx(b, t, kunci, v) {
+  t[kunci] = kunci === 'nominal' ? parseAngka(v) || 0 : v
+  t.dibetulkan = true
+  b.periksa = periksaRekening(b.trx, b.info)
 }
 const hapus = id => { berkas.value = berkas.value.filter(b => b.id !== id) }
 const kosongkan = () => { berkas.value = [] }
@@ -148,6 +127,16 @@ const kosongBank = computed(() => {
   return banks.map(bank => ({ bank, bulan: bulanKosong(trxUnik.value.filter(t => akunDari(t) === bank), dari.value, sampai.value) }))
     .filter(x => x.bulan.length)
 })
+// Cek saldo per rekening terhadap laporan keuangan (opsional): saldo awal dan akhir tahun periode yang diisi.
+const lapkeu = ref({})
+const tahunLapkeu = computed(() => Number(String(sampai.value || '').slice(0, 4)) || new Date().getFullYear())
+watch(perBank, list => { for (const [akun] of list) if (!lapkeu.value[akun]) lapkeu.value[akun] = { awal: '', akhir: '' } }, { immediate: true })
+const cekLapkeu = computed(() => perBank.value.map(([akun]) => {
+  const isi = lapkeu.value[akun] || { awal: '', akhir: '' }
+  const baca = saldoTahun(trxUnik.value.filter(t => akunDari(t) === akun), tahunLapkeu.value)
+  const banding = k => { const l = parseAngka(isi[k]); return l == null || isi[k] === '' ? null : { lapkeu: l, cocok: cocokLapkeu(baca[k], l), selisih: baca[k] == null ? null : baca[k] - l } }
+  return { akun, isi, baca, awal: banding('awal'), akhir: banding('akhir') }
+}))
 const kosong = computed(() => [...new Set(kosongBank.value.flatMap(x => x.bulan))].sort())
 const buang = computed(() => rincianBuang(trxUnik.value, opsi.value))
 const nBuang = computed(() => Object.values(buang.value.hitung).reduce((a, n) => a + n, 0))
@@ -194,7 +183,8 @@ const unduh = () => simpan(new Blob([teks.value], { type: 'text/plain;charset=ut
 const isiExcel = () => berkasXlsx(bagian.value, { berkas: berkas.value, opsi: opsi.value, kelengkapan: kelengkapan.value })
 const unduhExcel = () => simpan(new Blob([isiExcel()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'sampling-pendapatan-hpp.xlsx')
 // Untuk tab "Unduh semua dokumen": Excel hasil (null bila belum ada hasil).
-defineExpose({ dokumen: () => (berkas.value.length && siap.value ? isiExcel() : null) })
+// tambah: berkas rekening koran yang diunggah di tab lain (Pendapatan/Invoice) diteruskan ke sini.
+defineExpose({ dokumen: () => (berkas.value.length && siap.value ? isiExcel() : null), tambah })
 async function salin() {
   try { await navigator.clipboard.writeText(teks.value); tersalin.value = true; setTimeout(() => { tersalin.value = false }, 1500) } catch {}
 }
@@ -208,10 +198,10 @@ async function salin() {
 
     <div class="zona" :class="{ seret }" @dragover.prevent="seret = true" @dragleave.prevent="seret = false" @drop.prevent="lepas">
       <label class="unggah">
-        <input type="file" accept=".pdf,.csv,.txt,.xlsx" multiple class="sr-only" @change="pilih">
+        <input type="file" :accept="AKSEN_TERIMA" multiple class="sr-only" @change="pilih">
         <span>{{ memuat ? `Membaca ${memuat} berkas…` : 'Upload rekening koran' }}</span>
       </label>
-      <span class="small muted">Pilih banyak berkas sekaligus, atau seret berkas ke kotak ini. Berkas baru ditambahkan ke daftar. PDF e-statement (bukan scan), CSV, atau Excel (.xlsx).</span>
+      <span class="small muted">Pilih banyak berkas sekaligus, atau seret berkas ke kotak ini. Berkas baru ditambahkan ke daftar. PDF e-statement, PDF hasil scan, foto/gambar (JPG, PNG), CSV, atau Excel (.xlsx). Scan dan foto dibaca dengan OCR (sekitar 7 detik per halaman); angka yang salah baca dikoreksi dari saldo, sisanya ditandai untuk dicek.</span>
     </div>
     <div v-if="adaTerkunci" class="alat">
       <label for="smpsandi" class="small">Kata sandi PDF</label>
@@ -222,6 +212,22 @@ async function salin() {
       <span v-if="perBank.length">{{ perBank.map(([k, n]) => `${k} (${n} berkas)`).join(', ') }}</span>
       <span class="muted"> · terdeteksi otomatis per berkas, ubah di daftar berkas bila keliru</span>
       <span v-if="tanpaBank" class="err"> · {{ tanpaBank }} berkas belum ada banknya: isi di daftar berkas</span></p>
+    <details v-if="perBank.length" class="daftar small">
+      <summary><b>Cek saldo laporan keuangan</b> <span class="muted">(opsional: saldo awal dan akhir {{ tahunLapkeu }} per rekening, dari catatan kas dan setara kas)</span></summary>
+      <table class="berkas">
+        <tbody>
+          <tr v-for="c in cekLapkeu" :key="c.akun">
+            <td>{{ c.akun }}</td>
+            <td v-for="k in ['awal', 'akhir']" :key="k">
+              <label class="cek small">Saldo {{ k }} <input v-model="c.isi[k]" class="field angka" inputmode="numeric" placeholder="lapkeu" :aria-label="`Saldo ${k} laporan keuangan ${c.akun}`"></label>
+              <div class="small">terbaca {{ c.baca[k] == null ? '-' : rupiah(c.baca[k]) }}
+                <span v-if="c[k]" :class="c[k].cocok ? 'ok' : 'err'">{{ c[k].cocok ? 'COCOK' : c[k].selisih == null ? 'tidak terbaca' : `selisih ${rupiah(c[k].selisih)}` }}</span></div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <span class="muted">Saldo awal = saldo sebelum transaksi pertama {{ tahunLapkeu }}, saldo akhir = saldo transaksi terakhir {{ tahunLapkeu }} dari berkas yang diunggah. Bila tidak cocok, ada bulan yang belum diunggah, baris terlewat, atau angka salah baca.</span>
+    </details>
     <details v-if="berkas.length" class="daftar small" :open="adaMasalah">
       <summary>
         <b>{{ berkas.length }} berkas</b> · {{ nTrx.toLocaleString('id-ID') }} transaksi terbaca ·
@@ -238,24 +244,34 @@ async function salin() {
                 <input v-model="b.rekening" class="field rek" placeholder="no. rekening" :aria-label="`Nomor rekening ${b.nama}`"></td>
               <td class="num muted">{{ b.jumlah }} trx</td>
               <td :class="b.galat || b.periksa?.status === 'periksa' ? 'err' : b.periksa?.status === 'cocok' ? 'ok' : 'muted'">
-                {{ b.galat ? 'gagal dibaca' : b.periksa?.status === 'cocok' ? `COCOK ${b.periksa.cocok}/${b.periksa.diuji}` : b.periksa?.status === 'periksa' ? 'PERIKSA' : b.periksa ? 'tak bisa diperiksa' : 'membaca…' }}
+                {{ b.galat ? 'gagal dibaca' : b.periksa?.status === 'cocok' ? `COCOK ${b.periksa.cocok}/${b.periksa.diuji}` : b.periksa?.status === 'periksa' ? 'PERIKSA' : b.periksa ? 'tak bisa diperiksa' : (b.proses || 'membaca…') }}
+                <span v-if="b.ocr" class="muted"> · OCR{{ b.koreksi ? `, ${b.koreksi} dikoreksi` : '' }}</span>
               </td>
               <td><button type="button" class="btn kecil" :aria-label="`Hapus ${b.nama}`" @click="hapus(b.id)">Hapus</button></td>
             </tr>
-            <tr v-if="b.galat || b.periksa?.status === 'periksa'">
+            <tr v-if="b.galat || b.periksa?.status === 'periksa' || b.koreksi">
               <td></td>
               <td colspan="5" class="rinci">
                 <span v-if="b.galat" class="err">{{ b.galat }}</span>
                 <template v-else>
-                  <span class="err">{{ ringkasPeriksa(b.periksa) }}</span>
-                  <ul v-if="b.periksa.putus.length">
-                    <li v-for="(t, i) in b.periksa.putus.slice(0, 10)" :key="i">
-                      {{ t.tgl }} · {{ (t.ket || '').slice(0, 60) }} · {{ rupiah(t.nominal) }} ({{ t.arah === 'K' ? 'credit' : 'debit' }}):
-                      saldo tercetak {{ rupiah(t.saldo) }}, seharusnya {{ rupiah(t.harap) }}, selisih {{ rupiah(t.selisih) }}
-                    </li>
-                    <li v-if="b.periksa.putus.length > 10">dan {{ b.periksa.putus.length - 10 }} baris lain</li>
-                  </ul>
-                  <span class="muted">Saldo putus berarti ada transaksi terlewat atau salah baca di antara baris itu dan baris sebelumnya: cocokkan dengan rekening koran aslinya.</span>
+                  <span :class="b.periksa?.status === 'periksa' ? 'err' : 'ok'">{{ ringkasPeriksa(b.periksa) }}</span>
+                  <template v-if="b.periksa?.putus.length">
+                    <p class="small">Baris yang saldonya tidak nyambung (cocokkan dengan dokumen asli; nominal dan arah bisa dibetulkan di sini):</p>
+                    <ul class="betul">
+                      <li v-for="(t, i) in b.periksa.putus.slice(0, 15)" :key="i">
+                        {{ t.tgl }} · {{ (t.ket || '').slice(0, 50) }} ·
+                        <input :value="t.asal.nominal.toLocaleString('id-ID')" class="field angka" inputmode="numeric" :aria-label="`Nominal ${t.tgl}`" @change="ubahTrx(b, t.asal, 'nominal', $event.target.value)">
+                        <select :value="t.asal.arah" class="field pilih" :aria-label="`Arah ${t.tgl}`" @change="ubahTrx(b, t.asal, 'arah', $event.target.value)"><option value="K">kredit</option><option value="D">debit</option></select>
+                        <span class="muted">saldo tercetak {{ rupiah(t.saldo) }}, seharusnya {{ rupiah(t.harap) }} (selisih {{ rupiah(t.selisih) }})</span>
+                      </li>
+                      <li v-if="b.periksa.putus.length > 15">dan {{ b.periksa.putus.length - 15 }} baris lain</li>
+                    </ul>
+                    <span class="muted">Saldo putus berarti ada transaksi terlewat (mis. terpotong di hasil scan) atau angka salah baca di antara baris itu dan baris sebelumnya.</span>
+                  </template>
+                  <details v-if="b.koreksi" class="small">
+                    <summary>{{ b.koreksi }} angka hasil OCR dikoreksi otomatis dari rantai saldo</summary>
+                    <ul><li v-for="(t, i) in b.trx.filter(x => x.koreksi)" :key="i">{{ t.tgl }} · {{ (t.ket || '').slice(0, 50) }} · {{ t.koreksi }}</li></ul>
+                  </details>
                 </template>
               </td>
             </tr>
@@ -422,4 +438,5 @@ header p{margin:0}
 .num{text-align:right;font-family:var(--f-data)}
 .ring th.num{text-align:right}
 .hasil{width:100%;min-height:420px;font:12.5px/1.45 var(--f-mono);background:var(--sheet);color:var(--ink);border:1px solid var(--rule);border-radius:6px;padding:10px;white-space:pre;overflow:auto}
+.betul{margin:6px 0 0;padding-left:18px;display:grid;gap:4px}.betul input{width:120px;margin:0 4px}.betul select{margin:0 4px}
 </style>

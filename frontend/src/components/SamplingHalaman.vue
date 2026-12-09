@@ -47,6 +47,9 @@ async function unduhSemua() {
   } catch (e) { errZip.value = e.message || String(e) } finally { sibukZip.value = false }
 }
 function bukaUnduh() { tab.value = 'unduh'; periksaZip() }
+// Rekening koran asli yang diunggah di tab Pendapatan: dibaca di tab Rekening Koran (OCR, saringan, pemeriksaan
+// saldo), lalu dikirim lagi ke Pendapatan lewat tombol Kirim.
+async function keRekening(file) { tab.value = 'rk'; await rRk.value?.tambah?.([file]) }
 function keInvoice(daftar) { kiriman.value = { daftar, waktu: Date.now() }; tab.value = 'invoice' }
 const nHasil = computed(() => hasil.value?.pendapatan?.rows?.length || 0)
 // Keterangan singkat di bawah nama tab: apa yang sudah siap dipakai langkah berikutnya.
@@ -73,7 +76,7 @@ const selesai = k => (k === 'rk' ? nHasil.value > 0 : k === 'gabung' ? invoiceGa
       </button>
     </div>
     <SamplingRekening ref="rRk" v-show="tab === 'rk'" @hasil="hasil = $event" @lanjut="tab = 'gabung'" />
-    <SamplingGabung ref="rGabung" v-show="tab === 'gabung'" nama="Pendapatan" :hasil="hasil" @ke-invoice="keInvoice" @invoice="invoiceGabung = $event" @mutasi="mutasi = $event" />
+    <SamplingGabung ref="rGabung" v-show="tab === 'gabung'" nama="Pendapatan" :hasil="hasil" @ke-invoice="keInvoice" @invoice="invoiceGabung = $event" @mutasi="mutasi = $event" @rekening-asli="keRekening" />
     <SamplingInvoice ref="rInvoice" v-show="tab === 'invoice'" :hasil="hasil" :kiriman="kiriman" :dari-gabung="invoiceGabung" :mutasi="mutasi" @jumlah="nInvoice = $event" />
     <section v-show="tab === 'unduh'" class="kartu-unduh">
       <b>Unduh semua dokumen</b>

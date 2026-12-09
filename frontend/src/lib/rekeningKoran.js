@@ -64,7 +64,7 @@ export const KECUALI_RX = /PINDAH\s*BUK(?:U|(?![A-Z]))|PEMINDAHBUKUAN|PEMINDAHAN
 // Transaksi haji (paket haji, haji plus/furoda, pelunasan haji) tidak dimasukkan: sampling hanya untuk umroh.
 export const HAJI_RX = /\bHAJ(?:I|J)\b|\bHAJIPLUS\b|FURODA|FURADA/i
 export const REFUND_RX = /REFUND|PENGEMBALIAN|RETUR\b|REVERSAL|\bREVERSE\b/i
-const BUKAN_TRX_RX = /SALDO\s*AWAL|SALDO\s*AKHIR|SALDO\s*PENUTUP|OPENING\s*BALANCE|CLOSING\s*BALANCE|BEGINNING\s*BALANCE/i
+const BUKAN_TRX_RX = /SALDO\s*(?:RII?L\s*)?AWAL|SALDO\s*PEMBUKAAN|SALDO\s*(?:RII?L\s*)?AKHIR|SALDO\s*PENUTUP|OPENING\s*BALANCE|CLOSING\s*BALANCE|BEGINNING\s*BALANCE/i
 const KEPALA_RX = /^(TANGGAL|TGL|DATE|KETERANGAN|URAIAN|DESCRIPTION|HALAMAN|PAGE|BERSAMBUNG|NO\.?\s*REKENING|NOMOR\s*REKENING|PERIODE|MATA\s*UANG|CATATAN|MUTASI|SALDO\b|TOTAL|JUMLAH)/i
 
 const BANK = [
@@ -232,11 +232,11 @@ export function susunBaris(items, toleransi = 2.5) {
 export const trxDariBaris = (baris, opsi) => bacaRekening(baris, opsi).trx
 
 // Total mutasi yang tercetak di rekening koran (mis. "MUTASI CR : 1,000.00", "Total Transaksi Kredit 1.000,00").
-const TOTAL_RX = /(?:TOTAL\s+(?:TRANSAKSI\s+|MUTASI\s+)?|MUTASI\s+|JUMLAH\s+)(KREDIT|CREDIT|CR|DEBET|DEBIT|DB)\b\s*:?\s*(?:RP\.?\s*)?([\d.,]{4,})/gi
+const TOTAL_RX = /(?:TOTAL\s+(?:TRANSAKSI\s+|MUTASI\s+)?|MUTASI\s+|JUMLAH\s+)(KREDIT|CREDIT|CR|DEBET|DEBIT|DB)\b\s*(?:\([^)]*\)\s*)?:?\s*(?:RP\.?\s*)?([\d.,]{4,})/gi
 function catatSaldo(text, info) {
   const a = nominalDi(text)
   if (!a.length) return null
-  const awal = /AWAL|OPENING|BEGINNING/i.test(text), akhir = /AKHIR|PENUTUP|CLOSING/i.test(text)
+  const awal = /AWAL|PEMBUKAAN|OPENING|BEGINNING/i.test(text), akhir = /AKHIR|PENUTUP|CLOSING/i.test(text)
   if (awal && info.saldoAwal == null) info.saldoAwal = a[0].v
   if (akhir) info.saldoAkhir = a.at(-1).v
   return awal ? a[0].v : null
@@ -257,6 +257,9 @@ export function bacaRekening(baris, { tahun = null } = {}) {
     const page = typeof b === 'string' ? 0 : b.page
     const tg = bacaTanggal(text, tahun)
     if (!tg) {
+      // Periode kop ("Periode : 01/01/2024 s/d 30/01/2024"): total dan saldo akhir kop hanya berlaku sampai tanggal itu.
+      const per = /PERIODE[^\d]{0,20}(\d{1,2}[/-]\d{1,2}[/-]\d{4})\s*(?:S\s*\/?\s*D|SD|SAMPAI|HINGGA|-|TO)\s*(\d{1,2}[/-]\d{1,2}[/-]\d{4})/i.exec(text)
+      if (per && !info.sampai) info.sampai = bacaTanggal(per[2])?.tgl || null
       for (const m of text.matchAll(TOTAL_RX)) {
         const v = parseAngka(m[2])
         if (v == null) continue
@@ -320,7 +323,7 @@ const hapusNominal = s => String(s).replace(NOMINAL_RX, ' ').replace(/(?<![\w/])
 
 // Tabel (CSV/Excel, baris pertama yang memuat kepala kolom) → transaksi.
 const KOLOM = {
-  tgl: /^(TANGGAL|TGL|DATE|TRANSACTION DATE|TANGGAL TRANSAKSI|POSTING DATE|TGL\.? TRANSAKSI)/i,
+  tgl: /^(TANGGAL|TGL|DATE|WAKTU|TRANSACTION DATE|TANGGAL TRANSAKSI|POSTING DATE|TGL\.? TRANSAKSI)/i,
   ket: /(KETERANGAN|URAIAN|DESCRIPTION|DESKRIPSI|REMARK|DETAIL|TRANSAKSI$)/i,
   db: /^(DEBET|DEBIT|DB|DR|MUTASI DEBET|MUTASI DEBIT|WITHDRAWAL|PENARIKAN|KELUAR)/i,
   cr: /^(KREDIT|CREDIT|CR|KR|MUTASI KREDIT|DEPOSIT|SETORAN|MASUK)$/i,
@@ -857,15 +860,21 @@ export function periksaRekening(trx, info = {}) {
   if (rows.length > 1 && tglKunci(rows[0].tgl) > tglKunci(rows.at(-1).tgl)) rows = [...rows].reverse()
   let jalan = info?.saldoAwal ?? null, diuji = 0, cocok = 0, K = 0, D = 0
   const putus = [], tanpaArah = []
-  for (const t of rows) {
-    if (t.arah === 'K') K += t.nominal
-    else if (t.arah === 'D') D += t.nominal
+  // Total/saldo akhir kop hanya untuk transaksi dalam periode kop (rekening koran kadang mencetak sesudahnya juga).
+  // Batasnya baris yang saldonya sama dengan saldo akhir kop (bila ada), selain itu tanggal akhir periode.
+  const sampai = info?.sampai ? tglKunci(info.sampai) : null
+  let iAkhir = -1
+  if (info?.saldoAkhir != null) rows.forEach((t, i) => { if (t.saldo != null && Math.abs(t.saldo - info.saldoAkhir) < 1) iAkhir = i })
+  for (const [i, t] of rows.entries()) {
+    const masuk = iAkhir >= 0 ? i <= iAkhir : !sampai || tglKunci(t.tgl) <= sampai
+    if (t.arah === 'K') { if (masuk) K += t.nominal }
+    else if (t.arah === 'D') { if (masuk) D += t.nominal }
     else tanpaArah.push(t)
     if (jalan != null && t.saldo != null && t.arah) {
       diuji++
       const harap = jalan + (t.arah === 'K' ? t.nominal : -t.nominal)
       if (Math.abs(harap - t.saldo) < 1) cocok++
-      else putus.push({ ...t, harap, selisih: t.saldo - harap })
+      else putus.push({ ...t, harap, selisih: t.saldo - harap, asal: t })
     }
     if (t.saldo != null) jalan = t.saldo
     else if (jalan != null && t.arah) jalan += t.arah === 'K' ? t.nominal : -t.nominal
@@ -882,6 +891,40 @@ export function periksaRekening(trx, info = {}) {
   return { status: masalah ? 'periksa' : diuji || cek.length ? 'cocok' : 'tak-teruji', diuji, cocok, putus, tanpaArah, cek, totalK: K, totalD: D }
 }
 
+// Rantai saldo untuk hasil OCR (PDF scan, foto): angka yang salah baca dikoreksi dari saldo tetangganya. Bila saldo
+// baris ini nyambung ke baris berikutnya (atau ke saldo akhir), nominalnya = selisih saldo dengan baris sebelumnya
+// (arahnya ikut); bila saldo baris ini yang salah baca, saldo dihitung dari baris sebelumnya ± nominal asalkan
+// nyambung ke baris berikutnya. Baris yang dikoreksi diberi `koreksi` (teks singkat); yang tetap putus dibiarkan untuk
+// diperiksa (periksaRekening).
+export function koreksiSaldo(trx, info = {}) {
+  const t = (trx || []).map(x => ({ ...x }))
+  if (t.length > 1 && tglKunci(t[0].tgl) > tglKunci(t.at(-1).tgl)) t.reverse()
+  const nyambung = (p, x) => p != null && x.saldo != null && x.nominal != null && (x.arah === 'K'
+    ? Math.abs(p + x.nominal - x.saldo) < 1 : x.arah === 'D' ? Math.abs(p - x.nominal - x.saldo) < 1 : Math.abs(Math.abs(x.saldo - p) - x.nominal) < 1)
+  const bulat = n => Math.round(n * 100) / 100
+  // Koreksi hanya bila angka baru mirip angka terbaca (jumlah digit sama, beda paling banyak 2 digit): salah baca OCR
+  // biasanya satu-dua angka (2↔8, 6↔5). Beda jauh berarti ada yang lain salah (baris terlewat), dibiarkan untuk diperiksa.
+  const digit = n => String(Math.round(Math.abs(n) * 100))
+  const mirip = (a, b) => { const x = digit(a), y = digit(b); return x.length === y.length && [...x].filter((c, i) => c !== y[i]).length <= 2 }
+  // Dua putaran: salah baca yang berurutan (saldo baris ini dan baris berikutnya) baru bisa dikoreksi setelah
+  // tetangganya benar.
+  for (let putaran = 0; putaran < 2; putaran++) for (let i = 0; i < t.length; i++) {
+    const x = t[i], p = i ? t[i - 1].saldo : info?.saldoAwal ?? null, n = t[i + 1]
+    if (p == null || x.saldo == null || nyambung(p, x)) continue
+    const saldoBenar = n ? nyambung(x.saldo, n) : info?.saldoAkhir != null && Math.abs(info.saldoAkhir - x.saldo) < 1
+    if (saldoBenar) {
+      const d = bulat(x.saldo - p)
+      if (Math.abs(d) < 1 || (x.nominal != null && !mirip(x.nominal, d))) continue
+      x.koreksi = x.koreksi || `nominal terbaca ${rupiah(x.nominal ?? 0)}, dari selisih saldo ${rupiah(Math.abs(d))}`
+      x.nominal = Math.abs(d); x.arah = d > 0 ? 'K' : 'D'
+    } else if (x.arah && x.nominal != null) {
+      const s = bulat(p + (x.arah === 'K' ? x.nominal : -x.nominal))
+      if (mirip(s, x.saldo) && (n ? nyambung(s, n) : true)) { x.koreksi = x.koreksi || `saldo terbaca ${rupiah(x.saldo)}, dihitung ${rupiah(s)}`; x.saldo = s }
+    }
+  }
+  return t
+}
+
 const NAMA_CEK = { akhir: 'saldo akhir', kredit: 'total kredit', debit: 'total debit' }
 // Ringkasan satu baris untuk kepala Notepad dan daftar berkas.
 export function ringkasPeriksa(p) {
@@ -893,3 +936,16 @@ export function ringkasPeriksa(p) {
   if (!bagian.length) return 'saldo per baris tidak tercetak, kesinambungan tidak bisa diperiksa'
   return (p.status === 'cocok' ? 'COCOK: ' : 'PERIKSA: ') + bagian.join('; ')
 }
+
+// Saldo awal dan akhir tahun per rekening dari transaksi terbaca, untuk dicocokkan dengan laporan keuangan (kas dan
+// setara kas). Awal = saldo sebelum transaksi pertama tahun itu, akhir = saldo transaksi terakhir s.d. 31 Desember.
+// Laporan keuangan dibulatkan ke rupiah, jadi dianggap cocok bila selisihnya kurang dari Rp1.
+export function saldoTahun(trx, tahun) {
+  const rows = (trx || []).map((t, i) => ({ t, i, k: tglKunci(t.tgl) }))
+    .filter(x => x.t.saldo != null && x.k.startsWith(String(tahun)))
+    .sort((a, b) => a.k.localeCompare(b.k) || a.i - b.i)
+  if (!rows.length) return { awal: null, akhir: null }
+  const f = rows[0].t
+  return { awal: f.arah ? f.saldo - (f.arah === 'K' ? f.nominal : -f.nominal) : null, akhir: rows.at(-1).t.saldo }
+}
+export const cocokLapkeu = (baca, lapkeu) => baca != null && lapkeu != null && Math.abs(baca - lapkeu) < 1
