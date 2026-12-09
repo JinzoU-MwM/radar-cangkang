@@ -4,8 +4,8 @@
 // Logika di lib/penggabungan.js. Hasil: tabel per keberangkatan, Excel "Hasil penggabungan" (sel Credit diwarnai per
 // keberangkatan, kotak ringkasan di kanan), dan kiriman ke tab Invoice. Data tetap di browser.
 import { computed, reactive, ref } from 'vue'
-import { rupiah, xlsxDariLembar, WARNA_XL } from '../lib/rekeningKoran.js'
-import { GABUNG, bacaRekap, trxDariExcel, trxDariHasil, daftarBank, gabungKeberangkatan, lembarGabung, warnaKeberangkatan, keteranganStatus, tanggalNama, STATUS } from '../lib/penggabungan.js'
+import { rupiah, xlsxDariLembar, WARNA_XL, bacaCsv } from '../lib/rekeningKoran.js'
+import { GABUNG, bacaRekap, teksDariTabel, teksDariPdf, trxDariExcel, trxDariHasil, daftarBank, gabungKeberangkatan, lembarGabung, warnaKeberangkatan, keteranganStatus, tanggalNama, STATUS } from '../lib/penggabungan.js'
 
 const props = defineProps({ hasil: { type: Object, default: null } })
 const emit = defineEmits(['ke-invoice'])
@@ -37,6 +37,35 @@ function bacaTeks() {
   rekap.value = bacaRekap(teksRekap.value).map(k => ({ ...k, pakai: lama[k.tgl]?.pakai ?? true }))
 }
 const tambahBaris = () => rekap.value.push({ tgl: '', pax: '', pakai: true })
+// Unggah rekap (PDF teks, Excel, CSV, TXT): isinya diubah jadi teks di kotak tempel, lalu tabel terisi otomatis
+// (tanggal keberangkatan dan jumlah jamaah).
+const namaRekap = ref(''), errRekap = ref('')
+async function unggahRekap(e) {
+  const file = e.target.files?.[0]
+  e.target.value = ''
+  if (!file) return
+  errRekap.value = ''
+  try {
+    let teks
+    if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') {
+      const pdfjs = await import('pdfjs-dist')
+      pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default
+      const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise
+      const hal = []
+      for (let i = 1; i <= doc.numPages; i++) hal.push(teksDariPdf((await (await doc.getPage(i)).getTextContent()).items))
+      teks = hal.join('\n')
+    } else if (/\.xlsx$/i.test(file.name)) {
+      const { default: bacaSemua } = await import('read-excel-file/browser')
+      teks = (await bacaSemua(file)).map(s => teksDariTabel(s.data)).join('\n')
+    } else if (/\.(csv|txt)$/i.test(file.name) || file.type.startsWith('text/')) {
+      teks = teksDariTabel(bacaCsv(await file.text()))
+    } else throw new Error('Format rekap harus PDF, Excel (.xlsx), CSV, atau TXT. Gambar belum bisa dibaca; salin tabelnya ke kotak tempel.')
+    if (!bacaRekap(teks).length) throw new Error('Tidak ditemukan baris keberangkatan (tanggal dd/mm/yyyy dan jumlah jamaah) di berkas ini.')
+    teksRekap.value = teks
+    namaRekap.value = file.name
+    bacaTeks()
+  } catch (x) { errRekap.value = x.message || String(x) }
+}
 const totalPax = computed(() => rekap.value.filter(k => k.pakai).reduce((s, k) => s + (Number(k.pax) || 0), 0))
 
 // Aturan pencocokan.
@@ -83,7 +112,14 @@ function keInvoice() {
 
     <div class="kartu">
       <b>2. Rekap keberangkatan</b>
-      <label>Tempel tabel rekap (No, Keberangkatan, Akhir periode, Durasi, Jamaah), salin dari dokumen atau Excel
+      <div class="baris">
+        <label class="unggah">Unggah rekap keberangkatan (PDF, Excel, CSV, TXT)
+          <input type="file" accept=".pdf,.xlsx,.csv,.txt,application/pdf,text/csv,text/plain" @change="unggahRekap">
+        </label>
+        <span v-if="namaRekap" class="small muted">{{ namaRekap }}: {{ rekap.length }} keberangkatan terbaca</span>
+      </div>
+      <p v-if="errRekap" class="err small">{{ errRekap }}</p>
+      <label>Atau tempel tabel rekap (No, Keberangkatan, Akhir periode, Durasi, Jamaah). Tanggal keberangkatan dipakai untuk mengecek mutasi sebelum berangkat, Jamaah = pax
         <textarea v-model="teksRekap" rows="5" placeholder="1  20/01/2025  31/01/2025  12 Hari  24" @input="bacaTeks"></textarea>
       </label>
       <div v-if="rekap.length" class="tbl pendek">
