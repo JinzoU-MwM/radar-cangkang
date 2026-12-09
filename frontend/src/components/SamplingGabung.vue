@@ -16,6 +16,7 @@ const emit = defineEmits(['ke-invoice', 'invoice', 'mutasi'])
 
 // Mutasi: Excel hasil sampling yang diunggah, atau hasil tab Rekening Koran.
 const sumber = ref(''), namaBerkas = ref(''), err = ref(''), trxExcel = ref([]), memuat = ref('')
+let berkasUnggah = null
 const trx = computed(() => sumber.value === 'tab' ? trxDariHasil(props.hasil, jenis.value) : sumber.value === 'excel' ? trxExcel.value : [])
 // Tersambung ke langkah 1: begitu tab Rekening Koran punya hasil, dipakai otomatis (kecuali Excel sudah diunggah).
 watch(() => !!props.hasil, ada => { if (ada && sumber.value !== 'excel') sumber.value = 'tab'; else if (!ada && sumber.value === 'tab') sumber.value = '' }, { immediate: true })
@@ -32,6 +33,7 @@ async function unggahExcel(e) {
     if (!rows.length) throw new Error(`Tidak ada sheet ${J.value.nama} (kolom Tanggal dan ${J.value.kolom}) di berkas ini. Pakai Excel unduhan tab Rekening Koran.`)
     trxExcel.value = rows
     namaBerkas.value = file.name
+    berkasUnggah = file
     sumber.value = 'excel'
   } catch (x) { err.value = x.message || String(x) } finally { memuat.value = '' }
 }
@@ -160,8 +162,12 @@ const grup = computed(() => namaGrup(hasilGabung.value))
 const cekTotal = computed(() => cekPendapatan(hasilGabung.value, parseAngka(totalPendapatan.value), pakaiSampel.value ? persenSampel.value : 0))
 const buka = ref(null)
 
+const isiExcel = () => xlsxDariLembar(lembarGabung(hasilGabung.value, trxPakai.value, { ...aturanPakai.value, jenis: jenis.value, totalPendapatan: parseAngka(totalPendapatan.value), persenSampel: pakaiSampel.value ? persenSampel.value : 0 }))
+// Untuk tab "Unduh semua dokumen": Excel hasil Pendapatan (null bila belum dihitung) dan Excel rekening koran yang
+// diunggah di sini (dipakai bila tab Rekening Koran tidak punya hasil).
+defineExpose({ dokumen: () => ({ hasil: hasilGabung.value.length ? isiExcel() : null, unggahan: sumber.value === 'excel' ? berkasUnggah : null }) })
 function unduh() {
-  const blob = new Blob([xlsxDariLembar(lembarGabung(hasilGabung.value, trxPakai.value, { ...aturanPakai.value, jenis: jenis.value, totalPendapatan: parseAngka(totalPendapatan.value), persenSampel: pakaiSampel.value ? persenSampel.value : 0 }))], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+  const blob = new Blob([isiExcel()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
   a.download = `hasil-${props.nama.toLowerCase()}.xlsx`

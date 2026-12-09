@@ -235,6 +235,7 @@ function pilihGabung() { if (!gabung.value.length) muatGabung(); sumber.value = 
 // Excel hasil unduhan tab Pendapatan (sheet "Data invoice"): invoice dimuat lagi tanpa mengulang penggabungan, mis.
 // setelah halaman dimuat ulang. Dibaca di browser saja.
 const excelErr = ref(''), excelInfo = ref('')
+let berkasUnggah = null
 async function unggahExcelPendapatan(e) {
   const file = e.target.files?.[0]
   e.target.value = ''
@@ -251,6 +252,7 @@ async function unggahExcelPendapatan(e) {
     if (!list) throw new Error('Bukan Excel hasil tab Pendapatan (sheet Rekap dan sheet bank tidak ditemukan).')
     if (!list.length) throw new Error('Sheet "Data invoice" kosong: belum ada keberangkatan yang cocok.')
     muatGabung(list)
+    berkasUnggah = file
     sumber.value = 'gabung'
     excelInfo.value = `${list.length} invoice dimuat dari ${file.name}.`
   } catch (x) { excelErr.value = x.message || String(x); excelInfo.value = '' }
@@ -292,6 +294,15 @@ watch([daftar, () => ({ ...isian }), lihat], () => {
     try { pratinjau.value = String((await buatPdf([inv], temaUntuk(isian.tema, i).k, tataUntuk(isian.tata, i).k)).doc.output('bloburl')) + '#toolbar=0&view=FitH' } catch (e) { pdfErr.value = 'Pratinjau gagal: ' + (e.message || e) }
   }, 400)
 }, { deep: true, immediate: true })
+// Untuk tab "Unduh semua dokumen": PDF invoice (null bila belum ada invoice bertotal) dan Excel hasil Pendapatan yang
+// diunggah di sini (dipakai bila tab Pendapatan belum menghitung).
+defineExpose({
+  async dokumen() {
+    const isi = daftar.value.filter(x => x.total > 0)
+    const pdf = isi.length ? (await buatPdf(isi)).doc.output('arraybuffer') : null
+    return { pdf, unggahan: sumber.value === 'gabung' ? berkasUnggah : null }
+  },
+})
 async function unduh() {
   sibuk.value = true
   pdfErr.value = ''
