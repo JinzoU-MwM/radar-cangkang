@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { bacaRekap, trxDariExcel, trxDariHasil, gabungKeberangkatan, pilihMendekati, lembarGabung, warnaKeberangkatan, tanggalNama } from '../penggabungan.js'
+import { teksDariTabel, teksDariPdf, bacaRekap, trxDariExcel, trxDariHasil, gabungKeberangkatan, pilihMendekati, lembarGabung, warnaKeberangkatan, tanggalNama } from '../penggabungan.js'
 import { xlsxDariLembar, GAYA_TANDA } from '../rekeningKoran.js'
 
 // Data fiktif.
@@ -15,6 +15,16 @@ describe('penggabungan', () => {
 TOTAL 963`
     expect(bacaRekap(teks)).toEqual([{ tgl: '20/01/2025', pax: 24 }, { tgl: '10/02/2025', pax: 160 }, { tgl: '03/12/2025', pax: 36 }])
     expect(tanggalNama('06/04/2025')).toBe('6 April 2025')
+  })
+
+  it('membaca rekap dari Excel/CSV (sel tanggal) dan PDF (item berposisi)', () => {
+    const rows = [['Rekap Keberangkatan Umrah PT Contoh'], ['No.', 'Keberangkatan', 'Akhir periode', 'Durasi', 'Jamaah'],
+      [1, new Date(Date.UTC(2025, 0, 20)), new Date(Date.UTC(2025, 0, 31)), '12 Hari', 24], [2, 45698, 45706, 9, 160], ['', 'TOTAL', '', '', 184]]
+    expect(bacaRekap(teksDariTabel(rows))).toEqual([{ tgl: '20/01/2025', pax: 24 }, { tgl: '10/02/2025', pax: 160 }])
+    const it = (str, x, y) => ({ str, transform: [1, 0, 0, 1, x, y] })
+    const items = [it('Jamaah', 400, 700), it('No.', 40, 700), it('1', 40, 680), it('20/01/2025', 80, 680), it('31/01/2025', 200, 680), it('12 Hari', 320, 681), it('24', 400, 680),
+      it('2', 40, 660), it('10/02/2025', 80, 660), it('18/02/2025', 200, 660), it('9 Hari', 320, 660), it('160', 400, 659)]
+    expect(bacaRekap(teksDariPdf(items))).toEqual([{ tgl: '20/01/2025', pax: 24 }, { tgl: '10/02/2025', pax: 160 }])
   })
 
   it('membaca Excel hasil sampling per bank (judul bank, kepala, berhenti di TOTAL)', () => {

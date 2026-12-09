@@ -37,6 +37,26 @@ export function bacaRekap(teks) {
   return hasil.sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl))
 }
 
+// Baris tabel (Excel/CSV) atau teks PDF → baris teks untuk bacaRekap: sel tanggal (Date atau nomor seri Excel di kolom
+// tanggal) ditulis dd/mm/yyyy, sel lain apa adanya, dipisah tab.
+export function teksDariTabel(rows) {
+  return (rows || []).map(r => (r || []).map(v => {
+    if (v instanceof Date) return tglSel(v)
+    // Nomor seri Excel tanggal (2009–2119); jumlah jamaah tidak sebesar ini.
+    if (typeof v === 'number' && Number.isInteger(v) && v > 40000 && v < 80000) return tglSel(v)
+    return String(v ?? '').trim()
+  }).join('\t')).join('\n')
+}
+// Teks halaman PDF (item pdf.js dengan posisi) → baris teks, urut atas ke bawah lalu kiri ke kanan.
+export function teksDariPdf(items) {
+  const baris = []
+  for (const it of [...(items || [])].filter(i => String(i.str || '').trim()).sort((a, b) => b.transform[5] - a.transform[5] || a.transform[4] - b.transform[4])) {
+    const y = it.transform[5], b = baris.find(x => Math.abs(x.y - y) <= 3)
+    if (b) b.isi.push(it); else baris.push({ y, isi: [it] })
+  }
+  return baris.map(b => b.isi.sort((p, q) => p.transform[4] - q.transform[4]).map(i => i.str.trim()).join('\t')).join('\n')
+}
+
 // Tanggal sel Excel: Date, nomor seri Excel, atau teks dd/mm/yyyy → "dd/mm/yyyy".
 const SERI_1900 = Date.UTC(1899, 11, 30) / 86400000
 function tglSel(v) {
