@@ -129,17 +129,24 @@ function tglSel(v) {
 // Transaksi pendapatan dari Excel hasil sampling (unduhan tab Rekening Koran): sheet "Pendapatan" atau
 // "Pendapatan <bank> <4 digit>", kepala kolom Tanggal | Remark | Credit, baris judul bank (opsional) di atasnya,
 // berhenti di baris TOTAL. sheets: [{ sheet, data: [[...]] }] (hasil read-excel-file).
-export function trxDariExcel(sheets) {
+// jenis 'hpp' (tab HPP, kebalikan pendapatan): sheet "HPP" atau "HPP <bank> <4 digit>" dengan kolom Debit.
+export const JENIS = {
+  pendapatan: { nama: 'Pendapatan', kecil: 'pendapatan', kolom: 'Credit', sheet: /^pendapatan\b/i, angka: /^(credit|kredit)$/i, rows: 'pendapatan' },
+  hpp: { nama: 'HPP', kecil: 'HPP', kolom: 'Debit', sheet: /^hpp\b/i, angka: /^debit$/i, rows: 'hpp' },
+}
+const jenisDari = j => JENIS[j] || JENIS.pendapatan
+export function trxDariExcel(sheets, jenis = 'pendapatan') {
+  const J = jenisDari(jenis)
   const hasil = []
   for (const s of sheets || []) {
-    if (!/^pendapatan\b/i.test(s.sheet || '')) continue
+    if (!J.sheet.test(s.sheet || '')) continue
     const data = s.data || []
-    const iKepala = data.findIndex(r => (r || []).some(v => /^tanggal$/i.test(String(v ?? '').trim())) && (r || []).some(v => /^(credit|kredit)$/i.test(String(v ?? '').trim())))
+    const iKepala = data.findIndex(r => (r || []).some(v => /^tanggal$/i.test(String(v ?? '').trim())) && (r || []).some(v => J.angka.test(String(v ?? '').trim())))
     if (iKepala < 0) continue
     const kepala = data[iKepala].map(v => String(v ?? '').trim().toLowerCase())
-    const kT = kepala.indexOf('tanggal'), kR = kepala.indexOf('remark'), kN = kepala.findIndex(v => v === 'credit' || v === 'kredit')
+    const kT = kepala.indexOf('tanggal'), kR = kepala.indexOf('remark'), kN = kepala.findIndex(v => J.angka.test(v))
     const kK = kepala.indexOf('kategori'), kM = kepala.indexOf('nama')
-    const bank = String(s.sheet).replace(/^pendapatan\s*/i, '').trim() || 'Bank'
+    const bank = String(s.sheet).replace(J.sheet, '').trim() || 'Bank'
     const judul = iKepala > 0 ? String(data[iKepala - 1]?.[0] ?? '').trim() : ''
     for (const r of data.slice(iKepala + 1)) {
       if (/^total$/i.test(String(r?.[kT] ?? '').trim())) break
@@ -154,10 +161,11 @@ export function trxDariExcel(sheets) {
 }
 
 // Transaksi pendapatan dari hasil tab Rekening Koran (tanpa unduh Excel).
-export function trxDariHasil(hasil) {
-  return beriId((hasil?.pendapatan?.rows || []).map(r => {
+export function trxDariHasil(hasil, jenis = 'pendapatan') {
+  const J = jenisDari(jenis)
+  return beriId((hasil?.[J.rows]?.rows || []).map(r => {
     const bank = [r.bank, r.rekening ? String(r.rekening).replace(/\D/g, '').slice(-4) : ''].filter(Boolean).join(' ') || 'Bank'
-    return { tgl: tglBaku(r.tgl), nominal: r.nominal, ket: remarkSingkat(r.ket), bank, judulBank: labelAkun(r), sheet: `Pendapatan ${bank}`,
+    return { tgl: tglBaku(r.tgl), nominal: r.nominal, ket: remarkSingkat(r.ket), bank, judulBank: labelAkun(r), sheet: `${J.nama} ${bank}`,
       kategori: r.kategori || '', nama: r.kelompok ?? namaPihak(r.ket) }
   }).sort((a, b) => a.bank.localeCompare(b.bank) || hariKe(a.tgl) - hariKe(b.tgl)))
 }
@@ -318,12 +326,13 @@ export function cekPendapatan(hasil, total, persenSampel = 0) {
   return { total: t, invoice, terpakai, lebih: invoice > t, selisih: invoice - t, persen: invoice / t * 100,
     persenSampel: p, target, capai: target > 0 ? invoice >= target : null }
 }
-export function pesanPendapatan(c) {
+export function pesanPendapatan(c, jenis = 'pendapatan') {
   if (!c) return ''
+  const label = jenisDari(jenis).kecil
   const pct = c.persen.toLocaleString('id-ID', { maximumFractionDigits: 1 })
   const dasar = c.lebih
-    ? `Total invoice ${rupiah(c.invoice)} LEBIH dari total pendapatan ${rupiah(c.total)} (selisih ${rupiah(c.selisih)}, ${pct}%). Hasil tetap ditampilkan semua.`
-    : `Total invoice ${rupiah(c.invoice)} = ${pct}% dari total pendapatan ${rupiah(c.total)} (sisa ${rupiah(-c.selisih)}).`
+    ? `Total invoice ${rupiah(c.invoice)} LEBIH dari total ${label} ${rupiah(c.total)} (selisih ${rupiah(c.selisih)}, ${pct}%). Hasil tetap ditampilkan semua.`
+    : `Total invoice ${rupiah(c.invoice)} = ${pct}% dari total ${label} ${rupiah(c.total)} (sisa ${rupiah(-c.selisih)}).`
   if (!c.target) return dasar
   return `${dasar} Target sampel ${c.persenSampel}% = ${rupiah(c.target)}: ${c.capai ? 'tercapai' : `belum tercapai (kurang ${rupiah(c.target - c.invoice)})`}.`
 }
@@ -349,6 +358,7 @@ export function warnaKeberangkatan(hasil) {
 // - sheet Rekap (satu baris per keberangkatan) dan Info (aturan yang dipakai).
 export function lembarGabung(hasil, trx, opsi = {}) {
   const o = { ...GABUNG, ...opsi }
+  const J = jenisDari(o.jenis)
   const tebal = v => ({ v, s: 1 })
   const banks = daftarBank(trx)
   const warna = warnaKeberangkatan(hasil)
@@ -360,14 +370,14 @@ export function lembarGabung(hasil, trx, opsi = {}) {
   const lembarBank = banks.map(bank => {
     const rows = trx.filter(r => r.bank === bank)
     const judul = rows[0]?.judulBank ? [[tebal(rows[0].judulBank)]] : []
-    const baris = [...judul, [tebal('Tanggal'), tebal('Remark'), tebal('Credit'), tebal('Kategori'), tebal('Nama')]]
+    const baris = [...judul, [tebal('Tanggal'), tebal('Remark'), tebal(J.kolom), tebal('Kategori'), tebal('Nama')]]
     for (const r of rows) {
       const t = milik.get(r.id)
       baris.push([serial(r.tgl), r.ket, t != null && warna.has(t) ? { v: r.nominal, s: gayaWarna(warna.get(t)) } : r.nominal, r.kategori, r.nama])
     }
     const a = judul.length + 2
     baris.push([tebal('TOTAL'), tebal(`${rows.length} transaksi`), rows.length ? { rumus: `SUM(C${a}:C${rows.length + a - 1})`, v: rows.reduce((x, r) => x + r.nominal, 0), s: 4 } : { v: 0, s: 4 }, '', ''])
-    return { nama: String(rows[0]?.sheet || `Pendapatan ${bank}`).slice(0, 31), baris, lebar: [12, Math.min(80, Math.max(12, ...rows.map(r => r.ket.length))), 16, 14, 30], beku: judul.length + 1 }
+    return { nama: String(rows[0]?.sheet || `${J.nama} ${bank}`).slice(0, 31), baris, lebar: [12, Math.min(80, Math.max(12, ...rows.map(r => r.ket.length))), 16, 14, 30], beku: judul.length + 1 }
   })
 
   // Kotak per keberangkatan di kolom G dst. sheet bank pertama.
@@ -421,9 +431,9 @@ export function lembarGabung(hasil, trx, opsi = {}) {
       : `Harga per pax dicoba dari ${rupiah(o.hargaAwal)} turun ${rupiah(o.langkah)} sampai ${rupiah(o.hargaMin)}; diskon paling banyak ${o.diskonMaks}% dari target.`],
     [`Transaksi dipakai dari ${o.rentangHari} hari sampai ${o.hariSebelum} hari sebelum keberangkatan; satu transaksi hanya untuk satu keberangkatan.`],
     ['Keberangkatan yang dananya tidak cukup tetap dicatat (TIDAK CUKUP) dan transaksinya ikut diwarnai, tidak dilanjutkan ke invoice.'],
-    ['Warna sel Credit di sheet bank = keberangkatan yang memakai transaksi itu (lihat kotak di kanan sheet bank pertama dan sheet Rekap).']]
+    [`Warna sel ${J.kolom} di sheet bank = keberangkatan yang memakai transaksi itu (lihat kotak di kanan sheet bank pertama dan sheet Rekap).`]]
   const cek = cekPendapatan(hasil, o.totalPendapatan, o.persenSampel)
-  if (cek) info.push([cek.lebih ? { v: pesanPendapatan(cek), s: GAYA_TANDA } : pesanPendapatan(cek)])
+  if (cek) info.push([cek.lebih ? { v: pesanPendapatan(cek, o.jenis), s: GAYA_TANDA } : pesanPendapatan(cek, o.jenis)])
   return [
     ...lembarBank,
     { nama: 'Rekap', baris: rekap, lebar: [5, 20, 18, 7, 14, 16, ...banks.map(() => 16), 16, 13, 14, 70] },

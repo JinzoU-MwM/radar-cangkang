@@ -5,15 +5,19 @@
 // keberangkatan, kotak ringkasan di kanan), dan kiriman ke tab Invoice. Data tetap di browser.
 import { computed, reactive, ref, watch } from 'vue'
 import { rupiah, xlsxDariLembar, WARNA_XL, bacaCsv, parseAngka, SAMPLING, POLA_BULAT } from '../lib/rekeningKoran.js'
-import { GABUNG, namaGrup, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, bacaRekap, totalRekap, teksDariTabel, teksDariPdf, trxDariExcel, trxDariHasil, daftarBank, gabungKeberangkatan, lembarGabung, warnaKeberangkatan, keteranganStatus, tanggalNama, STATUS } from '../lib/penggabungan.js'
+import { GABUNG, namaGrup, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, bacaRekap, totalRekap, teksDariTabel, teksDariPdf, trxDariExcel, trxDariHasil, JENIS, daftarBank, gabungKeberangkatan, lembarGabung, warnaKeberangkatan, keteranganStatus, tanggalNama, STATUS } from '../lib/penggabungan.js'
 import { namaBank } from '../lib/invoice.js'
 
-const props = defineProps({ hasil: { type: Object, default: null } })
+// nama: nama tab (Pendapatan atau HPP), dipakai untuk nama berkas unduhan.
+const props = defineProps({ hasil: { type: Object, default: null }, nama: { type: String, default: 'Pendapatan' } })
+// Tab HPP membaca sisi debit (sheet HPP, kolom Debit); tab Pendapatan sisi kredit.
+const jenis = computed(() => props.nama === 'HPP' ? 'hpp' : 'pendapatan')
+const J = computed(() => JENIS[jenis.value])
 const emit = defineEmits(['ke-invoice', 'invoice'])
 
 // Mutasi: Excel hasil sampling yang diunggah, atau hasil tab Rekening Koran.
 const sumber = ref(''), namaBerkas = ref(''), err = ref(''), trxExcel = ref([])
-const trx = computed(() => sumber.value === 'tab' ? trxDariHasil(props.hasil) : sumber.value === 'excel' ? trxExcel.value : [])
+const trx = computed(() => sumber.value === 'tab' ? trxDariHasil(props.hasil, jenis.value) : sumber.value === 'excel' ? trxExcel.value : [])
 const banks = computed(() => daftarBank(trx.value))
 const ringkasBank = computed(() => banks.value.map(b => { const r = trx.value.filter(x => x.bank === b); return { bank: b, n: r.length, total: r.reduce((s, x) => s + x.nominal, 0) } }))
 async function unggahExcel(e) {
@@ -23,8 +27,8 @@ async function unggahExcel(e) {
   err.value = ''
   try {
     const { default: bacaSemua } = await import('read-excel-file/browser')
-    const rows = trxDariExcel(await bacaSemua(file))
-    if (!rows.length) throw new Error('Tidak ada sheet Pendapatan (kolom Tanggal dan Credit) di berkas ini. Pakai Excel unduhan tab Rekening Koran.')
+    const rows = trxDariExcel(await bacaSemua(file), jenis.value)
+    if (!rows.length) throw new Error(`Tidak ada sheet ${J.value.nama} (kolom Tanggal dan ${J.value.kolom}) di berkas ini. Pakai Excel unduhan tab Rekening Koran.`)
     trxExcel.value = rows
     namaBerkas.value = file.name
     sumber.value = 'excel'
@@ -156,10 +160,10 @@ const cekTotal = computed(() => cekPendapatan(hasilGabung.value, parseAngka(tota
 const buka = ref(null)
 
 function unduh() {
-  const blob = new Blob([xlsxDariLembar(lembarGabung(hasilGabung.value, trxPakai.value, { ...aturanPakai.value, totalPendapatan: parseAngka(totalPendapatan.value), persenSampel: pakaiSampel.value ? persenSampel.value : 0 }))], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+  const blob = new Blob([xlsxDariLembar(lembarGabung(hasilGabung.value, trxPakai.value, { ...aturanPakai.value, jenis: jenis.value, totalPendapatan: parseAngka(totalPendapatan.value), persenSampel: pakaiSampel.value ? persenSampel.value : 0 }))], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
-  a.download = 'hasil-penggabungan.xlsx'
+  a.download = `hasil-${props.nama.toLowerCase()}.xlsx`
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
@@ -183,7 +187,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
         <button type="button" class="kedua" :disabled="!hasil" @click="sumber = 'tab'">Pakai hasil tab Rekening Koran</button>
       </div>
       <p v-if="err" class="err small">{{ err }}</p>
-      <p v-if="!hasil && !sumber" class="small muted">Unggah Excel unduhan tab Rekening Koran (sheet Pendapatan per bank), atau isi tab Rekening Koran dulu.</p>
+      <p v-if="!hasil && !sumber" class="small muted">Unggah Excel unduhan tab Rekening Koran (sheet {{ J.nama }} per bank), atau isi tab Rekening Koran dulu.</p>
       <p v-if="sumber" class="small">Sumber: <b>{{ sumber === 'excel' ? namaBerkas : 'hasil tab Rekening Koran' }}</b> ·
         <span v-for="b in ringkasBank" :key="b.bank" class="bank">{{ b.bank }}: {{ b.n }} transaksi, {{ rupiah(b.total) }}</span></p>
     </div>
@@ -226,15 +230,15 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
       <b>3. Aturan</b>
       <fieldset class="isian">
         <legend class="small">Target sampel</legend>
-        <label class="cek small">Total pendapatan <input v-model="totalPendapatan" class="field angka" :class="{ wajib: !(parseAngka(totalPendapatan) > 0) }" inputmode="numeric" placeholder="24.461.797.500" aria-label="Total pendapatan laporan keuangan"></label>
-        <label class="cek small"><input v-model="pakaiSampel" type="checkbox" aria-label="Pakai sampel persen pendapatan"> Sampel</label>
-        <span class="cek small"><input v-model.number="persenSampel" type="number" min="1" max="100" class="field pct" :disabled="!pakaiSampel" aria-label="Persen sampel pendapatan"> %</span>
-        <label class="cek small"><input v-model="pakaiMinimal" type="checkbox" aria-label="Pakai nominal minimal pendapatan"> Minimal Rp</label>
-        <input v-model="minimalTeks" class="field angka" :disabled="!pakaiMinimal" inputmode="numeric" placeholder="5.000.000" aria-label="Nominal minimal pendapatan">
-        <label class="cek small"><input v-model="pakaiBulat" type="checkbox" aria-label="Wajib bulat pendapatan"> Bulat</label>
-        <select v-model.number="kelipatan" class="field pilih" :disabled="!pakaiBulat" aria-label="Pola bulat pendapatan"><option v-for="[v, l] in POLA_WAJIB" :key="v" :value="v">{{ l }}</option></select>
+        <label class="cek small">Total {{ J.kecil }} <input v-model="totalPendapatan" class="field angka" :class="{ wajib: !(parseAngka(totalPendapatan) > 0) }" inputmode="numeric" :placeholder="jenis === 'hpp' ? '22.800.930.196' : '24.461.797.500'" :aria-label="`Total ${J.kecil} laporan keuangan`"></label>
+        <label class="cek small"><input v-model="pakaiSampel" type="checkbox" :aria-label="`Pakai sampel persen ${J.kecil}`"> Sampel</label>
+        <span class="cek small"><input v-model.number="persenSampel" type="number" min="1" max="100" class="field pct" :disabled="!pakaiSampel" :aria-label="`Persen sampel ${J.kecil}`"> %</span>
+        <label class="cek small"><input v-model="pakaiMinimal" type="checkbox" :aria-label="`Pakai nominal minimal ${J.kecil}`"> Minimal Rp</label>
+        <input v-model="minimalTeks" class="field angka" :disabled="!pakaiMinimal" inputmode="numeric" placeholder="5.000.000" :aria-label="`Nominal minimal ${J.kecil}`">
+        <label class="cek small"><input v-model="pakaiBulat" type="checkbox" :aria-label="`Wajib bulat ${J.kecil}`"> Bulat</label>
+        <select v-model.number="kelipatan" class="field pilih" :disabled="!pakaiBulat" :aria-label="`Pola bulat ${J.kecil}`"><option v-for="[v, l] in POLA_WAJIB" :key="v" :value="v">{{ l }}</option></select>
       </fieldset>
-      <p class="small muted">Total pendapatan dan sampel hanya untuk info (hasil tetap tampil semua). Minimal dan bulat menyaring transaksi yang boleh dipakai: {{ trxPakai.length }} dari {{ trx.length }} transaksi.</p>
+      <p class="small muted">Total {{ J.kecil }} dan sampel hanya untuk info (hasil tetap tampil semua). Minimal dan bulat menyaring transaksi yang boleh dipakai: {{ trxPakai.length }} dari {{ trx.length }} transaksi.</p>
       <div class="grid">
         <label v-for="[k, nama] in ATURAN" :key="k">{{ nama }} <input v-model.number="aturan[k]" type="number" min="0" :step="k === 'diskonMaks' ? 0.1 : 1"></label>
       </div>
@@ -257,7 +261,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
           <button type="button" class="utama" @click="unduh">Unduh Excel</button>
         </span>
       </div>
-      <p v-if="cekTotal" :class="['info', cekTotal.lebih ? 'lebih' : 'ok']">{{ pesanPendapatan(cekTotal) }}</p>
+      <p v-if="cekTotal" :class="['info', cekTotal.lebih ? 'lebih' : 'ok']">{{ pesanPendapatan(cekTotal, jenis) }}</p>
       <div class="tbl">
         <table>
           <thead><tr><th></th><th>Keberangkatan</th><th class="rp">Pax</th><th class="rp">Harga/pax</th><th class="rp">Target</th>
@@ -289,7 +293,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
           </tbody>
         </table>
       </div>
-      <p class="small muted">Klik tanggal untuk melihat transaksi yang dipakai. Warna sama dengan warna sel Credit di Excel hasil.</p>
+      <p class="small muted">Klik tanggal untuk melihat transaksi yang dipakai. Warna sama dengan warna sel {{ J.kolom }} di Excel hasil.</p>
     </div>
   </section>
 </template>

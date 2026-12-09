@@ -145,12 +145,12 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
         <div class="baris">
           <div class="sumber" role="tablist" aria-label="Sumber invoice">
             <button type="button" role="tab" :aria-selected="String(sumber === 'manual')" :class="{ on: sumber === 'manual' }" @click="sumber = 'manual'">Isi manual</button>
-            <button type="button" role="tab" :aria-selected="String(sumber === 'gabung')" :class="{ on: sumber === 'gabung' }" :disabled="!dariGabung.length && !gabung.length" @click="pilihGabung">Dari penggabungan</button>
+            <button type="button" role="tab" :aria-selected="String(sumber === 'gabung')" :class="{ on: sumber === 'gabung' }" :disabled="!dariGabung.length && !gabung.length" @click="pilihGabung">Dari pendapatan</button>
             <button type="button" role="tab" :aria-selected="String(sumber === 'sampling')" :class="{ on: sumber === 'sampling' }" :disabled="!hasil" @click="sumber = 'sampling'">Dari hasil sampling</button>
           </div>
-          <span v-if="!dariGabung.length && !gabung.length" class="small muted">Dari penggabungan bisa dipakai setelah ada keberangkatan yang cocok di tab Penggabungan.</span>
+          <span v-if="!dariGabung.length && !gabung.length" class="small muted">Dari pendapatan bisa dipakai setelah ada keberangkatan yang cocok di tab Pendapatan atau HPP.</span>
           <span v-if="sumber === 'gabung'" class="small muted">{{ gabung.length }} invoice dari keberangkatan yang cocok.
-            <button type="button" class="link" :disabled="!dariGabung.length" @click="muatGabung()">Muat ulang dari Penggabungan</button></span>
+            <button type="button" class="link" :disabled="!dariGabung.length" @click="muatGabung()">Muat ulang dari Pendapatan</button></span>
           <span v-if="!hasil" class="small muted">Dari hasil sampling bisa dipakai setelah rekening koran diunggah dan target diisi di tab Rekening Koran.</span>
           <label v-if="sumber === 'sampling'">Bagian
             <select v-model="pilih">
