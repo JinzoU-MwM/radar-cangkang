@@ -180,6 +180,24 @@ export function gabungKeberangkatan(trx, rekap, opsi = {}) {
 }
 
 
+// Bandingkan hasil penggabungan dengan total pendapatan laporan keuangan (opsional). Hanya informasi: hasil tetap
+// ditampilkan semua. invoice = jumlah dana keberangkatan yang cocok (target - diskon), terpakai = semua transaksi
+// yang dipakai (termasuk TIDAK CUKUP). Mengembalikan null bila total tidak diisi.
+export function cekPendapatan(hasil, total) {
+  const t = Number(total) || 0
+  if (t <= 0) return null
+  const jumlah = st => (hasil || []).filter(h => st.includes(h.status)).reduce((s, h) => s + (h.terkumpul || 0), 0)
+  const invoice = jumlah(['cocok']), terpakai = jumlah(['cocok', 'kurang'])
+  return { total: t, invoice, terpakai, lebih: invoice > t, selisih: invoice - t, persen: invoice / t * 100 }
+}
+export function pesanPendapatan(c) {
+  if (!c) return ''
+  const pct = c.persen.toLocaleString('id-ID', { maximumFractionDigits: 1 })
+  return c.lebih
+    ? `Total invoice ${rupiah(c.invoice)} LEBIH dari total pendapatan ${rupiah(c.total)} (selisih ${rupiah(c.selisih)}, ${pct}%). Hasil tetap ditampilkan semua.`
+    : `Total invoice ${rupiah(c.invoice)} = ${pct}% dari total pendapatan ${rupiah(c.total)} (sisa ${rupiah(-c.selisih)}).`
+}
+
 export const STATUS = { cocok: 'cocok', kurang: 'TIDAK CUKUP', dilewati: 'dilewati' }
 export function keteranganStatus(h, hargaMin = GABUNG.hargaMin) {
   if (h.status === 'cocok') return `${rupiah(h.harga)}/pax, diskon ${rupiah(h.diskon)}`
@@ -271,6 +289,8 @@ export function lembarGabung(hasil, trx, opsi = {}) {
     [`Transaksi dipakai dari ${o.rentangHari} hari sampai ${o.hariSebelum} hari sebelum keberangkatan; satu transaksi hanya untuk satu keberangkatan.`],
     ['Keberangkatan yang dananya tidak cukup tetap dicatat (TIDAK CUKUP) dan transaksinya ikut diwarnai, tidak dilanjutkan ke invoice.'],
     ['Warna sel Credit di sheet bank = keberangkatan yang memakai transaksi itu (lihat kotak di kanan sheet bank pertama dan sheet Rekap).']]
+  const cek = cekPendapatan(hasil, o.totalPendapatan)
+  if (cek) info.push([cek.lebih ? { v: pesanPendapatan(cek), s: GAYA_TANDA } : pesanPendapatan(cek)])
   return [
     ...lembarBank,
     { nama: 'Rekap', baris: rekap, lebar: [5, 20, 7, 14, 16, ...banks.map(() => 16), 16, 13, 14, 70] },

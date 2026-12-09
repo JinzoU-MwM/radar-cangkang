@@ -4,8 +4,8 @@
 // Logika di lib/penggabungan.js. Hasil: tabel per keberangkatan, Excel "Hasil penggabungan" (sel Credit diwarnai per
 // keberangkatan, kotak ringkasan di kanan), dan kiriman ke tab Invoice. Data tetap di browser.
 import { computed, reactive, ref } from 'vue'
-import { rupiah, xlsxDariLembar, WARNA_XL, bacaCsv } from '../lib/rekeningKoran.js'
-import { GABUNG, bacaRekap, totalRekap, teksDariTabel, teksDariPdf, trxDariExcel, trxDariHasil, daftarBank, gabungKeberangkatan, lembarGabung, warnaKeberangkatan, keteranganStatus, tanggalNama, STATUS } from '../lib/penggabungan.js'
+import { rupiah, xlsxDariLembar, WARNA_XL, bacaCsv, parseAngka } from '../lib/rekeningKoran.js'
+import { GABUNG, cekPendapatan, pesanPendapatan, bacaRekap, totalRekap, teksDariTabel, teksDariPdf, trxDariExcel, trxDariHasil, daftarBank, gabungKeberangkatan, lembarGabung, warnaKeberangkatan, keteranganStatus, tanggalNama, STATUS } from '../lib/penggabungan.js'
 
 const props = defineProps({ hasil: { type: Object, default: null } })
 const emit = defineEmits(['ke-invoice'])
@@ -119,10 +119,13 @@ const hasilGabung = computed(() => trx.value.length && rekap.value.length ? gabu
 const warna = computed(() => warnaKeberangkatan(hasilGabung.value))
 const warnaCss = h => { const i = warna.value.get(h.tgl); return i == null ? null : { background: '#' + WARNA_XL[i % WARNA_XL.length].slice(2) } }
 const cocok = computed(() => hasilGabung.value.filter(h => h.status === 'cocok'))
+// Total pendapatan laporan keuangan (opsional): hasil tetap tampil semua, hanya diberi info bila melebihi.
+const totalPendapatan = ref('')
+const cekTotal = computed(() => cekPendapatan(hasilGabung.value, parseAngka(totalPendapatan.value)))
 const buka = ref(null)
 
 function unduh() {
-  const blob = new Blob([xlsxDariLembar(lembarGabung(hasilGabung.value, trx.value, aturan))], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+  const blob = new Blob([xlsxDariLembar(lembarGabung(hasilGabung.value, trx.value, { ...aturan, totalPendapatan: parseAngka(totalPendapatan.value) }))], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
   a.download = 'hasil-penggabungan.xlsx'
@@ -190,6 +193,7 @@ function keInvoice() {
       <b>3. Aturan</b>
       <div class="grid">
         <label v-for="[k, nama] in ATURAN" :key="k">{{ nama }} <input v-model.number="aturan[k]" type="number" min="0" :step="k === 'diskonMaks' ? 0.1 : 1"></label>
+        <label>Total pendapatan (laporan keuangan, opsional) <input v-model="totalPendapatan" class="angka" inputmode="numeric" placeholder="24.461.797.500"></label>
       </div>
       <p class="small muted">Harga per pax dicoba dari harga awal; bila dana belum cukup (selisih melebihi diskon maksimal), harga diturunkan sebesar "turun harga per langkah" (mis. 32 jt → 31,5 jt → 31 jt) sampai harga terendah. Bila di harga terendah tetap kurang, keberangkatan ditandai TIDAK CUKUP.</p>
       <p class="small muted">Transaksi hanya diambil mundur: sisa periode sebelumnya boleh dipakai keberangkatan berikutnya, tetapi keberangkatan tidak mengambil transaksi sesudah batasnya. Satu transaksi hanya untuk satu keberangkatan. Yang tidak cukup tetap dicatat (TIDAK CUKUP) dan transaksinya ikut dipakai.</p>
@@ -203,6 +207,7 @@ function keInvoice() {
           <button type="button" class="utama" @click="unduh">Unduh Excel</button>
         </span>
       </div>
+      <p v-if="cekTotal" :class="['info', cekTotal.lebih ? 'lebih' : 'ok']">{{ pesanPendapatan(cekTotal) }}</p>
       <div class="tbl">
         <table>
           <thead><tr><th></th><th>Keberangkatan</th><th class="rp">Pax</th><th class="rp">Harga/pax</th><th class="rp">Target</th>
@@ -269,6 +274,9 @@ input.kecil{width:80px}
 tr.mati{opacity:.45}
 tr.ragu input.kecil{border-color:var(--strong)}
 .ok{color:var(--good)}
+input.angka{text-align:right;font-family:var(--f-data)}
+.info{margin:0;font-size:13px;padding:6px 10px;border-radius:6px;border:1px solid var(--rule)}
+.info.lebih{color:var(--strong);background:var(--strong-bg);border-color:var(--strong);font-weight:600}
 .warna{display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid var(--rule)}
 .st{font-weight:700}
 .st.cocok{color:var(--good)}
