@@ -5,7 +5,7 @@
 // keberangkatan, kotak ringkasan di kanan), dan kiriman ke tab Invoice. Data tetap di browser.
 import { computed, reactive, ref, watch } from 'vue'
 import { rupiah, xlsxDariLembar, WARNA_XL, bacaCsv, parseAngka, SAMPLING, POLA_BULAT } from '../lib/rekeningKoran.js'
-import { GABUNG, invoiceGabung, namaGrup, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, bacaRekap, totalRekap, teksDariTabel, teksDariPdf, trxDariExcel, trxDariHasil, JENIS, daftarBank, gabungKeberangkatan, lembarGabung, warnaKeberangkatan, keteranganStatus, tanggalNama, STATUS } from '../lib/penggabungan.js'
+import { GABUNG, invoiceGabung, namaGrup, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, bacaRekap, totalRekap, teksDariTabel, teksDariPdf, trxDariExcel, trxDariHasil, JENIS, daftarBank, gabungKeberangkatan, lembarGabung, warnaKeberangkatan, keteranganStatus, tanggalNama, STATUS, kelompokKurang, cobaPilih } from '../lib/penggabungan.js'
 
 // nama: nama tab (Pendapatan atau HPP), dipakai untuk nama berkas unduhan.
 const props = defineProps({ hasil: { type: Object, default: null }, nama: { type: String, default: 'Pendapatan' } })
@@ -156,6 +156,13 @@ const hasilGabung = computed(() => trxPakai.value.length && rekap.value.length ?
 const warna = computed(() => warnaKeberangkatan(hasilGabung.value))
 const warnaCss = h => { const i = warna.value.get(h.tgl); return i == null ? null : { background: '#' + WARNA_XL[i % WARNA_XL.length].slice(2) } }
 const cocok = computed(() => hasilGabung.value.filter(h => h.status === 'cocok'))
+// Keberangkatan berurutan yang semuanya TIDAK CUKUP: tawarkan pilih satu (yang lain dilewati) supaya bulan itu tetap
+// punya invoice. Tiap pilihan disimulasikan dulu (cocok atau tetap tidak cukup, harga per pax).
+const rekapDipakai = computed(() => rekap.value.filter(k => k.tgl && Number(k.pax) > 0))
+const saranPilih = computed(() => kelompokKurang(hasilGabung.value).map(tgls => ({
+  tgls, opsi: tgls.map(t => cobaPilih(trxPakai.value, rekapDipakai.value, aturanPakai.value, tgls, t)),
+})))
+function pilihSatu(tgls, pilih) { for (const k of rekap.value) if (tgls.includes(k.tgl)) k.pakai = k.tgl === pilih }
 // Nama grup dari bulan Hijriah keberangkatan (Grup Rajab, Grup Safar 1, ...), dipakai sebagai "Tagihan ke" invoice.
 const grup = computed(() => namaGrup(hasilGabung.value))
 // Total pendapatan laporan keuangan (opsional): hasil tetap tampil semua, hanya diberi info bila melebihi.
@@ -270,6 +277,15 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
         </span>
       </div>
       <p v-if="cekTotal" :class="['info', cekTotal.lebih ? 'lebih' : 'ok']">{{ pesanPendapatan(cekTotal, jenis) }}</p>
+      <div v-for="s in saranPilih" :key="s.tgls.join()" class="saran">
+        <span class="small"><b>{{ s.tgls.length }} keberangkatan berurutan tidak cukup.</b> Pilih satu supaya dananya terkumpul dan bulan itu tetap punya invoice (yang lain dilewati):</span>
+        <span class="pilihan">
+          <button v-for="o in s.opsi" :key="o.tgl" type="button" :class="['kedua', { bisa: o.status === 'cocok' }]" @click="pilihSatu(s.tgls, o.tgl)">
+            {{ tanggalNama(o.tgl) }} · {{ o.pax }} pax
+            <small>{{ o.status === 'cocok' ? `cocok, ${rupiah(o.harga)}/pax · total ${o.cocok} cocok` : 'tetap tidak cukup' }}</small>
+          </button>
+        </span>
+      </div>
       <div class="tbl">
         <table>
           <thead><tr><th></th><th>Keberangkatan</th><th class="rp">Pax</th><th class="rp">Harga/pax</th><th class="rp">Target</th>
@@ -352,6 +368,12 @@ input.angka{text-align:right;font-family:var(--f-data)}
 .field:disabled{opacity:.45;cursor:not-allowed}
 .field.wajib{border-color:var(--strong);background:var(--strong-bg)}
 .info{margin:0;font-size:13px;padding:6px 10px;border-radius:6px;border:1px solid var(--rule)}
+.saran{display:grid;gap:6px;padding:8px 10px;border:1px solid var(--warn);background:var(--warn-bg);border-radius:6px}
+.saran .pilihan{display:flex;gap:6px;flex-wrap:wrap}
+.saran button{display:grid;text-align:left;gap:1px;padding:5px 10px}
+.saran button small{font-weight:500;font-size:11px;color:var(--ink-2)}
+.saran button.bisa{border-color:var(--good)}
+.saran button.bisa small{color:var(--good);font-weight:600}
 .info.lebih{color:var(--strong);background:var(--strong-bg);border-color:var(--strong);font-weight:600}
 .warna{display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid var(--rule)}
 .st{font-weight:700}

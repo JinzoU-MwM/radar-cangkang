@@ -336,6 +336,29 @@ export function gabungKeberangkatan(trx, rekap, opsi = {}) {
 }
 
 
+// Keberangkatan TIDAK CUKUP yang berurutan (tanpa keberangkatan cocok di antaranya, jarak antartanggal paling lama
+// `jarakHari`) dikelompokkan. Dari satu kelompok bisa dipilih satu saja (yang lain dilewati) supaya dana periode itu
+// terkumpul ke satu keberangkatan dan bulan tersebut tetap punya invoice. Hasil: [[tgl, ...], ...], tiap kelompok >= 2.
+export function kelompokKurang(hasil, jarakHari = 31) {
+  const grup = []
+  let kini = []
+  for (const h of (hasil || []).filter(x => x.status !== 'dilewati')) {
+    if (h.status === 'kurang' && kini.length && hariKe(h.tgl) - hariKe(kini[kini.length - 1].tgl) <= jarakHari) { kini.push(h); continue }
+    if (kini.length > 1) grup.push(kini.map(x => x.tgl))
+    kini = h.status === 'kurang' ? [h] : []
+  }
+  if (kini.length > 1) grup.push(kini.map(x => x.tgl))
+  return grup
+}
+// Simulasi pilihan: hanya `pilih` yang dipakai dari kelompok `tgls`, keberangkatan lain tetap. Hasil keberangkatan
+// terpilih ({ status, harga, diskon, pax }) dan jumlah keberangkatan cocok seluruhnya.
+export function cobaPilih(trx, rekap, opsi, tgls, pilih) {
+  const r = (rekap || []).map(k => (tgls.includes(k.tgl) && k.tgl !== pilih ? { ...k, pakai: false } : k))
+  const hasil = gabungKeberangkatan(trx, r, opsi)
+  const x = hasil.find(h => h.tgl === pilih) || {}
+  return { tgl: pilih, status: x.status, harga: x.harga, diskon: x.diskon, pax: x.pax, cocok: hasil.filter(h => h.status === 'cocok').length }
+}
+
 // Saringan transaksi seperti target sampel tab Rekening Koran: nominal minimal dan wajib bulat (kelipatan 1.000,
 // 1.000.000, atau 1.000.000.000). 0/kosong = saringan tidak dipakai.
 export function saringTrx(trx, { minimal = 0, kelipatan = 0 } = {}) {
