@@ -1,5 +1,6 @@
-// PDF invoice (A4 tegak, satu invoice per halaman) dari susunInvoice. Tanpa kop surat: bagian atas dan bawah halaman
-// dibiarkan kosong (isian.ruangAtas mm, bawaan 40; bawah 35 mm) supaya bisa dicetak di kertas berkop perusahaan.
+// PDF invoice (A4 tegak, satu invoice per halaman) dari susunInvoice. Bagian atas halaman (isian.ruangAtas mm, bawaan
+// 40; bawah 35 mm) dibiarkan kosong untuk kertas berkop, atau diisi gambar kop surat yang diunggah (isian.kop) di
+// setiap halaman, diperkecil supaya muat di ruang itu.
 // Dibuat di browser dengan jsPDF; tidak ada data yang dikirim ke server.
 const W = 210, H = 297, KIRI = 18, KANAN = W - 18
 const TINTA = [15, 27, 45], ABU = [90, 104, 124], GARIS = [205, 214, 227], PUTIH = [255, 255, 255]
@@ -15,16 +16,30 @@ export const TEMA = [
 export const temaUntuk = (pilih, i) => (pilih === 'acak' ? TEMA[i % TEMA.length] : TEMA.find(t => t.k === pilih) || TEMA[0])
 export const rp = v => 'Rp ' + Math.round(Number(v) || 0).toLocaleString('id-ID')
 const rpAtauStrip = v => (Math.round(Number(v) || 0) ? rp(v) : 'Rp -')
+// Diskon sebagai pengurang, gaya akuntansi: (Rp 1.150.000); kosong = Rp -.
+export const rpDiskon = v => (Math.round(Number(v) || 0) ? `(${rp(v)})` : 'Rp -')
 
-// isian: { judul, hormat, ruangAtas, tema }.
+// isian: { judul, hormat, ruangAtas, tema, kop: { data (data URL PNG/JPEG), w, h (piksel) } | null }.
 export function invoicePdf(daftar, { isian = {} } = {}, jsPDF) {
   const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' })
   const atas = Math.min(150, Math.max(10, Number(isian.ruangAtas) || 40))
   // Halaman baru; mengembalikan posisi awal isi (mm dari atas).
-  const halBaru = pertama => { if (!pertama) doc.addPage(); return atas }
+  const halBaru = pertama => { if (!pertama) doc.addPage(); kopSurat(doc, isian.kop, atas); return atas }
   const batas = H - 35
   daftar.forEach((inv, i) => halaman(doc, inv, isian, halBaru(i === 0), halBaru, batas, temaUntuk(isian.tema, i)))
   return doc
+}
+
+// Gambar kop surat di ruang atas: selebar area isi (atau lebih kecil bila gambarnya tinggi), rata tengah, 6 mm dari tepi
+// atas dan 2 mm di atas isi.
+function kopSurat(doc, kop, atas) {
+  if (!kop?.data || !(kop.w > 0) || !(kop.h > 0)) return
+  const lebar = KANAN - KIRI, tinggi = atas - 8
+  if (tinggi <= 0) return
+  const k = Math.min(lebar / kop.w, tinggi / kop.h)
+  const w = kop.w * k, h = kop.h * k
+  const format = /^data:image\/jpe?g/i.test(kop.data) ? 'JPEG' : 'PNG'
+  doc.addImage(kop.data, format, KIRI + (lebar - w) / 2, 6, w, h, 'kop', 'FAST')
 }
 
 function teks(doc, t, x, y, { size = 10, bold = false, color = TINTA, align = 'left' } = {}) {
@@ -128,7 +143,7 @@ function halaman(doc, inv, isian, y0, halBaru, batas, t) {
   teks(doc, rp(inv.subtotal), KANAN - 2, yr, { size: 9.5, align: 'right' })
   yr += 6.5
   teks(doc, 'DISKON', xL, yr, { size: 9.5, color: ABU })
-  teks(doc, rpAtauStrip(inv.diskon), KANAN - 2, yr, { size: 9.5, align: 'right' })
+  teks(doc, rpDiskon(inv.diskon), KANAN - 2, yr, { size: 9.5, align: 'right' })
   yr += 4
   doc.setFillColor(...AKSEN)
   doc.rect(xL - 3, yr, KANAN - xL + 3, 10, 'F')

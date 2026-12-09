@@ -6,6 +6,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { rupiah, xlsxDariLembar, WARNA_XL, bacaCsv, parseAngka, SAMPLING, POLA_BULAT } from '../lib/rekeningKoran.js'
 import { GABUNG, namaGrup, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, bacaRekap, totalRekap, teksDariTabel, teksDariPdf, trxDariExcel, trxDariHasil, daftarBank, gabungKeberangkatan, lembarGabung, warnaKeberangkatan, keteranganStatus, tanggalNama, STATUS } from '../lib/penggabungan.js'
+import { namaBank } from '../lib/invoice.js'
 
 const props = defineProps({ hasil: { type: Object, default: null } })
 const emit = defineEmits(['ke-invoice', 'invoice'])
@@ -163,8 +164,6 @@ function unduh() {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
 const iso = t => { const m = String(t).match(/^(\d{2})\/(\d{2})\/(\d{4})$/); return m ? `${m[3]}-${m[2]}-${m[1]}` : '' }
-// Note pembayaran invoice: nama bank saja ("BRI 5563" → "BRI"), tanpa nomor rekening.
-const namaBank = b => String(b || '').replace(/\s*\d+$/, '').trim() || String(b || '')
 // Invoice keberangkatan yang cocok (Tagihan ke = nama grup), selalu dikirim ke tab Invoice untuk sumber "Dari
 // penggabungan"; tombol Kirim juga langsung membuka tab Invoice.
 const daftarInvoice = computed(() => cocok.value.map(h => ({ kepada: grup.value.get(h.tgl) || '', tanggal: iso(h.tgl), uraian: `Paket Umrah ${tanggalNama(h.tgl)}`,

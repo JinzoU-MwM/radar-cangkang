@@ -17,7 +17,28 @@ const pilih = ref('pendapatan')
 const rows = computed(() => props.hasil?.[pilih.value]?.rows || [])
 
 // Isian umum, isian per transaksi (pakai, tagihan ke), dan isian per invoice (nomor, tanggal, keterangan, pax, diskon).
-const isian = reactive({ judul: 'INVOICE', pola: '{n}/RK/{bln}/{thn}', mulai: 1, uraian: '', hormat: '', ruangAtas: 40, tema: 'teal' })
+const isian = reactive({ judul: 'INVOICE', pola: '{n}/RK/{bln}/{thn}', mulai: 1, uraian: '', hormat: '', ruangAtas: 40, tema: 'teal', kop: null })
+// Kop surat (opsional): gambar PNG/JPG yang diunggah, dipasang di ruang kosong atas setiap halaman PDF. Format lain
+// (mis. WEBP) diubah ke PNG. Disimpan di browser saja.
+const kopErr = ref('')
+async function unggahKop(e) {
+  const file = e.target.files?.[0]
+  e.target.value = ''
+  if (!file) return
+  kopErr.value = ''
+  try {
+    if (!file.type.startsWith('image/')) throw new Error('Kop surat harus berupa gambar (PNG atau JPG).')
+    const gb = await createImageBitmap(file)
+    let data = await new Promise((ok, gagal) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = gagal; r.readAsDataURL(file) })
+    if (!/^data:image\/(png|jpe?g)/i.test(data)) {
+      const c = document.createElement('canvas')
+      c.width = gb.width; c.height = gb.height
+      c.getContext('2d').drawImage(gb, 0, 0)
+      data = c.toDataURL('image/png')
+    }
+    isian.kop = { data, w: gb.width, h: gb.height, nama: file.name }
+  } catch (x) { kopErr.value = x.message || String(x) }
+}
 const ubahTrx = reactive({}), ubahInv = reactive({})
 const awal = computed(() => namaBawaan(rows.value))
 const ubahT = (r, f, v) => { const k = kunciTrx(r); ubahTrx[k] = { ...(ubahTrx[k] || {}), [f]: v } }
@@ -105,6 +126,10 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
           <label v-if="sumber === 'sampling'">Keterangan bawaan <input v-model="isian.uraian" placeholder="mis. Paket Umrah Reguler"></label>
           <label>Hormat kami (nama) <input v-model="isian.hormat" placeholder="nama perusahaan"></label>
           <label>Ruang kosong atas (mm) <input v-model.number="isian.ruangAtas" type="number" min="10" max="150"></label>
+          <label>Kop surat (gambar, opsional)
+            <input type="file" accept="image/png,image/jpeg,image/webp" @change="unggahKop">
+            <span v-if="isian.kop" class="kop"><img :src="isian.kop.data" alt="Kop surat"> <button type="button" class="link" @click="isian.kop = null">hapus kop</button></span>
+          </label>
           <label>Tema
             <select v-model="isian.tema">
               <option v-for="t in TEMA" :key="t.k" :value="t.k">{{ t.nama }}</option>
@@ -112,6 +137,8 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
             </select>
           </label>
         </div>
+        <p v-if="kopErr" class="err small">{{ kopErr }}</p>
+        <p class="small muted">Kop surat dipasang di ruang kosong atas setiap halaman dan diperkecil supaya muat; perbesar "Ruang kosong atas" bila kop terlihat terlalu kecil. Tanpa kop, bagian atas tetap kosong untuk kertas berkop.</p>
         <p class="small muted">Pola nomor: {n} nomor urut, {bln} bulan Romawi, {bulan} bulan 2 digit, {thn} tahun tanggal invoice. Nomor yang diisi sendiri dipakai apa adanya.<template v-if="sumber === 'sampling'"> Transaksi dengan nama Tagihan ke yang sama digabung jadi satu invoice.</template></p>
       </div>
 
@@ -206,6 +233,8 @@ summary{cursor:pointer;font:600 13px var(--f-body)}
 .sumber button.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .sumber button:disabled{opacity:.5;cursor:default}
 .manual{display:grid;gap:12px}
+.kop{display:flex;gap:8px;align-items:center}
+.kop img{max-height:36px;max-width:220px;border:1px solid var(--rule);border-radius:4px;background:var(--sheet)}
 .inv{border:1px solid var(--rule);border-radius:8px;padding:10px 12px;display:grid;gap:8px}
 .inv.pilih{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
 .inv p{margin:0}
