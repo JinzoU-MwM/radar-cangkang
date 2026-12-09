@@ -139,6 +139,14 @@ export function tanggalDariTeks(t) {
   if (b) return `${m[1].padStart(2, '0')}/${String(b).padStart(2, '0')}/${m[3]}`
   return String(t || '').match(/\d{2}\/\d{2}\/\d{4}/)?.[0] || ''
 }
+// Tanggal mutasi rekening paling awal (note pembayaran "17 Feb 2025") sebagai dd/mm/yyyy; '' bila tidak ada.
+export function tglAwalBayar(bayar) {
+  const tgl = (bayar || []).map(b => String(b.tanggal || '').match(/^(\d{1,2})\s+([A-Za-z]{3})\s+(\d{4})$/))
+    .filter(m => m && BULAN.indexOf(m[2]) >= 0)
+    .map(m => `${m[1].padStart(2, '0')}/${String(BULAN.indexOf(m[2]) + 1).padStart(2, '0')}/${m[3]}`)
+  const kunci = t => t.split('/').reverse().join('')
+  return tgl.sort((a, b) => kunci(a).localeCompare(kunci(b)))[0] || ''
+}
 // Angka baru ditulis menggantikan angka di teks contoh, awalan/akhiran dipertahankan ("1.150.000)" → "2.160.000)").
 const angkaSeperti = (contoh, v) => {
   const n = Math.round(Number(v) || 0)
@@ -150,7 +158,8 @@ export function isiTemplat(f, inv) {
   switch (f.kunci) {
     case 'kepada': return String(inv.kepada || '')
     case 'nomor': return String(inv.nomor || '')
-    case 'tanggal': return tanggalSeperti(f.str, inv.tgl)
+    // Tanggal invoice mengikuti tanggal mutasi rekening paling awal; tanpa mutasi, tanggal invoice.
+    case 'tanggal': return tanggalSeperti(f.str, tglAwalBayar(inv.bayar) || inv.tgl)
     case 'berangkat': return tanggalSeperti(f.str, tanggalDariTeks(inv.uraian) || inv.tgl)
     case 'total': return angkaSeperti(f.str, inv.total)
     case 'diskon': return angkaSeperti(f.str, inv.diskon)
