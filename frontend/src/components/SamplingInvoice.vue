@@ -1,5 +1,6 @@
 <script setup>
-// Tab Invoice halaman Sampling. Dua sumber: isi manual (berdiri sendiri, tanpa rekening koran), atau transaksi hasil
+// Tab Invoice halaman Sampling. Tiga sumber: isi manual (berdiri sendiri, tanpa rekening koran), dari penggabungan
+// (keberangkatan yang cocok di tab Penggabungan, bisa diubah), atau transaksi hasil
 // sampling tab Rekening Koran, satu invoice per nama "Tagihan ke" (transfer beberapa kali dari nama yang sama masuk
 // note pembayaran satu invoice). Hasil: PDF A4 tegak,
 // satu invoice per halaman, tanpa kop surat (bagian atas kosong untuk kertas berkop); pratinjau memakai PDF yang sama.
@@ -9,7 +10,7 @@ import { rupiah, remarkSingkat } from '../lib/rekeningKoran.js'
 import { susunInvoice, invoiceManual, kunciTrx, namaBawaan, tanggalPendek, keIso } from '../lib/invoice.js'
 import { TEMA, temaUntuk } from '../lib/invoicePdf.js'
 
-const props = defineProps({ hasil: { type: Object, default: null }, kiriman: { type: Object, default: null } })
+const props = defineProps({ hasil: { type: Object, default: null }, kiriman: { type: Object, default: null }, dariGabung: { type: Array, default: () => [] } })
 const BAGIAN = [{ k: 'pendapatan', nama: 'Pendapatan' }, { k: 'hpp', nama: 'HPP' }, { k: 'beban', nama: 'Beban usaha' }]
 const jumlahBagian = k => props.hasil?.[k]?.rows?.length || 0
 const pilih = ref('pendapatan')
@@ -36,18 +37,19 @@ const bayarKosong = () => ({ tanggal: '', ket: '', nominal: '' })
 const invoiceKosong = () => ({ id: 'm' + ++idBaru, kepada: '', tanggal: new Date().toISOString().slice(0, 10), nomor: '', uraian: '', pax: 1, harga: '', diskon: '', bayar: [bayarKosong()] })
 const manual = ref([invoiceKosong()])
 watch(manual, () => { manualDiubah.value = true }, { deep: true })
-// Kiriman tab Penggabungan: invoice keberangkatan yang cocok ditambahkan ke isian manual (isian kosong diganti).
-watch(() => props.kiriman, k => {
-  if (!k?.daftar?.length) return
-  const kosong = manual.value.length === 1 && !manual.value[0].kepada && !manual.value[0].harga
-  const baru = k.daftar.map(x => ({ ...invoiceKosong(), ...x, bayar: x.bayar?.length ? x.bayar : [bayarKosong()] }))
-  manual.value = kosong ? baru : [...manual.value, ...baru]
-  sumber.value = 'manual'
-  lihat.value = kosong ? 0 : manual.value.length - baru.length
-})
-const tambahInvoice = () => { manual.value.push(invoiceKosong()); lihat.value = manual.value.length - 1 }
-const hapusInvoice = i => { manual.value.splice(i, 1); if (!manual.value.length) manual.value.push(invoiceKosong()); lihat.value = Math.min(lihat.value, manual.value.length - 1) }
-const daftar = computed(() => sumber.value === 'manual' ? invoiceManual(manual.value, isian) : susunInvoice(rows.value, isian, ubahTrx, ubahInv))
+// Sumber "Dari penggabungan": daftar sendiri (bisa diubah seperti isi manual), diisi dari keberangkatan yang cocok di
+// tab Penggabungan: saat tombol Kirim di sana diklik, saat sumber ini dipilih dan daftarnya masih kosong, atau lewat
+// tombol "Muat ulang dari Penggabungan" (isian yang diubah di sini diganti).
+const gabung = ref([])
+const dariGabung = daftarG => (daftarG || []).map(x => ({ ...invoiceKosong(), ...x, bayar: x.bayar?.length ? x.bayar.map(b => ({ ...b })) : [bayarKosong()] }))
+function muatGabung(daftarG = props.dariGabung) { gabung.value = dariGabung(daftarG); lihat.value = 0 }
+function pilihGabung() { if (!gabung.value.length) muatGabung(); sumber.value = 'gabung' }
+watch(() => props.kiriman, k => { if (k?.daftar?.length) { muatGabung(k.daftar); sumber.value = 'gabung' } })
+// Editor invoice dipakai bersama oleh isi manual dan dari penggabungan.
+const aktif = computed(() => sumber.value === 'gabung' ? gabung.value : manual.value)
+const tambahInvoice = () => { aktif.value.push(invoiceKosong()); lihat.value = aktif.value.length - 1 }
+const hapusInvoice = i => { aktif.value.splice(i, 1); if (!aktif.value.length && sumber.value === 'manual') aktif.value.push(invoiceKosong()); lihat.value = Math.max(0, Math.min(lihat.value, aktif.value.length - 1)) }
+const daftar = computed(() => sumber.value === 'sampling' ? susunInvoice(rows.value, isian, ubahTrx, ubahInv) : invoiceManual(aktif.value, isian))
 const namaInvoice = computed(() => daftar.value.map(x => x.kepada))
 const total = computed(() => daftar.value.reduce((s, x) => s + x.total, 0))
 
@@ -83,8 +85,12 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
         <div class="baris">
           <div class="sumber" role="tablist" aria-label="Sumber invoice">
             <button type="button" role="tab" :aria-selected="String(sumber === 'manual')" :class="{ on: sumber === 'manual' }" @click="sumber = 'manual'">Isi manual</button>
+            <button type="button" role="tab" :aria-selected="String(sumber === 'gabung')" :class="{ on: sumber === 'gabung' }" :disabled="!dariGabung.length && !gabung.length" @click="pilihGabung">Dari penggabungan</button>
             <button type="button" role="tab" :aria-selected="String(sumber === 'sampling')" :class="{ on: sumber === 'sampling' }" :disabled="!hasil" @click="sumber = 'sampling'">Dari hasil sampling</button>
           </div>
+          <span v-if="!dariGabung.length && !gabung.length" class="small muted">Dari penggabungan bisa dipakai setelah ada keberangkatan yang cocok di tab Penggabungan.</span>
+          <span v-if="sumber === 'gabung'" class="small muted">{{ gabung.length }} invoice dari keberangkatan yang cocok.
+            <button type="button" class="link" :disabled="!dariGabung.length" @click="muatGabung()">Muat ulang dari Penggabungan</button></span>
           <span v-if="!hasil" class="small muted">Dari hasil sampling bisa dipakai setelah rekening koran diunggah dan target diisi di tab Rekening Koran.</span>
           <label v-if="sumber === 'sampling'">Bagian
             <select v-model="pilih">
@@ -115,8 +121,8 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
           <button type="button" class="utama" :disabled="!daftar.length || sibuk" @click="unduh">{{ sibuk ? 'Membuat PDF…' : 'Unduh PDF (A4)' }}</button>
         </div>
         <p v-if="pdfErr" class="err small">{{ pdfErr }}</p>
-        <div v-if="sumber === 'manual'" class="manual">
-          <div v-for="(m, i) in manual" :key="m.id" class="inv" :class="{ pilih: i === lihat }">
+        <div v-if="sumber !== 'sampling'" class="manual">
+          <div v-for="(m, i) in aktif" :key="m.id" class="inv" :class="{ pilih: i === lihat }">
             <div class="baris">
               <b>Invoice {{ i + 1 }}<span class="muted small"> · {{ daftar[i]?.nomor }}</span></b>
               <span class="aksi"><button type="button" class="link" @click="lihat = i">lihat</button>
