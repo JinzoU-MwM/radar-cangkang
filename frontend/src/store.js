@@ -6,6 +6,7 @@ import { deriveStory } from './lib/story.js'
 import { syncReports, syncStockbit, syncTenders } from './lib/sync.js'
 import { stageOf } from './lib/domain.js'
 import { buildRelasi, layoutRows, buildEntityIndex, entityKey } from './lib/relasiAuto.js'
+import { adaVersiBaru } from './lib/versi.js'
 
 const LS_ITEMS = 'radar-cangkang.v1'
 const LS_UPD = 'radar-cangkang.updates.v1'
@@ -157,10 +158,7 @@ async function loadData() {
 
 export async function loadStatus() {
   try { store.status = await api.get('/api/status') } catch { store.status = null }
-  // Deploy baru sudah live tetapi tab ini masih menjalankan kode lama (aplikasi satu halaman tidak memuat ulang sendiri).
-  const dep = store.status?.deploy
-  const build = typeof __BUILD__ === 'string' ? __BUILD__ : ''
-  store.newVersion = !!(build && dep?.hasil === 'live' && dep.commit && String(dep.commit).slice(0, 7) !== build)
+  store.newVersion = adaVersiBaru(store.status, typeof __BUILD__ === 'string' ? __BUILD__ : '')
 }
 
 export async function init() {
