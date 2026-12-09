@@ -77,8 +77,9 @@ async function bacaPdf(file) {
 async function bacaTabel(file) {
   let rows
   if (/\.xlsx$/i.test(file.name)) {
-    const { default: readXlsx } = await import('read-excel-file/browser')
-    rows = (await readXlsx(file)).map(r => r.map(v => v ?? ''))
+    // read-excel-file v9: readSheet membaca sheet pertama sebagai baris (fungsi bawaan kini mengembalikan semua sheet).
+    const { readSheet } = await import('read-excel-file/browser')
+    rows = (await readSheet(file)).map(r => r.map(v => v ?? ''))
   } else rows = bacaCsv(await file.text())
   const teks = rows.slice(0, 15).map(r => r.join(' ')).join('\n')
   return { bank: deteksiBank(kopTeks(rows.map(r => r.join(' ')))) || deteksiBank(file.name.toUpperCase().replace(/[_.-]/g, ' ')),

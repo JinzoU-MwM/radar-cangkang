@@ -9,7 +9,7 @@ import { rupiah, remarkSingkat } from '../lib/rekeningKoran.js'
 import { susunInvoice, invoiceManual, kunciTrx, namaBawaan, tanggalPendek, keIso } from '../lib/invoice.js'
 import { TEMA, temaUntuk } from '../lib/invoicePdf.js'
 
-const props = defineProps({ hasil: { type: Object, default: null } })
+const props = defineProps({ hasil: { type: Object, default: null }, kiriman: { type: Object, default: null } })
 const BAGIAN = [{ k: 'pendapatan', nama: 'Pendapatan' }, { k: 'hpp', nama: 'HPP' }, { k: 'beban', nama: 'Beban usaha' }]
 const jumlahBagian = k => props.hasil?.[k]?.rows?.length || 0
 const pilih = ref('pendapatan')
@@ -36,6 +36,15 @@ const bayarKosong = () => ({ tanggal: '', ket: '', nominal: '' })
 const invoiceKosong = () => ({ id: 'm' + ++idBaru, kepada: '', tanggal: new Date().toISOString().slice(0, 10), nomor: '', uraian: '', pax: 1, harga: '', diskon: '', bayar: [bayarKosong()] })
 const manual = ref([invoiceKosong()])
 watch(manual, () => { manualDiubah.value = true }, { deep: true })
+// Kiriman tab Penggabungan: invoice keberangkatan yang cocok ditambahkan ke isian manual (isian kosong diganti).
+watch(() => props.kiriman, k => {
+  if (!k?.daftar?.length) return
+  const kosong = manual.value.length === 1 && !manual.value[0].kepada && !manual.value[0].harga
+  const baru = k.daftar.map(x => ({ ...invoiceKosong(), ...x, bayar: x.bayar?.length ? x.bayar : [bayarKosong()] }))
+  manual.value = kosong ? baru : [...manual.value, ...baru]
+  sumber.value = 'manual'
+  lihat.value = kosong ? 0 : manual.value.length - baru.length
+})
 const tambahInvoice = () => { manual.value.push(invoiceKosong()); lihat.value = manual.value.length - 1 }
 const hapusInvoice = i => { manual.value.splice(i, 1); if (!manual.value.length) manual.value.push(invoiceKosong()); lihat.value = Math.min(lihat.value, manual.value.length - 1) }
 const daftar = computed(() => sumber.value === 'manual' ? invoiceManual(manual.value, isian) : susunInvoice(rows.value, isian, ubahTrx, ubahInv))

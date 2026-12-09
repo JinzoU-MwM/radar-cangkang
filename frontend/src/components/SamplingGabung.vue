@@ -1,0 +1,196 @@
+<script setup>
+// Tab Penggabungan halaman Sampling: rekap keberangkatan umroh (tanggal dan jamaah) dicocokkan dengan mutasi
+// pendapatan per bank dari Excel hasil sampling (unduhan tab Rekening Koran) atau langsung dari hasil tab itu.
+// Logika di lib/penggabungan.js. Hasil: tabel per keberangkatan, Excel "Hasil penggabungan" (sel Credit diwarnai per
+// keberangkatan, kotak ringkasan di kanan), dan kiriman ke tab Invoice. Data tetap di browser.
+import { computed, reactive, ref } from 'vue'
+import { rupiah, xlsxDariLembar, WARNA_XL } from '../lib/rekeningKoran.js'
+import { GABUNG, bacaRekap, trxDariExcel, trxDariHasil, daftarBank, gabungKeberangkatan, lembarGabung, warnaKeberangkatan, keteranganStatus, tanggalNama, STATUS } from '../lib/penggabungan.js'
+
+const props = defineProps({ hasil: { type: Object, default: null } })
+const emit = defineEmits(['ke-invoice'])
+
+// Mutasi: Excel hasil sampling yang diunggah, atau hasil tab Rekening Koran.
+const sumber = ref(''), namaBerkas = ref(''), err = ref(''), trxExcel = ref([])
+const trx = computed(() => sumber.value === 'tab' ? trxDariHasil(props.hasil) : sumber.value === 'excel' ? trxExcel.value : [])
+const banks = computed(() => daftarBank(trx.value))
+const ringkasBank = computed(() => banks.value.map(b => { const r = trx.value.filter(x => x.bank === b); return { bank: b, n: r.length, total: r.reduce((s, x) => s + x.nominal, 0) } }))
+async function unggahExcel(e) {
+  const file = e.target.files?.[0]
+  e.target.value = ''
+  if (!file) return
+  err.value = ''
+  try {
+    const { default: bacaSemua } = await import('read-excel-file/browser')
+    const rows = trxDariExcel(await bacaSemua(file))
+    if (!rows.length) throw new Error('Tidak ada sheet Pendapatan (kolom Tanggal dan Credit) di berkas ini. Pakai Excel unduhan tab Rekening Koran.')
+    trxExcel.value = rows
+    namaBerkas.value = file.name
+    sumber.value = 'excel'
+  } catch (x) { err.value = x.message || String(x) }
+}
+
+// Rekap keberangkatan: tempel tabel, lalu bisa diubah (pakai, tanggal, jamaah) atau ditambah baris.
+const teksRekap = ref(''), rekap = ref([])
+function bacaTeks() {
+  const lama = Object.fromEntries(rekap.value.map(k => [k.tgl, k]))
+  rekap.value = bacaRekap(teksRekap.value).map(k => ({ ...k, pakai: lama[k.tgl]?.pakai ?? true }))
+}
+const tambahBaris = () => rekap.value.push({ tgl: '', pax: '', pakai: true })
+const totalPax = computed(() => rekap.value.filter(k => k.pakai).reduce((s, k) => s + (Number(k.pax) || 0), 0))
+
+// Aturan pencocokan.
+const aturan = reactive({ ...GABUNG })
+const ATURAN = [['hargaAwal', 'Harga awal per pax'], ['langkah', 'Turun per langkah'], ['hargaMin', 'Harga terendah per pax'],
+  ['hariSebelum', 'Paling lambat (hari sebelum berangkat)'], ['rentangHari', 'Mundur paling jauh (hari)'], ['diskonMaks', 'Diskon maksimal (%)']]
+
+const hasilGabung = computed(() => trx.value.length && rekap.value.length ? gabungKeberangkatan(trx.value, rekap.value.filter(k => k.tgl), aturan) : [])
+const warna = computed(() => warnaKeberangkatan(hasilGabung.value))
+const warnaCss = h => { const i = warna.value.get(h.tgl); return i == null ? null : { background: '#' + WARNA_XL[i % WARNA_XL.length].slice(2) } }
+const cocok = computed(() => hasilGabung.value.filter(h => h.status === 'cocok'))
+const buka = ref(null)
+
+function unduh() {
+  const blob = new Blob([xlsxDariLembar(lembarGabung(hasilGabung.value, trx.value, aturan))], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = 'hasil-penggabungan.xlsx'
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+}
+const iso = t => { const m = String(t).match(/^(\d{2})\/(\d{2})\/(\d{4})$/); return m ? `${m[3]}-${m[2]}-${m[1]}` : '' }
+function keInvoice() {
+  emit('ke-invoice', cocok.value.map(h => ({ tanggal: iso(h.tgl), uraian: `Paket Umrah ${tanggalNama(h.tgl)}`, pax: h.pax, harga: String(h.harga), diskon: String(h.diskon || ''),
+    bayar: h.rows.map(r => ({ tanggal: iso(r.tgl), ket: r.bank, nominal: String(r.nominal) })) })))
+}
+</script>
+
+<template>
+  <section class="sg">
+    <div class="kartu">
+      <b>1. Mutasi per bank</b>
+      <div class="baris">
+        <label class="unggah">Excel hasil sampling (.xlsx)
+          <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" @change="unggahExcel">
+        </label>
+        <button type="button" class="kedua" :disabled="!hasil" @click="sumber = 'tab'">Pakai hasil tab Rekening Koran</button>
+      </div>
+      <p v-if="err" class="err small">{{ err }}</p>
+      <p v-if="!hasil && !sumber" class="small muted">Unggah Excel unduhan tab Rekening Koran (sheet Pendapatan per bank), atau isi tab Rekening Koran dulu.</p>
+      <p v-if="sumber" class="small">Sumber: <b>{{ sumber === 'excel' ? namaBerkas : 'hasil tab Rekening Koran' }}</b> ·
+        <span v-for="b in ringkasBank" :key="b.bank" class="bank">{{ b.bank }}: {{ b.n }} transaksi, {{ rupiah(b.total) }}</span></p>
+    </div>
+
+    <div class="kartu">
+      <b>2. Rekap keberangkatan</b>
+      <label>Tempel tabel rekap (No, Keberangkatan, Akhir periode, Durasi, Jamaah), salin dari dokumen atau Excel
+        <textarea v-model="teksRekap" rows="5" placeholder="1  20/01/2025  31/01/2025  12 Hari  24" @input="bacaTeks"></textarea>
+      </label>
+      <div v-if="rekap.length" class="tbl pendek">
+        <table>
+          <thead><tr><th>Pakai</th><th>Keberangkatan</th><th>Jamaah</th></tr></thead>
+          <tbody>
+            <tr v-for="(k, i) in rekap" :key="i" :class="{ mati: !k.pakai }">
+              <td><input v-model="k.pakai" type="checkbox" aria-label="Pakai keberangkatan ini"></td>
+              <td><input v-model="k.tgl" placeholder="dd/mm/yyyy" class="sedang" aria-label="Tanggal keberangkatan"></td>
+              <td><input v-model.number="k.pax" type="number" min="1" class="kecil" aria-label="Jumlah jamaah"></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="baris">
+        <button type="button" class="link" @click="tambahBaris">+ baris keberangkatan</button>
+        <span v-if="rekap.length" class="small muted">{{ rekap.length }} keberangkatan, {{ totalPax }} jamaah dipakai. Hapus centang untuk keberangkatan yang tidak dimasukkan (mis. dua tanggal berdekatan).</span>
+      </div>
+    </div>
+
+    <div class="kartu">
+      <b>3. Aturan</b>
+      <div class="grid">
+        <label v-for="[k, nama] in ATURAN" :key="k">{{ nama }} <input v-model.number="aturan[k]" type="number" min="0" :step="k === 'diskonMaks' ? 0.1 : 1"></label>
+      </div>
+      <p class="small muted">Transaksi hanya diambil mundur: sisa periode sebelumnya boleh dipakai keberangkatan berikutnya, tetapi keberangkatan tidak mengambil transaksi sesudah batasnya. Satu transaksi hanya untuk satu keberangkatan. Yang tidak cukup tetap dicatat (TIDAK CUKUP) dan transaksinya ikut dipakai.</p>
+    </div>
+
+    <div v-if="hasilGabung.length" class="kartu">
+      <div class="baris">
+        <b>4. Hasil: {{ cocok.length }} cocok dari {{ hasilGabung.length }} keberangkatan</b>
+        <span class="aksi">
+          <button type="button" class="kedua" :disabled="!cocok.length" @click="keInvoice">Kirim yang cocok ke Invoice</button>
+          <button type="button" class="utama" @click="unduh">Unduh Excel</button>
+        </span>
+      </div>
+      <div class="tbl">
+        <table>
+          <thead><tr><th></th><th>Keberangkatan</th><th class="rp">Pax</th><th class="rp">Harga/pax</th><th class="rp">Target</th>
+            <th v-for="b in banks" :key="b" class="rp">{{ b }}</th><th class="rp">Terkumpul</th><th class="rp">Diskon</th><th>Status</th></tr></thead>
+          <tbody>
+            <template v-for="h in hasilGabung" :key="h.tgl">
+              <tr :class="{ mati: h.status === 'dilewati' }">
+                <td><span class="warna" :style="warnaCss(h)" aria-hidden="true"></span></td>
+                <td class="nw"><button type="button" class="link" :disabled="!h.rows.length" @click="buka = buka === h.tgl ? null : h.tgl">{{ tanggalNama(h.tgl) }}</button></td>
+                <td class="rp">{{ h.pax }}</td>
+                <td class="rp">{{ h.harga ? rupiah(h.harga) : '' }}</td>
+                <td class="rp">{{ h.target ? rupiah(h.target) : '' }}</td>
+                <td v-for="b in banks" :key="b" class="rp">{{ h.perBank[b] ? rupiah(h.perBank[b]) : '' }}</td>
+                <td class="rp">{{ h.terkumpul ? rupiah(h.terkumpul) : '' }}</td>
+                <td class="rp">{{ h.status === 'cocok' ? rupiah(h.diskon) : '' }}</td>
+                <td><span :class="['st', h.status]">{{ STATUS[h.status] }}</span> <span class="small muted">{{ keteranganStatus(h, aturan.hargaMin) }}</span></td>
+              </tr>
+              <tr v-if="buka === h.tgl" class="rinci">
+                <td></td>
+                <td :colspan="7 + banks.length">
+                  <table>
+                    <tbody>
+                      <tr v-for="r in h.rows" :key="r.id"><td class="nw">{{ r.tgl }}</td><td class="nw">{{ r.bank }}</td><td class="small">{{ r.ket }}</td><td class="rp">{{ rupiah(r.nominal) }}</td></tr>
+                    </tbody>
+                  </table>
+                </td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+      <p class="small muted">Klik tanggal untuk melihat transaksi yang dipakai. Warna sama dengan warna sel Credit di Excel hasil.</p>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.sg{display:grid;gap:14px}
+.kartu{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:14px 16px;display:grid;gap:10px}
+.baris{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
+.aksi{margin-left:auto;display:flex;gap:8px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+label{display:grid;gap:3px;font:600 12px var(--f-body);color:var(--ink-2)}
+input,textarea{font:14px var(--f-body);color:var(--ink);background:var(--sheet-2);border:1px solid var(--rule);border-radius:6px;padding:5px 8px}
+textarea{font-family:var(--f-mono);font-size:13px;resize:vertical}
+input[type=checkbox]{padding:0}
+.unggah input{border:0;background:none;padding:0}
+.link{border:0;background:none;color:var(--accent);cursor:pointer;padding:0;font:inherit;text-decoration:underline}
+.link:disabled{color:var(--ink);text-decoration:none;cursor:default}
+.utama,.kedua{border:1px solid var(--accent);border-radius:6px;padding:7px 14px;cursor:pointer;font:600 13px var(--f-body)}
+.utama{background:var(--accent);color:var(--accent-ink)}
+.kedua{background:var(--sheet);color:var(--accent)}
+.utama:disabled,.kedua:disabled{opacity:.5;cursor:default}
+.bank{margin-right:14px;white-space:nowrap}
+.tbl{overflow:auto;max-height:520px}
+.tbl.pendek{max-height:260px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{border-bottom:1px solid var(--rule-2);padding:4px 6px;text-align:left;vertical-align:top}
+th{position:sticky;top:0;background:var(--sheet);color:var(--ink-2);font-weight:700}
+.rp{text-align:right;font-family:var(--f-data);white-space:nowrap}
+.nw{white-space:nowrap}
+input.sedang{width:120px}
+input.kecil{width:80px}
+tr.mati{opacity:.45}
+.warna{display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid var(--rule)}
+.st{font-weight:700}
+.st.cocok{color:var(--good)}
+.st.kurang{color:var(--strong)}
+.st.dilewati{color:var(--ink-2)}
+tr.rinci > td{background:var(--sheet-2)}
+.small{font-size:12px}
+.muted{color:var(--ink-2)}
+.err{color:var(--strong)}
+</style>
