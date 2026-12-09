@@ -130,10 +130,11 @@ function halaman(doc, inv, isian, y0, halBaru, batas, t) {
     y += 6.5
     teks(doc, 'Total', KIRI + 2, y, { size: 9.5, bold: true })
     teks(doc, rp(inv.bayar.reduce((s, b) => s + b.nominal, 0)), KIRI + lebarNote - 2, y, { size: 9.5, bold: true, align: 'right' })
-    y += 12
+    y += 8
   }
-  // Ringkasan + tanda tangan setinggi sekitar 72 mm.
-  if (y + 72 > batas) y = halBaru(false) + 4
+  // Ringkasan + tanda tangan (sekitar 64 mm) selalu satu halaman. Blok ini boleh turun sampai 15 mm dari tepi bawah
+  // (bukan batas 35 mm untuk isi), supaya tidak pindah halaman bila sisa ruangnya sebenarnya cukup.
+  if (y + 64 > H - 15) y = halBaru(false) + 4
   const xL = 118
   y += 4
   teks(doc, 'SUB TOTAL', xL, y, { size: 9.5, color: ABU })
@@ -146,9 +147,9 @@ function halaman(doc, inv, isian, y0, halBaru, batas, t) {
   doc.rect(xL - 3, y, KANAN - xL + 3, 10, 'F')
   teks(doc, 'TOTAL PEMBAYARAN', xL, y + 6.5, { size: 9.5, bold: true, color: PUTIH })
   teks(doc, rp(inv.total), KANAN - 2, y + 6.5, { size: 10.5, bold: true, color: PUTIH, align: 'right' })
-  y += 26
+  y += 22
   teks(doc, 'Hormat kami,', KANAN - 2, y, { size: 10, bold: true, align: 'right' })
-  if (isian.hormat) teks(doc, isian.hormat, KANAN - 2, y + 28, { size: 10, bold: true, align: 'right' })
+  if (isian.hormat) teks(doc, isian.hormat, KANAN - 2, y + 24, { size: 10, bold: true, align: 'right' })
 }
 
 export const invoicePdfName = daftar => (daftar.length === 1

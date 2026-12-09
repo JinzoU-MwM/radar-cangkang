@@ -54,6 +54,12 @@ describe('invoice', () => {
     expect(susunInvoice([trx('23/06/2025', 'Grup Contoh', 1_000_000, 'BRI 5563')])[0].bayar[0].bank).toBe('BRI')
   })
 
+  it('total dan Hormat kami tetap di halaman yang sama bila ruangnya cukup', () => {
+    const rows = Array.from({ length: 14 }, (_, i) => ({ tanggal: `2025-01-${String(i + 1).padStart(2, '0')}`, ket: 'BRI', nominal: '30000000' }))
+    const daftar = invoiceManual([{ kepada: 'Grup Contoh', tanggal: '2025-01-20', uraian: 'Paket', pax: 24, harga: '32000000', diskon: '50000', bayar: rows }], {})
+    expect(invoicePdf(daftar, { isian: { hormat: 'PT Contoh Fiktif' } }, jsPDF).getNumberOfPages()).toBe(1)
+  })
+
   it('diskon di PDF ditulis dalam kurung', async () => {
     const { rpDiskon } = await import('../invoicePdf.js')
     expect(rpDiskon(1_150_000)).toBe('(Rp 1.150.000)')
