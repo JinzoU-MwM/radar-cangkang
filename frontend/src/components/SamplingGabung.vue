@@ -3,12 +3,12 @@
 // pendapatan per bank dari Excel hasil sampling (unduhan tab Rekening Koran) atau langsung dari hasil tab itu.
 // Logika di lib/penggabungan.js. Hasil: tabel per keberangkatan, Excel "Hasil penggabungan" (sel Credit diwarnai per
 // keberangkatan, kotak ringkasan di kanan), dan kiriman ke tab Invoice. Data tetap di browser.
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { rupiah, xlsxDariLembar, WARNA_XL, bacaCsv, parseAngka, SAMPLING, POLA_BULAT } from '../lib/rekeningKoran.js'
 import { GABUNG, namaGrup, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, bacaRekap, totalRekap, teksDariTabel, teksDariPdf, trxDariExcel, trxDariHasil, daftarBank, gabungKeberangkatan, lembarGabung, warnaKeberangkatan, keteranganStatus, tanggalNama, STATUS } from '../lib/penggabungan.js'
 
 const props = defineProps({ hasil: { type: Object, default: null } })
-const emit = defineEmits(['ke-invoice'])
+const emit = defineEmits(['ke-invoice', 'invoice'])
 
 // Mutasi: Excel hasil sampling yang diunggah, atau hasil tab Rekening Koran.
 const sumber = ref(''), namaBerkas = ref(''), err = ref(''), trxExcel = ref([])
@@ -165,10 +165,12 @@ function unduh() {
 const iso = t => { const m = String(t).match(/^(\d{2})\/(\d{2})\/(\d{4})$/); return m ? `${m[3]}-${m[2]}-${m[1]}` : '' }
 // Note pembayaran invoice: nama bank saja ("BRI 5563" → "BRI"), tanpa nomor rekening.
 const namaBank = b => String(b || '').replace(/\s*\d+$/, '').trim() || String(b || '')
-function keInvoice() {
-  emit('ke-invoice', cocok.value.map(h => ({ kepada: grup.value.get(h.tgl) || '', tanggal: iso(h.tgl), uraian: `Paket Umrah ${tanggalNama(h.tgl)}`, pax: h.pax, harga: String(h.harga), diskon: String(h.diskon || ''),
-    bayar: h.rows.map(r => ({ tanggal: iso(r.tgl), ket: namaBank(r.bank), nominal: String(r.nominal) })) })))
-}
+// Invoice keberangkatan yang cocok (Tagihan ke = nama grup), selalu dikirim ke tab Invoice untuk sumber "Dari
+// penggabungan"; tombol Kirim juga langsung membuka tab Invoice.
+const daftarInvoice = computed(() => cocok.value.map(h => ({ kepada: grup.value.get(h.tgl) || '', tanggal: iso(h.tgl), uraian: `Paket Umrah ${tanggalNama(h.tgl)}`,
+  pax: h.pax, harga: String(h.harga), diskon: String(h.diskon || ''), bayar: h.rows.map(r => ({ tanggal: iso(r.tgl), ket: namaBank(r.bank), nominal: String(r.nominal) })) })))
+watch(daftarInvoice, v => emit('invoice', v), { immediate: true })
+function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
 </script>
 
 <template>

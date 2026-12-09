@@ -14,6 +14,8 @@ const tab = ref('rk')
 const hasil = ref(null)
 // Invoice kiriman tab Penggabungan (keberangkatan yang cocok), ditambahkan ke isian manual tab Invoice.
 const kiriman = ref(null)
+// Invoice keberangkatan cocok terkini dari tab Penggabungan, untuk sumber "Dari penggabungan" di tab Invoice.
+const invoiceGabung = ref([])
 function keInvoice(daftar) { kiriman.value = { daftar, waktu: Date.now() }; tab.value = 'invoice' }
 </script>
 
@@ -23,8 +25,8 @@ function keInvoice(daftar) { kiriman.value = { daftar, waktu: Date.now() }; tab.
       <button v-for="x in TAB" :key="x.k" type="button" role="tab" :aria-selected="String(tab === x.k)" :class="{ on: tab === x.k }" @click="tab = x.k">{{ x.nama }}</button>
     </div>
     <SamplingRekening v-show="tab === 'rk'" @hasil="hasil = $event" />
-    <SamplingInvoice v-show="tab === 'invoice'" :hasil="hasil" :kiriman="kiriman" />
-    <SamplingGabung v-show="tab === 'gabung'" :hasil="hasil" @ke-invoice="keInvoice" />
+    <SamplingInvoice v-show="tab === 'invoice'" :hasil="hasil" :kiriman="kiriman" :dari-gabung="invoiceGabung" />
+    <SamplingGabung v-show="tab === 'gabung'" :hasil="hasil" @ke-invoice="keInvoice" @invoice="invoiceGabung = $event" />
   </div>
 </template>
 
