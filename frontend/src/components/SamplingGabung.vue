@@ -5,7 +5,7 @@
 // keberangkatan, kotak ringkasan di kanan), dan kiriman ke tab Invoice. Data tetap di browser.
 import { computed, reactive, ref } from 'vue'
 import { rupiah, xlsxDariLembar, WARNA_XL, bacaCsv } from '../lib/rekeningKoran.js'
-import { GABUNG, bacaRekap, teksDariTabel, teksDariPdf, trxDariExcel, trxDariHasil, daftarBank, gabungKeberangkatan, lembarGabung, warnaKeberangkatan, keteranganStatus, tanggalNama, STATUS } from '../lib/penggabungan.js'
+import { GABUNG, bacaRekap, totalRekap, teksDariTabel, teksDariPdf, trxDariExcel, trxDariHasil, daftarBank, gabungKeberangkatan, lembarGabung, warnaKeberangkatan, keteranganStatus, tanggalNama, STATUS } from '../lib/penggabungan.js'
 
 const props = defineProps({ hasil: { type: Object, default: null } })
 const emit = defineEmits(['ke-invoice'])
@@ -37,9 +37,51 @@ function bacaTeks() {
   rekap.value = bacaRekap(teksRekap.value).map(k => ({ ...k, pakai: lama[k.tgl]?.pakai ?? true }))
 }
 const tambahBaris = () => rekap.value.push({ tgl: '', pax: '', pakai: true })
-// Unggah rekap (PDF teks, Excel, CSV, TXT): isinya diubah jadi teks di kotak tempel, lalu tabel terisi otomatis
-// (tanggal keberangkatan dan jumlah jamaah).
-const namaRekap = ref(''), errRekap = ref('')
+// Unggah rekap (PDF, gambar, Excel, CSV, TXT): isinya diubah jadi teks di kotak tempel, lalu tabel terisi otomatis
+// (tanggal keberangkatan dan jumlah jamaah). Gambar dan PDF tanpa teks (hasil scan / tangkapan layar) dibaca dengan
+// OCR di browser (tesseract.js, berkasnya dari server sendiri); gambarnya tidak dikirim ke mana pun.
+const namaRekap = ref(''), errRekap = ref(''), prosesRekap = ref('')
+let ocr = null
+async function ocrKanvas(kanvas) {
+  if (!ocr) {
+    prosesRekap.value = 'Menyiapkan pembaca gambar (sekali, sekitar 7 MB)…'
+    const { createWorker } = await import('tesseract.js')
+    const dasar = new URL(`./${__OCR__}/`, document.baseURI).href
+    ocr = await createWorker('eng', 1, { workerPath: dasar + 'worker.min.js', corePath: dasar, langPath: dasar.replace(/\/$/, ''), gzip: true })
+  }
+  prosesRekap.value = 'Membaca gambar…'
+  return (await ocr.recognize(kanvas)).data.text
+}
+// Gambar diperbesar sampai sisi panjang ±2500 px: angka kecil di tangkapan layar jauh lebih akurat terbaca.
+function kanvasDari(sumber, w, h) {
+  const k = Math.max(1, Math.min(3, 2500 / Math.max(w, h)))
+  const c = document.createElement('canvas')
+  c.width = Math.round(w * k); c.height = Math.round(h * k)
+  const g = c.getContext('2d')
+  g.imageSmoothingQuality = 'high'
+  g.drawImage(sumber, 0, 0, c.width, c.height)
+  return c
+}
+async function teksPdf(file) {
+  const pdfjs = await import('pdfjs-dist')
+  pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise
+  const hal = []
+  for (let i = 1; i <= doc.numPages; i++) {
+    const page = await doc.getPage(i)
+    let teks = teksDariPdf((await page.getTextContent()).items)
+    if (!bacaRekap(teks).length) {
+      // Halaman tanpa teks (gambar ditempel ke Word, hasil scan): render lalu OCR.
+      const v = page.getViewport({ scale: 1 }), k = Math.min(4, 2500 / Math.max(v.width, v.height))
+      const c = document.createElement('canvas'), vp = page.getViewport({ scale: k })
+      c.width = Math.round(vp.width); c.height = Math.round(vp.height)
+      await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise
+      teks = await ocrKanvas(c)
+    }
+    hal.push(teks)
+  }
+  return hal.join('\n')
+}
 async function unggahRekap(e) {
   const file = e.target.files?.[0]
   e.target.value = ''
@@ -47,33 +89,33 @@ async function unggahRekap(e) {
   errRekap.value = ''
   try {
     let teks
-    if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') {
-      const pdfjs = await import('pdfjs-dist')
-      pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default
-      const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise
-      const hal = []
-      for (let i = 1; i <= doc.numPages; i++) hal.push(teksDariPdf((await (await doc.getPage(i)).getTextContent()).items))
-      teks = hal.join('\n')
+    if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') teks = await teksPdf(file)
+    else if (file.type.startsWith('image/') || /\.(png|jpe?g|webp|bmp)$/i.test(file.name)) {
+      const gb = await createImageBitmap(file)
+      teks = await ocrKanvas(kanvasDari(gb, gb.width, gb.height))
     } else if (/\.xlsx$/i.test(file.name)) {
       const { default: bacaSemua } = await import('read-excel-file/browser')
       teks = (await bacaSemua(file)).map(s => teksDariTabel(s.data)).join('\n')
     } else if (/\.(csv|txt)$/i.test(file.name) || file.type.startsWith('text/')) {
       teks = teksDariTabel(bacaCsv(await file.text()))
-    } else throw new Error('Format rekap harus PDF, Excel (.xlsx), CSV, atau TXT. Gambar belum bisa dibaca; salin tabelnya ke kotak tempel.')
+    } else throw new Error('Format rekap harus PDF, gambar (PNG/JPG), Excel (.xlsx), CSV, atau TXT.')
     if (!bacaRekap(teks).length) throw new Error('Tidak ditemukan baris keberangkatan (tanggal dd/mm/yyyy dan jumlah jamaah) di berkas ini.')
     teksRekap.value = teks
     namaRekap.value = file.name
     bacaTeks()
-  } catch (x) { errRekap.value = x.message || String(x) }
+  } catch (x) { errRekap.value = x.message || String(x) } finally { prosesRekap.value = '' }
 }
 const totalPax = computed(() => rekap.value.filter(k => k.pakai).reduce((s, k) => s + (Number(k.pax) || 0), 0))
+const totalSemua = computed(() => rekap.value.reduce((s, k) => s + (Number(k.pax) || 0), 0))
+const totalTertulis = computed(() => totalRekap(teksRekap.value))
+const belumPax = computed(() => rekap.value.filter(k => !(Number(k.pax) > 0)).length)
 
 // Aturan pencocokan.
 const aturan = reactive({ ...GABUNG })
-const ATURAN = [['hargaAwal', 'Harga awal per pax'], ['langkah', 'Turun per langkah'], ['hargaMin', 'Harga terendah per pax'],
+const ATURAN = [['hargaAwal', 'Harga awal per pax'], ['langkah', 'Turun harga per langkah'], ['hargaMin', 'Harga terendah per pax'],
   ['hariSebelum', 'Paling lambat (hari sebelum berangkat)'], ['rentangHari', 'Mundur paling jauh (hari)'], ['diskonMaks', 'Diskon maksimal (%)']]
 
-const hasilGabung = computed(() => trx.value.length && rekap.value.length ? gabungKeberangkatan(trx.value, rekap.value.filter(k => k.tgl), aturan) : [])
+const hasilGabung = computed(() => trx.value.length && rekap.value.length ? gabungKeberangkatan(trx.value, rekap.value.filter(k => k.tgl && Number(k.pax) > 0), aturan) : [])
 const warna = computed(() => warnaKeberangkatan(hasilGabung.value))
 const warnaCss = h => { const i = warna.value.get(h.tgl); return i == null ? null : { background: '#' + WARNA_XL[i % WARNA_XL.length].slice(2) } }
 const cocok = computed(() => hasilGabung.value.filter(h => h.status === 'cocok'))
@@ -113,12 +155,16 @@ function keInvoice() {
     <div class="kartu">
       <b>2. Rekap keberangkatan</b>
       <div class="baris">
-        <label class="unggah">Unggah rekap keberangkatan (PDF, Excel, CSV, TXT)
-          <input type="file" accept=".pdf,.xlsx,.csv,.txt,application/pdf,text/csv,text/plain" @change="unggahRekap">
+        <label class="unggah">Unggah rekap keberangkatan (PDF, gambar, Excel, CSV, TXT)
+          <input type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.xlsx,.csv,.txt,application/pdf,image/*,text/csv,text/plain" @change="unggahRekap">
         </label>
-        <span v-if="namaRekap" class="small muted">{{ namaRekap }}: {{ rekap.length }} keberangkatan terbaca</span>
+        <span v-if="prosesRekap" class="small muted">{{ prosesRekap }}</span>
+        <span v-else-if="namaRekap" class="small muted">{{ namaRekap }}: {{ rekap.length }} keberangkatan terbaca</span>
       </div>
       <p v-if="errRekap" class="err small">{{ errRekap }}</p>
+      <p v-if="belumPax" class="err small">{{ belumPax }} keberangkatan jamaahnya belum terbaca (ditandai merah). Isi manual; sebelum diisi tidak ikut dihitung.</p>
+      <p v-if="rekap.length && totalTertulis != null" :class="['small', totalTertulis === totalSemua ? 'ok' : 'err']">
+        Total jamaah di rekap {{ totalTertulis }}, terbaca {{ totalSemua }}{{ totalTertulis === totalSemua ? ': cocok.' : '. Cek angka jamaah dengan dokumen aslinya.' }}</p>
       <label>Atau tempel tabel rekap (No, Keberangkatan, Akhir periode, Durasi, Jamaah). Tanggal keberangkatan dipakai untuk mengecek mutasi sebelum berangkat, Jamaah = pax
         <textarea v-model="teksRekap" rows="5" placeholder="1  20/01/2025  31/01/2025  12 Hari  24" @input="bacaTeks"></textarea>
       </label>
@@ -126,7 +172,7 @@ function keInvoice() {
         <table>
           <thead><tr><th>Pakai</th><th>Keberangkatan</th><th>Jamaah</th></tr></thead>
           <tbody>
-            <tr v-for="(k, i) in rekap" :key="i" :class="{ mati: !k.pakai }">
+            <tr v-for="(k, i) in rekap" :key="i" :class="{ mati: !k.pakai, ragu: !(Number(k.pax) > 0) }">
               <td><input v-model="k.pakai" type="checkbox" aria-label="Pakai keberangkatan ini"></td>
               <td><input v-model="k.tgl" placeholder="dd/mm/yyyy" class="sedang" aria-label="Tanggal keberangkatan"></td>
               <td><input v-model.number="k.pax" type="number" min="1" class="kecil" aria-label="Jumlah jamaah"></td>
@@ -145,6 +191,7 @@ function keInvoice() {
       <div class="grid">
         <label v-for="[k, nama] in ATURAN" :key="k">{{ nama }} <input v-model.number="aturan[k]" type="number" min="0" :step="k === 'diskonMaks' ? 0.1 : 1"></label>
       </div>
+      <p class="small muted">Harga per pax dicoba dari harga awal; bila dana belum cukup (selisih melebihi diskon maksimal), harga diturunkan sebesar "turun harga per langkah" (mis. 32 jt → 31,5 jt → 31 jt) sampai harga terendah. Bila di harga terendah tetap kurang, keberangkatan ditandai TIDAK CUKUP.</p>
       <p class="small muted">Transaksi hanya diambil mundur: sisa periode sebelumnya boleh dipakai keberangkatan berikutnya, tetapi keberangkatan tidak mengambil transaksi sesudah batasnya. Satu transaksi hanya untuk satu keberangkatan. Yang tidak cukup tetap dicatat (TIDAK CUKUP) dan transaksinya ikut dipakai.</p>
     </div>
 
@@ -220,6 +267,8 @@ th{position:sticky;top:0;background:var(--sheet);color:var(--ink-2);font-weight:
 input.sedang{width:120px}
 input.kecil{width:80px}
 tr.mati{opacity:.45}
+tr.ragu input.kecil{border-color:var(--strong)}
+.ok{color:var(--good)}
 .warna{display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid var(--rule)}
 .st{font-weight:700}
 .st.cocok{color:var(--good)}

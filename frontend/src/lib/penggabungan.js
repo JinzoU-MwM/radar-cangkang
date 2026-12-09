@@ -29,12 +29,20 @@ export function bacaRekap(teks) {
   for (const baris of String(teks || '').split(/\r?\n/)) {
     const tgl = baris.match(/\b(\d{1,2}[/.-]\d{1,2}[/.-]\d{4})\b/)
     if (!tgl) continue
-    const sisa = baris.replace(/\b\d{1,2}[/.-]\d{1,2}[/.-]\d{4}\b/g, ' ')
-    const angka = [...sisa.matchAll(/(?:^|\s)(\d{1,4})(?=\s*$|\s)(?!\s*Hari)/gi)].map(m => +m[1])
-    const pax = angka.at(-1)
-    if (pax > 0) hasil.push({ tgl: tglBaku(tgl[1]), pax })
+    // Jamaah = angka terakhir sesudah tanggal terakhir (kolom Durasi "12 Hari" dilewati). Nomor urut di depan tidak
+    // pernah dipakai: bila angka jamaah tidak terbaca (mis. OCR), pax dikosongkan dan ditandai `ragu` untuk diisi.
+    const tglAkhir = [...baris.matchAll(/\b\d{1,2}[/.-]\d{1,2}[/.-]\d{4}\b/g)].at(-1)
+    const sisa = baris.slice(tglAkhir.index + tglAkhir[0].length).replace(/\d+\s*Hari\b\*?/gi, ' ')
+    const pax = +([...sisa.matchAll(/(?:^|\s)(\d{1,4})(?=\s|$)/g)].at(-1)?.[1] || 0)
+    hasil.push(pax > 0 ? { tgl: tglBaku(tgl[1]), pax } : { tgl: tglBaku(tgl[1]), pax: '', ragu: true })
   }
   return hasil.sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl))
+}
+// Angka baris TOTAL rekap (jumlah jamaah), untuk dicocokkan dengan jumlah yang terbaca; null bila tidak ada.
+export function totalRekap(teks) {
+  const baris = String(teks || '').split(/\r?\n/).find(l => /^\W*total\b/i.test(l.trim()) || /\btotal\b/i.test(l) && !/\d{1,2}\/\d{1,2}\/\d{4}/.test(l))
+  const n = baris?.match(/(\d[\d.]*)\s*$/)?.[1]
+  return n ? +n.replace(/\./g, '') : null
 }
 
 // Baris tabel (Excel/CSV) atau teks PDF → baris teks untuk bacaRekap: sel tanggal (Date atau nomor seri Excel di kolom
