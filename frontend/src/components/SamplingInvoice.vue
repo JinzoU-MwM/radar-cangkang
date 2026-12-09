@@ -182,7 +182,18 @@ async function unggahTemplat(e) {
       if (turun) pindah(blok.y0, blok.y1, turun)
       atasFooter = (blok.y0 + turun) / k
     }
-    const mutasi = areaMutasi(bidang, { atasFooter })
+    // Tepi kiri kotak Diskon/Jumlah Terbayar: piksel bertinta pertama di baris diskon, dari kiri tabel ke kanan. Mutasi
+    // tidak melewati garis ini.
+    let kiriKotak = 0
+    const diskon = bidang.find(f => f.kunci === 'diskon'), kiri = bidang.find(f => f.kunci === 'kepada' || f.kunci === 'no')
+    if (diskon && kiri) {
+      const yp = Math.round((diskon.y - diskon.size * 0.3) * k)
+      const garis = g.getImageData(0, yp, c.width, 1).data
+      for (let x = Math.round(kiri.x0 * k); x < diskon.x0 * k; x++) {
+        if (Math.min(garis[x * 4], garis[x * 4 + 1], garis[x * 4 + 2]) < 225) { kiriKotak = x / k; break }
+      }
+    }
+    const mutasi = areaMutasi(bidang, { atasFooter, kiriKotak })
     const t = { id: Date.now().toString(36), nama: file.name.replace(/\.pdf$/i, ''), data: c.toDataURL('image/jpeg', 0.9), w: c.width / k, h: c.height / k, bidang, mutasi }
     templatList.value = [...templatList.value, t]
     simpanTemplat()

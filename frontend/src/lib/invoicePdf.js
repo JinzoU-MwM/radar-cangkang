@@ -120,7 +120,7 @@ function mutasiTemplat(doc, inv, a) {
   doc.setDrawColor(...GARIS)
   doc.setLineWidth(0.2)
   const total = note.reduce((t, b) => t + b.nominal, 0)
-  const k = kolomNote(doc, note, lebarKol, atur.huruf, total)
+  const k = kolomNote(doc, note, lebarKol, atur.huruf, total, 0.5, 2)
   doc.setDrawColor(...GARIS)
   doc.line(a.x0, y, a.x0 + (kolom - 1) * (lebarKol + jarak) + k.lebar, y)
   note.forEach((b, i) => {
@@ -222,9 +222,10 @@ function kolomNote(doc, note, lebarKol, huruf, total, kiri = 0.5, kanan = 0.5) {
   const wBank = Math.max(0, ...note.map(b => w(String(b.bank || ''))))
   doc.setFontSize(huruf)
   const wRp = w('Rp') + spasi * 1.5
-  // Jarak antarkolom sama (JARAK mm): tanggal, bank, lalu Rp + angka. Kolom tidak direntangkan selebar ruang; bila
-  // tidak muat, angka menempel di tepi kanan dan bank dikecilkan.
-  const JARAK = 5
+  // Jarak antarkolom sama: sisa ruang dibagi rata di antara tanggal, bank, dan Rp + angka (3 sampai 10 mm), jadi angka
+  // berakhir tepat di tepi kanan ruang. Bila tidak muat, angka menempel di tepi kanan dan bank dikecilkan.
+  const celah = wBank ? 2 : 1
+  const JARAK = Math.max(3, Math.min(10, (lebarKol - kiri - kanan - (akhirTgl - kiri) - wBank - wRp - wAngka) / celah))
   const xBank = akhirTgl + JARAK
   let xRp = xBank + (wBank ? wBank + JARAK : 0), xAngka = xRp + wRp + wAngka
   if (xAngka > lebarKol - kanan) { xAngka = lebarKol - kanan; xRp = xAngka - wAngka - wRp }

@@ -77,6 +77,7 @@ describe('tema invoice dari contoh PDF', () => {
     const a = areaMutasi(petaTemplat(ITEMS), { atasFooter: 700 })
     expect(a).toEqual({ x0: 81, x1: 311, y0: 334, y1: 692 })
     expect(areaMutasi(petaTemplat(ITEMS), { atasFooter: 350 })).toBe(null)
+    expect(areaMutasi(petaTemplat(ITEMS), { atasFooter: 700, kiriKotak: 252 }).x1).toBe(252)
   })
 
   it('tema unggahan menulis mutasi rekening (tanggal sama digabung) bila ada ruang', () => {
