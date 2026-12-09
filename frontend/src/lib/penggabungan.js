@@ -201,10 +201,38 @@ export function pilihMendekati(pool, target) {
 // Cocokkan rekap keberangkatan dengan transaksi. rekap: [{ tgl, pax, pakai }]; pakai === false → dilewati (mis. dua
 // keberangkatan berdekatan dan yang dipilih hanya satu). Hasil per keberangkatan:
 // { tgl, pax, status: 'cocok' | 'kurang' | 'dilewati', harga, target, terkumpul, diskon, perBank, rows, tersedia, rataPax, dari, sampai }.
+// Acak yang bisa diulang: angka 0..1 dari teks (tanggal keberangkatan + nomor acak), jadi hasil tidak berubah setiap
+// tabel dihitung ulang; tombol "Acak ulang" cukup mengganti nomornya.
+function acakDari(teks) {
+  let h = 2166136261
+  for (const ch of String(teks)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619)
+  h += 0x6D2B79F5
+  let t = h
+  t = Math.imul(t ^ (t >>> 15), t | 1)
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+}
+// Urutan harga yang dicoba untuk satu keberangkatan. Tanpa acak: dari harga tertinggi turun per langkah. Dengan acak:
+// mulai dari harga acak di rentang terendah–tertinggi yang berbeda dari keberangkatan sebelumnya dan dari keberangkatan
+// lain di bulan yang sama (bila masih ada pilihan), lalu turun per langkah; harga yang sudah dipakai dicoba paling akhir.
+export function urutanHarga(o, { tgl = '', hindari = [] } = {}) {
+  const semua = []
+  for (let h = o.hargaAwal; h >= o.hargaMin - 0.5 && o.langkah > 0; h -= o.langkah) semua.push(h)
+  if (!o.acak || semua.length < 2) return semua
+  const tolak = new Set(hindari)
+  const calon = semua.filter(h => !tolak.has(h))
+  const pilihan = calon.length ? calon : semua
+  const mulai = pilihan[Math.floor(acakDari(`${tgl}#${o.acak}`) * pilihan.length)]
+  const turun = semua.filter(h => h <= mulai)
+  return [...turun.filter(h => !tolak.has(h)), ...turun.filter(h => tolak.has(h))]
+}
+
 export function gabungKeberangkatan(trx, rekap, opsi = {}) {
   const o = { ...GABUNG, ...Object.fromEntries(Object.entries(opsi).filter(([, v]) => v !== '' && v != null && !Number.isNaN(Number(v))).map(([k, v]) => [k, Number(v)])) }
   const terpakai = new Set()
   const hasil = []
+  const hargaBulan = new Map()   // "mm/yyyy" → harga yang sudah dipakai di bulan itu (untuk mode acak)
+  let hargaSebelum = null
   for (const k of [...(rekap || [])].sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl))) {
     const hari = hariKe(k.tgl), pax = Math.max(0, Math.round(Number(k.pax) || 0))
     const dari = dariHari(hari - o.rentangHari), sampai = dariHari(hari - o.hariSebelum)
@@ -213,7 +241,9 @@ export function gabungKeberangkatan(trx, rekap, opsi = {}) {
     const pool = (trx || []).filter(r => !terpakai.has(r.id) && hariKe(r.tgl) >= hari - o.rentangHari && hariKe(r.tgl) <= hari - o.hariSebelum)
     const tersedia = pool.reduce((s, r) => s + r.nominal, 0)
     let cocok = null
-    for (let harga = o.hargaAwal; harga >= o.hargaMin - 0.5 && o.langkah > 0; harga -= o.langkah) {
+    const bulan = String(k.tgl).slice(3)
+    const hindari = [...(hargaBulan.get(bulan) || []), ...(hargaSebelum ? [hargaSebelum] : [])]
+    for (const harga of urutanHarga(o, { tgl: k.tgl, hindari })) {
       const target = pax * harga, toleransi = target * o.diskonMaks / 100
       if (tersedia < target - toleransi) continue
       const rows = pilihMendekati(pool, target)
@@ -227,6 +257,8 @@ export function gabungKeberangkatan(trx, rekap, opsi = {}) {
     const perBank = {}
     for (const r of rows) perBank[r.bank] = (perBank[r.bank] || 0) + r.nominal
     if (!cocok) { hasil.push({ ...dasar, status: 'kurang', rows, perBank, terkumpul: tersedia, tersedia, rataPax: tersedia / pax }); continue }
+    hargaSebelum = cocok.harga
+    hargaBulan.set(bulan, [...(hargaBulan.get(bulan) || []), cocok.harga])
     hasil.push({ ...dasar, ...cocok, rows, status: 'cocok', diskon: cocok.target - cocok.terkumpul, perBank, tersedia, rataPax: cocok.terkumpul / pax })
   }
   return hasil
@@ -349,7 +381,9 @@ export function lembarGabung(hasil, trx, opsi = {}) {
   rekap.push([tebal('TOTAL'), tebal(`${cocok.length} cocok dari ${hasil.length}`), { v: jml('pax'), s: 4 }, '', { v: jml('target'), s: 4 },
     ...banks.map(b => ({ v: cocok.reduce((s, h) => s + (h.perBank[b] || 0), 0), s: 4 })), { v: jml('terkumpul'), s: 4 }, { v: jml('diskon'), s: 4 }, '', ''])
   const info = [[tebal('HASIL PENGGABUNGAN KEBERANGKATAN DAN MUTASI')],
-    [`Harga per pax dicoba dari ${rupiah(o.hargaAwal)} turun ${rupiah(o.langkah)} sampai ${rupiah(o.hargaMin)}; diskon paling banyak ${o.diskonMaks}% dari target.`],
+    [o.acak
+      ? `Harga per pax acak per keberangkatan antara ${rupiah(o.hargaMin)} dan ${rupiah(o.hargaAwal)} (berbeda dari keberangkatan sebelumnya dan sebulan), turun ${rupiah(o.langkah)} bila dana kurang; diskon paling banyak ${o.diskonMaks}% dari target.`
+      : `Harga per pax dicoba dari ${rupiah(o.hargaAwal)} turun ${rupiah(o.langkah)} sampai ${rupiah(o.hargaMin)}; diskon paling banyak ${o.diskonMaks}% dari target.`],
     [`Transaksi dipakai dari ${o.rentangHari} hari sampai ${o.hariSebelum} hari sebelum keberangkatan; satu transaksi hanya untuk satu keberangkatan.`],
     ['Keberangkatan yang dananya tidak cukup tetap dicatat (TIDAK CUKUP) dan transaksinya ikut diwarnai, tidak dilanjutkan ke invoice.'],
     ['Warna sel Credit di sheet bank = keberangkatan yang memakai transaksi itu (lihat kotak di kanan sheet bank pertama dan sheet Rekap).']]
