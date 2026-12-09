@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { teksDariTabel, teksDariPdf, bacaRekap, trxDariExcel, trxDariHasil, gabungKeberangkatan, pilihMendekati, lembarGabung, warnaKeberangkatan, tanggalNama } from '../penggabungan.js'
+import { teksDariTabel, teksDariPdf, bacaRekap, totalRekap, trxDariExcel, trxDariHasil, gabungKeberangkatan, pilihMendekati, lembarGabung, warnaKeberangkatan, tanggalNama } from '../penggabungan.js'
 import { xlsxDariLembar, GAYA_TANDA } from '../rekeningKoran.js'
 
 // Data fiktif.
@@ -15,6 +15,17 @@ describe('penggabungan', () => {
 TOTAL 963`
     expect(bacaRekap(teks)).toEqual([{ tgl: '20/01/2025', pax: 24 }, { tgl: '10/02/2025', pax: 160 }, { tgl: '03/12/2025', pax: 36 }])
     expect(tanggalNama('06/04/2025')).toBe('6 April 2025')
+  })
+
+  it('rekap hasil OCR: jamaah tak terbaca dikosongkan (bukan nomor urut), TOTAL dibaca', () => {
+    const teks = `No. Keberangkatan Akhir periode Durasi Jamaah
+14 03/10/2025 12/10/2025 10 Hari 43
+15 06/10/2025 16/10/2025 11 Hari nn
+17 03/12/2025 13/01/2026 42 Hari* 36
+TOTAL 963`
+    expect(bacaRekap(teks)).toEqual([{ tgl: '03/10/2025', pax: 43 }, { tgl: '06/10/2025', pax: '', ragu: true }, { tgl: '03/12/2025', pax: 36 }])
+    expect(totalRekap(teks)).toBe(963)
+    expect(totalRekap('1 20/01/2025 24')).toBe(null)
   })
 
   it('membaca rekap dari Excel/CSV (sel tanggal) dan PDF (item berposisi)', () => {
