@@ -140,8 +140,8 @@ const belumPax = computed(() => rekap.value.filter(k => !(Number(k.pax) > 0)).le
 const aturan = reactive({ ...GABUNG })
 // Harga per pax acak per keberangkatan (bawaan aktif): berbeda antar keberangkatan dan dalam sebulan. Nomor acak
 // tetap selama tidak diacak ulang, jadi hasil tidak berubah saat isian lain diubah.
-const pakaiAcak = ref(true), nomorAcak = ref(1)
-const aturanPakai = computed(() => ({ ...aturan, acak: pakaiAcak.value ? nomorAcak.value : 0 }))
+const pakaiAcak = ref(true), nomorAcak = ref(1), satuNama = ref(true)
+const aturanPakai = computed(() => ({ ...aturan, acak: pakaiAcak.value ? nomorAcak.value : 0, satuNama: satuNama.value ? 1 : 0 }))
 const ATURAN = [['hargaAwal', 'Harga tertinggi per pax'], ['langkah', 'Turun harga per langkah'], ['hargaMin', 'Harga terendah per pax'],
   ['hariSebelum', 'Paling lambat (hari sebelum berangkat)'], ['rentangHari', 'Mundur paling jauh (hari)'], ['diskonPax', 'Diskon per pax (Rp)']]
 
@@ -260,12 +260,17 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
       <div class="baris">
         <label class="cek small"><input v-model="pakaiAcak" type="checkbox"> Harga per pax acak (berbeda tiap keberangkatan)</label>
         <button type="button" class="kedua" :disabled="!pakaiAcak" @click="nomorAcak++">Acak ulang</button>
+        <label class="cek small"><input v-model="satuNama" type="checkbox"> Satu nama satu keberangkatan</label>
       </div>
       <p class="small muted">{{ pakaiAcak
         ? 'Tiap keberangkatan mulai dari harga acak antara harga terendah dan tertinggi, berbeda dari keberangkatan sebelumnya dan dari keberangkatan lain di bulan yang sama.'
         : 'Semua keberangkatan mulai dari harga tertinggi.' }}
         Diskon = pax × diskon per pax (mis. Rp50.000 × 25 pax = Rp1.250.000), ditambah sisa yang tidak tertutup transaksi. Bila dana belum cukup (sisa melebihi diskon dasar), harga diturunkan sebesar "turun harga per langkah" (mis. 35 jt → 34 jt → 33 jt) sampai harga terendah. Bila di harga terendah tetap kurang, keberangkatan ditandai TIDAK CUKUP.</p>
       <p class="small muted">Transaksi hanya diambil mundur: sisa periode sebelumnya boleh dipakai keberangkatan berikutnya, tetapi keberangkatan tidak mengambil transaksi sesudah batasnya. Satu transaksi hanya untuk satu keberangkatan. Yang tidak cukup tetap dicatat (TIDAK CUKUP) dan transaksinya ikut dipakai.</p>
+      <p class="small muted">{{ satuNama
+        ? 'Satu nama satu keberangkatan: semua transaksi pengirim yang sama (sapaan dan keterangan seperti IBU, AN, PELUNASAN diabaikan, nama terpotong ikut nama lengkapnya) masuk ke satu keberangkatan dan satu warna. Transaksi lain nama itu tidak dipakai keberangkatan lain, jadi keberangkatan yang cocok bisa lebih sedikit.'
+        : 'Nama yang sama diutamakan satu keberangkatan, tetapi boleh terpecah bila perlu supaya lebih banyak keberangkatan cocok.' }}
+        Dalam satu keberangkatan, baris dikelompokkan per nama.</p>
     </div>
 
     <div v-if="hasilGabung.length" class="kartu">

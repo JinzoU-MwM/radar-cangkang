@@ -1,11 +1,13 @@
 import { describe, it, expect } from 'vitest'
 import bacaSemua from 'read-excel-file/node'
-import { hijriah, namaGrup, urutanHarga, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, teksDariTabel, teksDariPdf, bacaRekap, totalRekap, trxDariExcel, trxDariHasil, gabungKeberangkatan, pilihMendekati, lembarGabung, warnaKeberangkatan, tanggalNama, invoiceGabung, invoiceDariExcel, invoiceDariExcelWarna, cekInvoiceRekening, kelompokKurang, cobaPilih } from '../penggabungan.js'
+import { hijriah, namaGrup, urutanHarga, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, teksDariTabel, teksDariPdf, bacaRekap, totalRekap, trxDariExcel, trxDariHasil, gabungKeberangkatan, pilihMendekati, lembarGabung, warnaKeberangkatan, tanggalNama, invoiceGabung, invoiceDariExcel, invoiceDariExcelWarna, cekInvoiceRekening, kelompokKurang, cobaPilih, kunciKanon } from '../penggabungan.js'
 import { bacaXlsxBerwarna } from '../excelWarna.js'
 import { xlsxDariLembar, GAYA_TANDA } from '../rekeningKoran.js'
 
 // Data fiktif.
-const t = (tgl, nominal, bank = 'BRI 1111') => ({ tgl, nominal, ket: `Transfer Dari Budi ${nominal}`, bank, judulBank: bank, sheet: `Pendapatan ${bank}`, kategori: 'perorangan', nama: 'Budi' })
+// Tiap transaksi uji punya pengirim berbeda (aturan satu nama satu keberangkatan diuji tersendiri).
+let nNama = 0
+const t = (tgl, nominal, bank = 'BRI 1111') => ({ tgl, nominal, ket: `Transfer Dari Budi ${nominal}`, bank, judulBank: bank, sheet: `Pendapatan ${bank}`, kategori: 'perorangan', nama: `Budi${++nNama}` })
 const beriId = rows => rows.map((r, i) => ({ ...r, id: i }))
 
 describe('penggabungan', () => {
@@ -287,5 +289,27 @@ TOTAL 963`
     const tg = rekap.map(k => k.tgl)
     expect(cobaPilih(trx, rekap, o, tg, '20/02/2025')).toMatchObject({ status: 'cocok', harga: 30 * jt, cocok: 1 })
     expect(cobaPilih(trx, rekap, o, tg, '01/02/2025')).toMatchObject({ status: 'kurang', cocok: 0 })
+  })
+
+  it('satu nama satu keberangkatan: sapaan/keterangan diabaikan, nama tidak terpecah, baris dikelompokkan per nama', () => {
+    const k = kunciKanon(), n = (nama, id = 1) => k({ id, nama })
+    expect(n('IBU RUSNA WATI PELUNASAN JAMAAH')).toBe(n('Rusna Wati'))
+    expect(n('RUTE TERANG SAFARIND')).toBe(n('Rute Terang Safarindo PT DP Oman'))
+    expect(n('PENYETOR AN HERMI')).toBe(n('BPK HERMI'))
+    expect(n('(tanpa nama)', 1)).not.toBe(n('(tanpa nama)', 2))
+    const jt = 1_000_000
+    const r = (id, tgl, nominal, nama) => ({ id, tgl, nominal, nama, bank: 'BRI 1111' })
+    // Ani juga transfer sesudah batas Januari; Januari butuh dana Ani, jadi seluruh Ani di Januari dan transfer Ani
+    // berikutnya tidak dipakai Februari.
+    const trx = [r(1, '02/01/2025', 15 * jt, 'Ani'), r(2, '03/01/2025', 10 * jt, 'Budi'), r(3, '04/01/2025', 5 * jt, 'IBU ANI'), r(4, '05/02/2025', 15 * jt, 'Ani'), r(5, '01/02/2025', 30 * jt, 'Cici')]
+    const rekap = [{ tgl: '20/01/2025', pax: 1 }, { tgl: '20/02/2025', pax: 1 }]
+    const o = { hargaAwal: 30 * jt, langkah: jt, hargaMin: 30 * jt, hariSebelum: 7, diskonPax: 0 }
+    const [jan, feb] = gabungKeberangkatan(trx, rekap, o)
+    expect(jan.status).toBe('cocok')
+    expect(jan.rows.map(x => x.id)).toEqual([1, 3, 2])
+    expect(feb.rows.map(x => x.id)).toEqual([5])
+    // Bila dimatikan, transfer Ani sesudah batas boleh dipakai keberangkatan lain.
+    const [, feb2] = gabungKeberangkatan(trx, [{ tgl: '20/01/2025', pax: 1 }, { tgl: '20/02/2025', pax: 1.5 }], { ...o, satuNama: 0 })
+    expect(feb2.rows.map(x => x.id).sort()).toEqual([4, 5])
   })
 })
