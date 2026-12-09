@@ -93,6 +93,13 @@ TOTAL 963`
     expect(pesanPendapatan(cekPendapatan(hasil, 2000))).toContain('60%')
   })
 
+  it('18 keberangkatan mendapat warna berbeda semua', async () => {
+    const { WARNA_XL, gayaWarna } = await import('../rekeningKoran.js')
+    expect(new Set(WARNA_XL).size).toBe(WARNA_XL.length)
+    expect(WARNA_XL.length).toBeGreaterThanOrEqual(18)
+    expect(new Set(Array.from({ length: 18 }, (_, i) => gayaWarna(i))).size).toBe(18)
+  })
+
   it('Excel: sheet bank berwarna per keberangkatan, kotak di kanan, tanda TIDAK CUKUP, rekap', () => {
     const jt = 1_000_000
     const trx = beriId([t('02/01/2025', 40 * jt), t('05/01/2025', 22.85 * jt, 'BSI 2222'), t('06/01/2025', 10 * jt), t('01/02/2025', 5 * jt), t('20/03/2025', 1 * jt)])
