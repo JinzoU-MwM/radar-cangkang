@@ -61,6 +61,8 @@ const urutTgl = t => keIso(t) || String(t || '')
 // ubahInv: { [kunciInvoice]: { nomor, tanggal (yyyy-mm-dd), uraian, pax, diskon } }.
 // opsi: { pola, mulai, uraian } — uraian bawaan dipakai bila invoice tidak diubah (kosong → remark transaksi pertama).
 // Sub total = total pembayaran + diskon; harga satuan = sub total / pax.
+// Note pembayaran invoice: nama bank saja ("BRI 5563" -> "BRI"), tanpa nomor rekening.
+export const namaBank = b => String(b || '').replace(/\s*\d+$/, '').trim() || String(b || '')
 export const kunciTrx = r => `${r.bank || ''}|${r.rekening || ''}|${r.tgl}|${r.nominal}|${r.ket}`
 export const kunciInvoice = nama => String(nama || '').trim().toUpperCase().replace(/\s+/g, ' ')
 const bulatPositif = (v, awal) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n > 0 ? n : awal }
@@ -101,7 +103,7 @@ export function susunInvoice(rows, { pola = 'INV/{n}/{bln}/{thn}', mulai = 1, ur
       subtotal,
       diskon,
       total,
-      bayar: g.rows.map(r => ({ tanggal: tanggalPendek(r.tgl), bank: r.bank || '', nominal: r.nominal })),
+      bayar: g.rows.map(r => ({ tanggal: tanggalPendek(r.tgl), bank: namaBank(r.bank), nominal: r.nominal })),
       terbilang: terbilang(total),
     }
   })

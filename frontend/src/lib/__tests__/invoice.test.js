@@ -37,6 +37,29 @@ describe('invoice', () => {
     const [b] = susunInvoice(rows.slice(0, 1), {}, {}, { [kunciInvoice('Grup Contoh')]: { pax: 2, diskon: 5_000_000, nomor: 'X-1' } })
     expect(b).toMatchObject({ nomor: 'X-1', subtotal: 140_000_000, harga: 70_000_000, diskon: 5_000_000, total: 135_000_000 })
   })
+  it('kop surat diunggah: gambar dipasang di setiap halaman', () => {
+    const daftar = susunInvoice([trx('23/06/2025', 'Grup Contoh', 135_000_000), trx('25/06/2025', 'Andi Pratama', 30_000_000)])
+    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+    const tanpa = invoicePdf(daftar, { isian: {} }, jsPDF).output()
+    const dengan = invoicePdf(daftar, { isian: { kop: { data: png, w: 1, h: 1 } } }, jsPDF)
+    expect(dengan.getNumberOfPages()).toBe(invoicePdf(daftar, { isian: {} }, jsPDF).getNumberOfPages())
+    expect(dengan.output()).toContain('/Subtype /Image')
+    expect(tanpa).not.toContain('/Subtype /Image')
+  })
+
+  it('note pembayaran hanya nama bank, tanpa nomor rekening', async () => {
+    const { namaBank } = await import('../invoice.js')
+    expect(namaBank('BSI 5432')).toBe('BSI')
+    expect(namaBank('BRI')).toBe('BRI')
+    expect(susunInvoice([trx('23/06/2025', 'Grup Contoh', 1_000_000, 'BRI 5563')])[0].bayar[0].bank).toBe('BRI')
+  })
+
+  it('diskon di PDF ditulis dalam kurung', async () => {
+    const { rpDiskon } = await import('../invoicePdf.js')
+    expect(rpDiskon(1_150_000)).toBe('(Rp 1.150.000)')
+    expect(rpDiskon(0)).toBe('Rp -')
+  })
+
   it('PDF A4 tegak, satu invoice per halaman, tanpa kop', () => {
     const daftar = susunInvoice([trx('23/06/2025', 'Grup Contoh', 135_000_000), trx('25/06/2025', 'Andi Pratama', 30_000_000)])
     const doc = invoicePdf(daftar, { isian: { hormat: 'PT Contoh Fiktif' } }, jsPDF)
