@@ -95,7 +95,7 @@ describe('tema invoice dari contoh PDF', () => {
     const templat = { data: png, w: 612, h: 792, bidang, mutasi: areaMutasi(bidang, { atasFooter: 700 }) }
     const bayar = [{ tanggal: '02/01/2025', bank: 'BRI', nominal: 500_000_000 }, { tanggal: '02/01/2025', bank: 'BSI', nominal: 100_000_000 }, { tanggal: '10/01/2025', bank: 'BRI', nominal: 357_840_000 }]
     const isi = invoicePdf([{ ...INV, bayar }], { isian: { templat } }, jsPDF).output()
-    expect(isi).toContain('Mutasi Rekening')
+    expect(isi).toContain('Rekap Pembayaran')
     expect(isi).toContain('(600.000.000)')
     expect(isi).toContain('BRI, BSI')
     expect(isi).toContain('(957.840.000)')
