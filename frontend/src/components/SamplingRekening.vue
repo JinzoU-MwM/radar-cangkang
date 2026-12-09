@@ -172,7 +172,7 @@ const adaTotalD = computed(() => !pakaiSampelD.value || (parseAngka(totalHpp.val
 const adaTotalB = computed(() => !pakaiBeban.value || totalBebanPos.value > 0)
 const siap = computed(() => adaTotalK.value && adaTotalD.value && adaTotalB.value)
 // Hasil sampling dikirim ke tab Invoice (halaman Sampling): null selama belum ada berkas atau target belum diisi.
-const emit = defineEmits(['hasil'])
+const emit = defineEmits(['hasil', 'lanjut'])
 watch(() => (berkas.value.length && siap.value ? bagian.value : null), v => emit('hasil', v), { immediate: true })
 const belumDiisi = computed(() => [['Total pendapatan', adaTotalK.value], ['Total HPP', adaTotalD.value], ['total minimal satu pos beban usaha', adaTotalB.value]]
   .filter(x => !x[1]).map(x => x[0]))
@@ -358,6 +358,7 @@ async function salin() {
         <button type="button" class="btn" @click="unduh">Unduh .txt</button>
         <button type="button" class="btn" @click="salin">{{ tersalin ? 'Tersalin' : 'Salin teks' }}</button>
         <span class="small muted">{{ nTrx }} transaksi terbaca dari {{ berkas.length }} berkas</span>
+        <button type="button" class="btn lanjut" @click="emit('lanjut')">Kirim ke Pendapatan →</button>
       </div>
       <label for="smpteks" class="sr-only">Hasil teks</label>
       <textarea id="smpteks" class="hasil" :value="teks" readonly spellcheck="false" wrap="off"></textarea>
@@ -386,6 +387,7 @@ header p{margin:0}
 .unggah:focus-within{outline:2px solid var(--accent);outline-offset:2px}
 .btn{border:1px solid var(--rule);background:var(--sheet);color:var(--ink);border-radius:6px;padding:5px 12px;cursor:pointer;font:600 12.5px var(--f-body)}
 .btn.kecil{padding:2px 8px;font-size:12px}
+.btn.lanjut{margin-left:auto;background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .field{min-width:180px}
 .field.kecil{min-width:0;width:110px}
 .field.bank{min-width:0;width:72px;padding:1px 6px}

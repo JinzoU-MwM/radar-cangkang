@@ -453,6 +453,25 @@ export function invoiceDariExcelWarna(sheets, jenis = 'pendapatan') {
     bayar: h.bayar.sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl)).map(b => ({ tanggal: isoTgl(b.tgl), ket: b.ket, nominal: String(b.nominal) })) }))
 }
 
+// Kroscek invoice ke rekening koran: tiap note pembayaran (tanggal yyyy-mm-dd, bank, nominal) harus ada di transaksi
+// rekening koran (trxDariHasil / trxDariExcel); satu transaksi hanya untuk satu pembayaran. Bank dibandingkan tanpa
+// nomor rekening ('BRI 5563' = 'BRI'). Hasil { cocok, total, beda: [{ kepada, tanggal, bank, nominal }] }.
+export function cekInvoiceRekening(daftar, trx) {
+  const kunci = (tgl, bank, n) => `${tgl}|${namaBank(bank).toUpperCase()}|${Math.round(n)}`
+  const sisa = new Map()
+  for (const t of trx || []) { const k = kunci(isoTgl(t.tgl), t.bank, t.nominal); sisa.set(k, (sisa.get(k) || 0) + 1) }
+  let cocok = 0, total = 0
+  const beda = []
+  for (const inv of daftar || []) for (const b of inv.bayar || []) {
+    const n = Math.round(Number(String(b.nominal ?? '').replace(/[^\d]/g, ''))) || 0
+    if (!n) continue
+    total++
+    const k = kunci(String(b.tanggal || ''), b.ket, n)
+    if (sisa.get(k) > 0) { sisa.set(k, sisa.get(k) - 1); cocok++ } else beda.push({ kepada: inv.kepada, tanggal: b.tanggal, bank: b.ket, nominal: n })
+  }
+  return { cocok, total, beda }
+}
+
 export function lembarGabung(hasil, trx, opsi = {}) {
   const o = { ...GABUNG, ...opsi }
   const J = jenisDari(o.jenis)

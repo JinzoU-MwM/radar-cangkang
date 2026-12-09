@@ -12,11 +12,13 @@ const props = defineProps({ hasil: { type: Object, default: null }, nama: { type
 // Tab HPP membaca sisi debit (sheet HPP, kolom Debit); tab Pendapatan sisi kredit.
 const jenis = computed(() => props.nama === 'HPP' ? 'hpp' : 'pendapatan')
 const J = computed(() => JENIS[jenis.value])
-const emit = defineEmits(['ke-invoice', 'invoice'])
+const emit = defineEmits(['ke-invoice', 'invoice', 'mutasi'])
 
 // Mutasi: Excel hasil sampling yang diunggah, atau hasil tab Rekening Koran.
 const sumber = ref(''), namaBerkas = ref(''), err = ref(''), trxExcel = ref([])
 const trx = computed(() => sumber.value === 'tab' ? trxDariHasil(props.hasil, jenis.value) : sumber.value === 'excel' ? trxExcel.value : [])
+// Tersambung ke langkah 1: begitu tab Rekening Koran punya hasil, dipakai otomatis (kecuali Excel sudah diunggah).
+watch(() => !!props.hasil, ada => { if (ada && sumber.value !== 'excel') sumber.value = 'tab'; else if (!ada && sumber.value === 'tab') sumber.value = '' }, { immediate: true })
 const banks = computed(() => daftarBank(trx.value))
 const ringkasBank = computed(() => banks.value.map(b => { const r = trx.value.filter(x => x.bank === b); return { bank: b, n: r.length, total: r.reduce((s, x) => s + x.nominal, 0) } }))
 async function unggahExcel(e) {
@@ -170,6 +172,8 @@ function unduh() {
 // penggabungan"; tombol Kirim juga langsung membuka tab Invoice.
 const daftarInvoice = computed(() => invoiceGabung(hasilGabung.value))
 watch(daftarInvoice, v => emit('invoice', v), { immediate: true })
+// Mutasi yang dipakai (hasil tab Rekening Koran atau Excel unggahan), untuk kroscek pembayaran di tab Invoice.
+watch(trx, v => emit('mutasi', v), { immediate: true })
 function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
 </script>
 
@@ -254,8 +258,8 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
       <div class="baris">
         <b>4. Hasil: {{ cocok.length }} cocok dari {{ hasilGabung.length }} keberangkatan</b>
         <span class="aksi">
-          <button type="button" class="kedua" :disabled="!cocok.length" @click="keInvoice">Kirim yang cocok ke Invoice</button>
-          <button type="button" class="utama" @click="unduh">Unduh Excel</button>
+          <button type="button" class="utama" :disabled="!cocok.length" @click="keInvoice">Kirim ke Invoice →</button>
+          <button type="button" class="kedua" @click="unduh">Unduh Excel</button>
         </span>
       </div>
       <p v-if="cekTotal" :class="['info', cekTotal.lebih ? 'lebih' : 'ok']">{{ pesanPendapatan(cekTotal, jenis) }}</p>
