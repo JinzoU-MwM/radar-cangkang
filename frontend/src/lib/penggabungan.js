@@ -13,7 +13,7 @@
 import { bulat, parseAngka, rupiah, remarkSingkat, namaPihak, labelAkun, gayaWarna, GAYA_TANDA } from './rekeningKoran.js'
 import { namaBank } from './invoice.js'
 
-export const GABUNG = { hargaAwal: 35_000_000, langkah: 1_000_000, hargaMin: 29_000_000, hariSebelum: 7, rentangHari: 365, diskonPax: 50_000 }
+export const GABUNG = { hargaAwal: 35_000_000, langkah: 1_000_000, hargaMin: 29_000_000, hariSebelum: 7, rentangHari: 365, diskonPax: 50_000, satuNama: 1, batasNama: 105_000_000 }
 
 const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember']
 // "20/01/2025" → "20 Januari 2025".
@@ -273,25 +273,55 @@ export function urutanHarga(o, { tgl = '', hindari = [] } = {}) {
 
 // Kunci nama pengirim untuk menyatukan transaksi orang yang sama (huruf besar, spasi dirapikan). Nama kosong atau
 // terlalu pendek tidak digabung (kunci unik per transaksi).
-export const kunciNama = r => {
+export const kunciNama = r => kunciNamaDasar(r)
+const kunciNamaDasar = r => {
   const n = String(r.nama || '').toUpperCase().replace(/[^A-Z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim()
-  return n.length >= 3 ? `n:${n}` : `t:${r.id}`
+  // "(tanpa nama)" dan "via BRILink" bukan nama orang: tidak digabung.
+  return n.length >= 3 && !/^(TANPA NAMA|VIA )/.test(n) ? `n:${n}` : `t:${r.id}`
 }
-// Satukan transaksi dalam pool per nama pengirim menjadi satu unit (tanggal = transaksi terlama, nominal = jumlahnya),
-// supaya transaksi orang yang sama masuk ke keberangkatan yang sama (satu warna di Excel hasil).
-function unitNama(pool) {
+// Kunci nama yang disatukan (satu orang/badan = satu kunci): kata sapaan dan kata transaksi di depan dibuang
+// ("IBU RUSNILAWATI", "PENYETOR AN HERMI", "SETOR UMROH AN SUYATMI", "PT ..."), lalu diambil dua kata pertama, jadi nama
+// yang terpotong atau diberi keterangan di belakang ("RUTE TERANG SAFARIND", "RUTE TERANG SAFARINDO PT DP OMAN") tetap
+// satu kunci. Nama satu kata dipakai utuh. Hasil: fungsi r → kunci.
+const KATA_DEPAN = new Set(['IBU', 'BU', 'BPK', 'BAPAK', 'PAK', 'SDR', 'SDRI', 'HJ', 'H', 'HAJI', 'HAJAH', 'PENYETOR', 'AN', 'A', 'N', 'SETOR', 'SETORAN', 'UMROH', 'UMRAH', 'LUNAS', 'PELUNASAN', 'DP', 'TRF', 'TRANSFER', 'DARI', 'FROM', 'PT', 'CV', 'MR', 'MRS'])
+export function kunciKanon() {
+  return r => {
+    const k = kunciNama(r)
+    if (!k.startsWith('n:')) return k
+    const kata = k.slice(2).split(' ')
+    while (kata.length > 1 && KATA_DEPAN.has(kata[0])) kata.shift()
+    const henti = kata.findIndex((w, i) => i > 0 && KATA_DEPAN.has(w))   // keterangan di belakang nama: dipotong
+    const inti = kata.slice(0, henti > 0 ? Math.min(henti, 2) : 2).join(' ')
+    return inti.length >= 3 && !KATA_DEPAN.has(inti) ? `n:${inti}` : k
+  }
+}
+// Satukan transaksi per nama pengirim (kunci) menjadi satu unit: tanggal = transaksi terlama, nominal = jumlahnya.
+function unitNama(rows, kunci) {
   const per = new Map()
-  for (const r of pool) {
-    const k = kunciNama(r), u = per.get(k)
+  for (const r of rows) {
+    const k = kunci(r), u = per.get(k)
     if (!u) per.set(k, { id: k, tgl: r.tgl, nominal: r.nominal, rows: [r] })
     else { u.nominal += r.nominal; u.rows.push(r); if (hariKe(r.tgl) < hariKe(u.tgl)) u.tgl = r.tgl }
   }
   return [...per.values()]
 }
+// Urutan baris dalam satu keberangkatan: dikelompokkan per nama (nama dengan transaksi terlama lebih dulu), lalu tanggal.
+function urutPerNama(rows, kunci) {
+  const awal = new Map()
+  for (const r of rows) { const k = kunci(r), h = hariKe(r.tgl); if (!awal.has(k) || h < awal.get(k)) awal.set(k, h) }
+  return [...rows].sort((a, b) => awal.get(kunci(a)) - awal.get(kunci(b)) || kunci(a).localeCompare(kunci(b)) || hariKe(a.tgl) - hariKe(b.tgl))
+}
 
 export function gabungKeberangkatan(trx, rekap, opsi = {}) {
   const o = { ...GABUNG, ...Object.fromEntries(Object.entries(opsi).filter(([, v]) => v !== '' && v != null && !Number.isNaN(Number(v))).map(([k, v]) => [k, Number(v)])) }
   const terpakai = new Set()
+  // Kunci unit: nama dengan total transaksi paling banyak batasNama (bawaan 105 jt = 3 pax x 35 jt) wajib satu
+  // keberangkatan (jamaah sendiri/keluarga); di atas itu kemungkinan agen travel, boleh terpecah, jadi tiap transaksinya unit sendiri.
+  const kunciNamaR = kunciKanon(trx), totalNama = new Map()
+  for (const r of trx || []) { const k = kunciNamaR(r); totalNama.set(k, (totalNama.get(k) || 0) + r.nominal) }
+  const batasNama = Number(o.batasNama) > 0 ? Number(o.batasNama) : Infinity
+  const kunci = r => { const k = kunciNamaR(r); return totalNama.get(k) > batasNama ? `t:${r.id}` : k }
+  const batasAkhir = Math.max(...(rekap || []).filter(k => k.pakai !== false && Number(k.pax) > 0).map(k => hariKe(k.tgl)).filter(h => !Number.isNaN(h))) - o.hariSebelum
   const hasil = []
   const hargaBulan = new Map()   // "mm/yyyy" → harga yang sudah dipakai di bulan itu (untuk mode acak)
   let hargaSebelum = null
@@ -305,29 +335,38 @@ export function gabungKeberangkatan(trx, rekap, opsi = {}) {
     let cocok = null
     const bulan = String(k.tgl).slice(3)
     const hindari = [...(hargaBulan.get(bulan) || []), ...(hargaSebelum ? [hargaSebelum] : [])]
-    // Utamakan transaksi bernama sama tetap satu keberangkatan (dipilih sebagai satu unit). Bila dengan unit tidak ada
-    // harga yang cocok, baru dipilih per transaksi.
-    const unit = unitNama(pool)
-    for (const satukan of unit.length < pool.length ? [true, false] : [false]) {
+    // Satu nama satu keberangkatan: transaksi bernama sama dipilih sebagai satu unit. (1) Utamakan nama yang semua
+    // transaksinya sudah masuk periode ini; nama yang masih punya transaksi untuk keberangkatan berikutnya disimpan.
+    // (2) Bila tidak cukup, nama itu boleh dipakai di sini dan sisa transaksinya tidak dihitung untuk keberangkatan lain.
+    const unit = unitNama(pool, kunci)
+    const lanjut = new Set((trx || []).filter(r => !terpakai.has(r.id) && hariKe(r.tgl) > hari - o.hariSebelum && hariKe(r.tgl) <= batasAkhir).map(kunci))
+    const utuh = unit.filter(u => !lanjut.has(u.id))
+    // satuNama 0: nama boleh terpecah ke beberapa keberangkatan (terakhir dipilih per transaksi).
+    const satu = o.satuNama !== 0
+    const cara = satu ? (utuh.length < unit.length ? [utuh, unit] : [unit]) : [utuh, unit, pool.map(r => ({ ...r, rows: [r] }))]
+    for (const satukan of cara) {
       for (const harga of urutanHarga(o, { tgl: k.tgl, hindari })) {
         // Diskon dasar pax x diskon per pax; sisa yang tidak tertutup transaksi (paling banyak sebesar diskon dasar,
         // atau 0,5% target bila diskon per pax 0) ikut jadi diskon.
         const target = pax * harga, dasarDiskon = pax * Math.max(0, Number(o.diskonPax) || 0)
         const sasaran = target - dasarDiskon, toleransi = dasarDiskon || target * 0.005
         if (tersedia < sasaran - toleransi) continue
-        const rows = satukan ? pilihMendekati(unit, sasaran).flatMap(u => u.rows) : pilihMendekati(pool, sasaran)
+        const rows = pilihMendekati(satukan, sasaran).flatMap(u => u.rows)
         const terkumpul = rows.reduce((s, r) => s + r.nominal, 0)
         if (sasaran - terkumpul <= toleransi) { cocok = { harga, target, terkumpul, rows }; break }
       }
       if (cocok) break
     }
-    // Tidak cukup: tetap dicatat dan semua transaksi di rentangnya dipakai (ditandai), supaya tidak terhitung lagi
-    // untuk keberangkatan berikutnya.
-    const rows = (cocok ? cocok.rows : pool).sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl))
+    // Tidak cukup: tetap dicatat dan transaksi nama yang utuh di periode ini dipakai (ditandai), supaya tidak terhitung
+    // lagi untuk keberangkatan berikutnya; nama yang berlanjut tetap untuk keberangkatan berikutnya.
+    const rows = urutPerNama(cocok ? cocok.rows : satu ? utuh.flatMap(u => u.rows) : pool, kunciNamaR)
     for (const r of rows) terpakai.add(r.id)
+    // Nama yang dipakai di sini: transaksinya yang lain tidak dipakai keberangkatan lain (satu nama satu keberangkatan).
+    const namaDipakai = new Set(rows.map(kunci).filter(k => k.startsWith('n:')))
+    if (satu) for (const r of trx || []) if (!terpakai.has(r.id) && namaDipakai.has(kunci(r))) terpakai.add(r.id)
     const perBank = {}
     for (const r of rows) perBank[r.bank] = (perBank[r.bank] || 0) + r.nominal
-    if (!cocok) { hasil.push({ ...dasar, status: 'kurang', rows, perBank, terkumpul: tersedia, tersedia, rataPax: tersedia / pax }); continue }
+    if (!cocok) { const ada = rows.reduce((s, r) => s + r.nominal, 0); hasil.push({ ...dasar, status: 'kurang', rows, perBank, terkumpul: ada, tersedia, rataPax: ada / pax }); continue }
     hargaSebelum = cocok.harga
     hargaBulan.set(bulan, [...(hargaBulan.get(bulan) || []), cocok.harga])
     hasil.push({ ...dasar, ...cocok, rows, status: 'cocok', diskon: cocok.target - cocok.terkumpul, perBank, tersedia, rataPax: cocok.terkumpul / pax })
