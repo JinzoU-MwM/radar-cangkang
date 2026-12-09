@@ -100,6 +100,26 @@ TOTAL 963`
     expect(pesanPendapatan(cekPendapatan(hasil, 22_800_930_196), 'hpp')).toMatch(/dari total HPP Rp/)
   })
 
+  it('transaksi bernama sama masuk ke keberangkatan yang sama', async () => {
+    const { kunciNama } = await import('../penggabungan.js')
+    expect(kunciNama({ id: 1, nama: ' muhammad  nasir ' })).toBe(kunciNama({ id: 2, nama: 'MUHAMMAD NASIR' }))
+    expect(kunciNama({ id: 1, nama: '' })).not.toBe(kunciNama({ id: 2, nama: '' }))
+    // Nasir 26,5 + 26,5 + 31 jt. Per transaksi, keberangkatan pertama (1 pax) mengambil 31 jt milik Nasir dan sisanya ke
+    // keberangkatan kedua; dengan penyatuan nama, ketiganya ikut satu keberangkatan (yang kedua, 2 x 42 jt).
+    const trx = beriId([
+      { tgl: '01/01/2025', nominal: 26_500_000, bank: 'BRI', nama: 'Muhammad Nasir' },
+      { tgl: '02/01/2025', nominal: 26_500_000, bank: 'BRI', nama: 'Muhammad Nasir' },
+      { tgl: '03/01/2025', nominal: 31_000_000, bank: 'BRI', nama: 'Muhammad Nasir' },
+      { tgl: '04/01/2025', nominal: 50_000_000, bank: 'BSI', nama: 'Sari' },
+      { tgl: '05/01/2025', nominal: 30_000_000, bank: 'BSI', nama: 'Budi' },
+    ].map(r => ({ ...r, ket: '' })))
+    const hasil = gabungKeberangkatan(trx, [{ tgl: '20/01/2025', pax: 1 }, { tgl: '25/01/2025', pax: 2 }], { hargaAwal: 42_000_000, langkah: 1_000_000, hargaMin: 25_000_000 })
+    const milik = new Map()
+    hasil.forEach((h, i) => h.rows.forEach(r => milik.set(r.id, i)))
+    expect(new Set([0, 1, 2].map(id => milik.get(id))).size).toBe(1)
+    expect(milik.has(0)).toBe(true)
+  })
+
   it('pilihMendekati: jumlah mendekati target tanpa melebihi', () => {
     const pool = beriId([t('01/01/2025', 300), t('02/01/2025', 500), t('03/01/2025', 260), t('04/01/2025', 240)])
     const pilih = pilihMendekati(pool, 1000)

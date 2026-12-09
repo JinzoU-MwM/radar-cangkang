@@ -269,6 +269,24 @@ export function urutanHarga(o, { tgl = '', hindari = [] } = {}) {
   return [...turun.filter(h => !tolak.has(h)), ...turun.filter(h => tolak.has(h))]
 }
 
+// Kunci nama pengirim untuk menyatukan transaksi orang yang sama (huruf besar, spasi dirapikan). Nama kosong atau
+// terlalu pendek tidak digabung (kunci unik per transaksi).
+export const kunciNama = r => {
+  const n = String(r.nama || '').toUpperCase().replace(/[^A-Z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim()
+  return n.length >= 3 ? `n:${n}` : `t:${r.id}`
+}
+// Satukan transaksi dalam pool per nama pengirim menjadi satu unit (tanggal = transaksi terlama, nominal = jumlahnya),
+// supaya transaksi orang yang sama masuk ke keberangkatan yang sama (satu warna di Excel hasil).
+function unitNama(pool) {
+  const per = new Map()
+  for (const r of pool) {
+    const k = kunciNama(r), u = per.get(k)
+    if (!u) per.set(k, { id: k, tgl: r.tgl, nominal: r.nominal, rows: [r] })
+    else { u.nominal += r.nominal; u.rows.push(r); if (hariKe(r.tgl) < hariKe(u.tgl)) u.tgl = r.tgl }
+  }
+  return [...per.values()]
+}
+
 export function gabungKeberangkatan(trx, rekap, opsi = {}) {
   const o = { ...GABUNG, ...Object.fromEntries(Object.entries(opsi).filter(([, v]) => v !== '' && v != null && !Number.isNaN(Number(v))).map(([k, v]) => [k, Number(v)])) }
   const terpakai = new Set()
@@ -285,12 +303,18 @@ export function gabungKeberangkatan(trx, rekap, opsi = {}) {
     let cocok = null
     const bulan = String(k.tgl).slice(3)
     const hindari = [...(hargaBulan.get(bulan) || []), ...(hargaSebelum ? [hargaSebelum] : [])]
-    for (const harga of urutanHarga(o, { tgl: k.tgl, hindari })) {
-      const target = pax * harga, toleransi = target * o.diskonMaks / 100
-      if (tersedia < target - toleransi) continue
-      const rows = pilihMendekati(pool, target)
-      const terkumpul = rows.reduce((s, r) => s + r.nominal, 0)
-      if (target - terkumpul <= toleransi) { cocok = { harga, target, terkumpul, rows }; break }
+    // Utamakan transaksi bernama sama tetap satu keberangkatan (dipilih sebagai satu unit). Bila dengan unit tidak ada
+    // harga yang cocok, baru dipilih per transaksi.
+    const unit = unitNama(pool)
+    for (const satukan of unit.length < pool.length ? [true, false] : [false]) {
+      for (const harga of urutanHarga(o, { tgl: k.tgl, hindari })) {
+        const target = pax * harga, toleransi = target * o.diskonMaks / 100
+        if (tersedia < target - toleransi) continue
+        const rows = satukan ? pilihMendekati(unit, target).flatMap(u => u.rows) : pilihMendekati(pool, target)
+        const terkumpul = rows.reduce((s, r) => s + r.nominal, 0)
+        if (target - terkumpul <= toleransi) { cocok = { harga, target, terkumpul, rows }; break }
+      }
+      if (cocok) break
     }
     // Tidak cukup: tetap dicatat dan semua transaksi di rentangnya dipakai (ditandai), supaya tidak terhitung lagi
     // untuk keberangkatan berikutnya.
