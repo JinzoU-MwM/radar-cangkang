@@ -8,7 +8,7 @@
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { rupiah, remarkSingkat } from '../lib/rekeningKoran.js'
 import { susunInvoice, invoiceManual, kunciTrx, namaBawaan, tanggalPendek, keIso } from '../lib/invoice.js'
-import { TEMA, temaUntuk } from '../lib/invoicePdf.js'
+import { TEMA, temaUntuk, TATA, tataUntuk, bacaKop, ruangUntukKop } from '../lib/invoicePdf.js'
 
 const props = defineProps({ hasil: { type: Object, default: null }, kiriman: { type: Object, default: null }, dariGabung: { type: Array, default: () => [] } })
 const BAGIAN = [{ k: 'pendapatan', nama: 'Pendapatan' }, { k: 'hpp', nama: 'HPP' }, { k: 'beban', nama: 'Beban usaha' }]
@@ -17,28 +17,67 @@ const pilih = ref('pendapatan')
 const rows = computed(() => props.hasil?.[pilih.value]?.rows || [])
 
 // Isian umum, isian per transaksi (pakai, tagihan ke), dan isian per invoice (nomor, tanggal, keterangan, pax, diskon).
-const isian = reactive({ judul: 'INVOICE', pola: '{n}/RK/{bln}/{thn}', mulai: 1, uraian: '', hormat: '', ruangAtas: 40, tema: 'teal', kop: null })
-// Kop surat (opsional): gambar PNG/JPG yang diunggah, dipasang di ruang kosong atas setiap halaman PDF. Format lain
-// (mis. WEBP) diubah ke PNG. Disimpan di browser saja.
+const isian = reactive({ judul: 'INVOICE', pola: '{n}/RK/{bln}/{thn}', mulai: 1, uraian: '', hormat: '', ruangAtas: 40, tema: 'teal', tata: 'klasik', kop: null })
+// Kop surat (opsional): gambar (PNG/JPG/WEBP) atau PDF (halaman pertama). Dibaca otomatis (bacaKop):
+// - kop satu halaman (kertas berkop, termasuk yang bukan persis A4) dipasang penuh A4, dan isi invoice diletakkan di
+//   antara kop atas dan footer;
+// - kop pita dipotong tepi kosongnya lalu dipasang selebar area isi; "Ruang kosong atas" diisi sesuai tingginya.
+// Diproses di browser saja.
 const kopErr = ref('')
+const kopProses = ref(false)
+async function kanvasKop(file) {
+  const c = document.createElement('canvas')
+  if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
+    const pdfjs = await import('pdfjs-dist')
+    pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise
+    const page = await doc.getPage(1)
+    const v = page.getViewport({ scale: 1 }), vp = page.getViewport({ scale: 2400 / Math.max(v.width, v.height) })
+    c.width = Math.round(vp.width); c.height = Math.round(vp.height)
+    const g = c.getContext('2d')
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height)
+    await page.render({ canvasContext: g, viewport: vp }).promise
+    return c
+  }
+  if (!file.type.startsWith('image/')) throw new Error('Kop surat harus berupa gambar (PNG, JPG) atau PDF.')
+  const gb = await createImageBitmap(file)
+  const k = Math.min(1, 3000 / Math.max(gb.width, gb.height))
+  c.width = Math.round(gb.width * k); c.height = Math.round(gb.height * k)
+  const g = c.getContext('2d')
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height)
+  g.drawImage(gb, 0, 0, c.width, c.height)
+  return c
+}
 async function unggahKop(e) {
   const file = e.target.files?.[0]
   e.target.value = ''
   if (!file) return
   kopErr.value = ''
+  kopProses.value = true
   try {
-    if (!file.type.startsWith('image/')) throw new Error('Kop surat harus berupa gambar (PNG atau JPG).')
-    const gb = await createImageBitmap(file)
-    let data = await new Promise((ok, gagal) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = gagal; r.readAsDataURL(file) })
-    if (!/^data:image\/(png|jpe?g)/i.test(data)) {
-      const c = document.createElement('canvas')
-      c.width = gb.width; c.height = gb.height
-      c.getContext('2d').drawImage(gb, 0, 0)
-      data = c.toDataURL('image/png')
+    const c = await kanvasKop(file)
+    // Tanda tinta per baris/kolom: piksel yang tidak hampir putih.
+    const { data } = c.getContext('2d').getImageData(0, 0, c.width, c.height)
+    const baris = new Array(c.height).fill(false), kolom = new Array(c.width).fill(false)
+    for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) {
+      const p = (y * c.width + x) * 4
+      if (data[p + 3] > 20 && Math.min(data[p], data[p + 1], data[p + 2]) < 225) { baris[y] = true; kolom[x] = true }
     }
-    isian.kop = { data, w: gb.width, h: gb.height, nama: file.name }
-  } catch (x) { kopErr.value = x.message || String(x) }
+    const hasil = bacaKop(baris, kolom)
+    if (!hasil) throw new Error('Kop surat kosong (tidak ada tulisan atau gambar).')
+    let kanvas = c
+    if (hasil.mode === 'pita') {
+      const { x, y, w, h } = hasil.potong
+      kanvas = document.createElement('canvas')
+      kanvas.width = w; kanvas.height = h
+      kanvas.getContext('2d').drawImage(c, x, y, w, h, 0, 0, w, h)
+    }
+    const kop = { data: kanvas.toDataURL('image/jpeg', 0.92), w: kanvas.width, h: kanvas.height, nama: file.name, mode: hasil.mode, bawah: hasil.bawah }
+    isian.kop = kop
+    isian.ruangAtas = hasil.mode === 'halaman' ? hasil.atas : ruangUntukKop(kop)
+  } catch (x) { kopErr.value = x.message || String(x) } finally { kopProses.value = false }
 }
+function hapusKop() { isian.kop = null; isian.ruangAtas = 40 }
 const ubahTrx = reactive({}), ubahInv = reactive({})
 const awal = computed(() => namaBawaan(rows.value))
 const ubahT = (r, f, v) => { const k = kunciTrx(r); ubahTrx[k] = { ...(ubahTrx[k] || {}), [f]: v } }
@@ -77,9 +116,9 @@ const total = computed(() => daftar.value.reduce((s, x) => s + x.total, 0))
 // PDF: pratinjau (invoice terpilih) diperbarui sebentar setelah isian berhenti diubah; unduh berisi semua invoice.
 const pratinjau = ref(''), sibuk = ref(false), pdfErr = ref('')
 let jeda = null
-async function buatPdf(isi, tema = isian.tema) {
+async function buatPdf(isi, tema = isian.tema, tata = isian.tata) {
   const [{ jsPDF }, { invoicePdf, invoicePdfName }] = await Promise.all([import('jspdf'), import('../lib/invoicePdf.js')])
-  return { doc: invoicePdf(isi, { isian: { ...isian, tema } }, jsPDF), nama: invoicePdfName(isi) }
+  return { doc: invoicePdf(isi, { isian: { ...isian, tema, tata } }, jsPDF), nama: invoicePdfName(isi) }
 }
 watch([daftar, () => ({ ...isian }), lihat], () => {
   clearTimeout(jeda)
@@ -89,7 +128,7 @@ watch([daftar, () => ({ ...isian }), lihat], () => {
     pratinjau.value = ''
     if (!inv) return
     const i = daftar.value.indexOf(inv)
-    try { pratinjau.value = String((await buatPdf([inv], temaUntuk(isian.tema, i).k)).doc.output('bloburl')) + '#toolbar=0&view=FitH' } catch (e) { pdfErr.value = 'Pratinjau gagal: ' + (e.message || e) }
+    try { pratinjau.value = String((await buatPdf([inv], temaUntuk(isian.tema, i).k, tataUntuk(isian.tata, i).k)).doc.output('bloburl')) + '#toolbar=0&view=FitH' } catch (e) { pdfErr.value = 'Pratinjau gagal: ' + (e.message || e) }
   }, 400)
 }, { deep: true, immediate: true })
 async function unduh() {
@@ -126,9 +165,10 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
           <label v-if="sumber === 'sampling'">Keterangan bawaan <input v-model="isian.uraian" placeholder="mis. Paket Umrah Reguler"></label>
           <label>Hormat kami (nama) <input v-model="isian.hormat" placeholder="nama perusahaan"></label>
           <label>Ruang kosong atas (mm) <input v-model.number="isian.ruangAtas" type="number" min="10" max="150"></label>
-          <label>Kop surat (gambar, opsional)
-            <input type="file" accept="image/png,image/jpeg,image/webp" @change="unggahKop">
-            <span v-if="isian.kop" class="kop"><img :src="isian.kop.data" alt="Kop surat"> <button type="button" class="link" @click="isian.kop = null">hapus kop</button></span>
+          <label>Kop surat (gambar atau PDF, opsional)
+            <input type="file" accept="image/png,image/jpeg,image/webp,application/pdf,.pdf" @change="unggahKop">
+            <span v-if="kopProses" class="small muted">membaca kop…</span>
+            <span v-else-if="isian.kop" class="kop"><img :src="isian.kop.data" alt="Kop surat"> <span class="small muted">{{ isian.kop.mode === 'halaman' ? 'satu halaman' : 'kop atas' }}</span> <button type="button" class="link" @click="hapusKop">hapus kop</button></span>
           </label>
           <label>Tema
             <select v-model="isian.tema">
@@ -136,9 +176,15 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
               <option value="acak">berbeda tiap invoice</option>
             </select>
           </label>
+          <label>Tata letak
+            <select v-model="isian.tata">
+              <option v-for="t in TATA" :key="t.k" :value="t.k">{{ t.nama }}</option>
+              <option value="acak">berbeda tiap invoice</option>
+            </select>
+          </label>
         </div>
         <p v-if="kopErr" class="err small">{{ kopErr }}</p>
-        <p class="small muted">Kop surat dipasang di ruang kosong atas setiap halaman dan diperkecil supaya muat; perbesar "Ruang kosong atas" bila kop terlihat terlalu kecil. Tanpa kop, bagian atas tetap kosong untuk kertas berkop.</p>
+        <p class="small muted">Setiap invoice tepat satu halaman A4; note pembayaran yang banyak dibagi beberapa kolom dan dirapatkan supaya muat. Kop surat dibaca otomatis: kertas berkop satu halaman (walau bukan persis A4) direntangkan penuh A4 dan isi invoice diletakkan di antara kop dan footer; kop berbentuk pita dipotong tepi kosongnya lalu dipasang selebar halaman, dan "Ruang kosong atas" diisi sesuai tingginya. Tanpa kop, bagian atas tetap kosong untuk kertas berkop.</p>
         <p class="small muted">Pola nomor: {n} nomor urut, {bln} bulan Romawi, {bulan} bulan 2 digit, {thn} tahun tanggal invoice. Nomor yang diisi sendiri dipakai apa adanya.<template v-if="sumber === 'sampling'"> Transaksi dengan nama Tagihan ke yang sama digabung jadi satu invoice.</template></p>
       </div>
 
@@ -199,7 +245,7 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
       </div>
 
       <div v-if="pratinjau" class="kartu">
-        <span class="small muted">Pratinjau: {{ daftar[Math.min(lihat, daftar.length - 1)]?.kepada }} · tema {{ temaUntuk(isian.tema, Math.min(lihat, daftar.length - 1)).nama }}</span>
+        <span class="small muted">Pratinjau: {{ daftar[Math.min(lihat, daftar.length - 1)]?.kepada }} · tema {{ temaUntuk(isian.tema, Math.min(lihat, daftar.length - 1)).nama }} · tata letak {{ tataUntuk(isian.tata, Math.min(lihat, daftar.length - 1)).nama }}</span>
         <iframe :src="pratinjau" title="Pratinjau invoice" class="pdf"></iframe>
       </div>
 

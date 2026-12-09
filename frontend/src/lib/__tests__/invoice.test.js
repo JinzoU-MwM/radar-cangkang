@@ -60,6 +60,48 @@ describe('invoice', () => {
     expect(invoicePdf(daftar, { isian: { hormat: 'PT Contoh Fiktif' } }, jsPDF).getNumberOfPages()).toBe(1)
   })
 
+  it('satu halaman per invoice berapa pun note pembayaran, semua tata letak', async () => {
+    const { aturNote, TATA, tataUntuk } = await import('../invoicePdf.js')
+    expect(aturNote(10, 150)).toEqual({ kolom: 1, baris: 6, huruf: 9.5 })
+    expect(aturNote(60, 120).kolom).toBeGreaterThan(1)
+    const sempit = aturNote(400, 100)
+    expect(sempit.kolom).toBe(5)
+    expect(5 + Math.ceil(400 / 5) * sempit.baris + sempit.baris + 2).toBeLessThanOrEqual(100.01)
+    const rows = n => Array.from({ length: n }, (_, i) => ({ tanggal: `2025-01-${String((i % 28) + 1).padStart(2, '0')}`, ket: 'BRI', nominal: '30000000' }))
+    const daftar = invoiceManual([10, 45, 150].map(n => ({ kepada: 'Grup Contoh', tanggal: '2025-01-20', uraian: 'Paket', pax: 24, harga: '32000000', bayar: rows(n) })), {})
+    for (const t of [...TATA.map(x => x.k), 'acak']) expect(invoicePdf(daftar, { isian: { tata: t, hormat: 'PT Contoh Fiktif' } }, jsPDF).getNumberOfPages()).toBe(3)
+    expect([0, 1, 4].map(i => tataUntuk('acak', i).k)).toEqual(['klasik', 'tengah', 'klasik'])
+  })
+
+  it('kop surat dibaca otomatis: satu halaman (kertas berkop) atau pita yang dipotong tepi kosongnya', async () => {
+    const { bacaKop } = await import('../invoicePdf.js')
+    const isi = (n, ...rentang) => Array.from({ length: n }, (_, i) => rentang.some(([a, b]) => i >= a && i < b))
+    // Kertas berkop 1000 x 1414 px: kop di 40-180, footer di 1340-1390.
+    const hal = bacaKop(isi(1414, [40, 180], [1340, 1390]), isi(1000, [50, 950]))
+    expect(hal.mode).toBe('halaman')
+    expect(hal.atas).toBe(Math.ceil((179 / 1414) * 297 + 5))
+    expect(hal.bawah).toBe(Math.floor((1340 / 1414) * 297 - 5))
+    // Kop berlapis (pita tipis di atas, jeda, lalu nama dan alamat) tetap dibaca satu blok.
+    expect(bacaKop(isi(2200, [0, 40], [120, 306], [2100, 2200]), isi(1700, [0, 1700])).atas).toBe(Math.ceil((305 / 2200) * 297 + 5))
+    // Pita 2000 x 500 px dengan tulisan di 300-1700 x 100-400: dipotong (bantalan 1%).
+    expect(bacaKop(isi(500, [100, 400]), isi(2000, [300, 1700]))).toEqual({ mode: 'pita', potong: { x: 280, y: 80, w: 1440, h: 340 } })
+    expect(bacaKop(isi(10), isi(10))).toBeNull()
+    // Kop halaman: gambar direntangkan penuh dan isi dibatasi footer, tetap satu halaman.
+    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+    const rows = Array.from({ length: 80 }, () => ({ tanggal: '2025-01-02', ket: 'BSI', nominal: '1000000' }))
+    const daftar = invoiceManual([{ kepada: 'Grup Contoh', tanggal: '2025-01-20', pax: 1, harga: '80000000', bayar: rows }], {})
+    expect(invoicePdf(daftar, { isian: { ruangAtas: hal.atas, kop: { data: png, w: 1, h: 1.414, ...hal } } }, jsPDF).getNumberOfPages()).toBe(1)
+  })
+
+  it('note pembayaran bertanggal sama digabung jadi satu baris berisi totalnya', async () => {
+    const { gabungNote } = await import('../invoicePdf.js')
+    expect(gabungNote([
+      { tanggal: '28 Feb 2025', bank: 'BRI', nominal: 69_690_000 }, { tanggal: '11 Mar 2025', bank: 'BRI', nominal: 71_700_000 },
+      { tanggal: '28 Feb 2025', bank: 'BRI', nominal: 18_000_000 }, { tanggal: '28 Feb 2025', bank: 'BSI', nominal: 15_000_000 },
+      { tanggal: '11 Mar 2025', bank: 'BRI', nominal: 23_900_000 },
+    ])).toEqual([{ tanggal: '28 Feb 2025', bank: 'BRI, BSI', nominal: 102_690_000 }, { tanggal: '11 Mar 2025', bank: 'BRI', nominal: 95_600_000 }])
+  })
+
   it('diskon di PDF ditulis dalam kurung', async () => {
     const { rpDiskon } = await import('../invoicePdf.js')
     expect(rpDiskon(1_150_000)).toBe('(Rp 1.150.000)')
@@ -72,10 +114,10 @@ describe('invoice', () => {
     expect(doc.getNumberOfPages()).toBe(2)
     const { width, height } = doc.internal.pageSize
     expect([Math.round(width), Math.round(height)]).toEqual([210, 297])
-    // Note pembayaran panjang (60 transfer) dilanjutkan ke halaman berikutnya.
+    // Note pembayaran panjang (60 transfer) tetap satu halaman.
     const banyak = susunInvoice(Array.from({ length: 60 }, (_, i) => trx(`${(i % 28) + 1}/0${(i % 9) + 1}/2025`, 'Grup Contoh', 1_000_000 + i)))
     expect(banyak).toHaveLength(1)
-    expect(invoicePdf(banyak, { isian: { ruangAtas: 60 } }, jsPDF).getNumberOfPages()).toBeGreaterThanOrEqual(3)
+    expect(invoicePdf(banyak, { isian: { ruangAtas: 60 } }, jsPDF).getNumberOfPages()).toBe(1)
     expect(invoicePdfName(daftar.slice(0, 1))).toBe('Invoice-INV-001-VI-2025.pdf')
     expect(rp(266_000_000)).toBe('Rp 266.000.000')
     // Tema: pilihan tetap, atau bergiliran per invoice; semua tema bisa dipakai.
