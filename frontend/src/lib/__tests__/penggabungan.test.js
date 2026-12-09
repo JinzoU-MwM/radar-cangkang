@@ -210,9 +210,9 @@ TOTAL 963`
   it('Excel: sheet bank berwarna per keberangkatan, kotak di kanan, tanda TIDAK CUKUP, rekap', () => {
     const jt = 1_000_000
     const trx = beriId([t('02/01/2025', 40 * jt), t('05/01/2025', 22.85 * jt, 'BSI 2222'), t('06/01/2025', 10 * jt), t('01/02/2025', 5 * jt), t('20/03/2025', 1 * jt)])
-    const hasil = gabungKeberangkatan(trx, [{ tgl: '20/01/2025', pax: 2 }, { tgl: '10/02/2025', pax: 3 }], { hargaMin: 31 * jt })
+    const hasil = gabungKeberangkatan(trx, [{ tgl: '20/01/2025', pax: 2 }, { tgl: '10/02/2025', pax: 3 }], { hargaAwal: 32 * jt, langkah: 0.5 * jt, hargaMin: 31 * jt })
     expect(warnaKeberangkatan(hasil).size).toBe(2)
-    const lembar = lembarGabung(hasil, trx, { hargaMin: 31 * jt })
+    const lembar = lembarGabung(hasil, trx, { hargaAwal: 32 * jt, langkah: 0.5 * jt, hargaMin: 31 * jt })
     expect(lembar.map(l => l.nama)).toEqual(['Pendapatan BRI 1111', 'Pendapatan BSI 2222', 'Rekap', 'Info', 'Data invoice'])
     const bri = lembar[0].baris
     // Baris 3 (transaksi 2 Jan) diwarnai keberangkatan pertama, transaksi 20 Mar tidak dipakai (tanpa warna).
@@ -230,11 +230,11 @@ TOTAL 963`
   it('Excel hasil bisa dimuat lagi jadi invoice (sheet Data invoice), sama dengan invoice dari penggabungan', async () => {
     const jt = 1_000_000
     const trx = beriId([t('02/01/2025', 40 * jt), t('05/01/2025', 22.85 * jt, 'BSI 2222'), t('06/01/2025', 10 * jt), t('01/02/2025', 5 * jt), t('20/03/2025', 1 * jt)])
-    const hasil = gabungKeberangkatan(trx, [{ tgl: '20/01/2025', pax: 2 }, { tgl: '10/02/2025', pax: 3 }], { hargaMin: 31 * jt })
+    const hasil = gabungKeberangkatan(trx, [{ tgl: '20/01/2025', pax: 2 }, { tgl: '10/02/2025', pax: 3 }], { hargaAwal: 32 * jt, langkah: 0.5 * jt, hargaMin: 31 * jt })
     const asli = invoiceGabung(hasil)
     expect(asli.length).toBeGreaterThan(0)
     expect(asli[0]).toMatchObject({ kepada: 'Grup Rajab', tanggal: '2025-01-20', uraian: 'Paket Umrah 20 Januari 2025' })
-    const sheets = await bacaSemua(Buffer.from(xlsxDariLembar(lembarGabung(hasil, trx, { hargaMin: 31 * jt }))))
+    const sheets = await bacaSemua(Buffer.from(xlsxDariLembar(lembarGabung(hasil, trx, { hargaAwal: 32 * jt, langkah: 0.5 * jt, hargaMin: 31 * jt }))))
     expect(invoiceDariExcel(sheets)).toEqual(asli)
     expect(invoiceDariExcel(sheets.filter(x => x.sheet !== 'Data invoice'))).toBe(null)
   })
@@ -242,8 +242,8 @@ TOTAL 963`
   it('Excel hasil versi lama (tanpa Data invoice): invoice dibaca dari warna sel nominal', () => {
     const jt = 1_000_000
     const trx = beriId([t('02/01/2025', 40 * jt), t('05/01/2025', 22.85 * jt, 'BSI 2222'), t('06/01/2025', 10 * jt), t('01/02/2025', 50 * jt), t('03/02/2025', 45 * jt, 'BSI 2222'), t('20/03/2025', 1 * jt)])
-    const hasil = gabungKeberangkatan(trx, [{ tgl: '20/01/2025', pax: 2 }, { tgl: '10/02/2025', pax: 3 }], { hargaMin: 25 * jt })
-    const lama = lembarGabung(hasil, trx, { hargaMin: 25 * jt }).filter(l => l.nama !== 'Data invoice')
+    const hasil = gabungKeberangkatan(trx, [{ tgl: '20/01/2025', pax: 2 }, { tgl: '10/02/2025', pax: 3 }], { hargaAwal: 32 * jt, langkah: 0.5 * jt, hargaMin: 25 * jt })
+    const lama = lembarGabung(hasil, trx, { hargaAwal: 32 * jt, langkah: 0.5 * jt, hargaMin: 25 * jt }).filter(l => l.nama !== 'Data invoice')
     const urut = list => list.map(i => ({ ...i, bayar: [...i.bayar].sort((a, b) => a.tanggal.localeCompare(b.tanggal) || a.ket.localeCompare(b.ket)) }))
     const baca = invoiceDariExcelWarna(bacaXlsxBerwarna(xlsxDariLembar(lama)))
     expect(baca.length).toBeGreaterThan(0)
