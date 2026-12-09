@@ -10,9 +10,9 @@ import { rupiah, remarkSingkat } from '../lib/rekeningKoran.js'
 import { susunInvoice, invoiceManual, kunciTrx, namaBawaan, tanggalPendek, keIso } from '../lib/invoice.js'
 import { TEMA, temaUntuk, TATA, tataUntuk, bacaKop, ruangUntukKop } from '../lib/invoicePdf.js'
 import { petaTemplat, blokBawah, areaMutasi } from '../lib/invoiceTemplat.js'
-import { invoiceDariExcel, invoiceDariExcelWarna } from '../lib/penggabungan.js'
+import { invoiceDariExcel, invoiceDariExcelWarna, cekInvoiceRekening, trxDariHasil } from '../lib/penggabungan.js'
 
-const props = defineProps({ hasil: { type: Object, default: null }, kiriman: { type: Object, default: null }, dariGabung: { type: Array, default: () => [] } })
+const props = defineProps({ hasil: { type: Object, default: null }, kiriman: { type: Object, default: null }, dariGabung: { type: Array, default: () => [] }, mutasi: { type: Array, default: () => [] } })
 const BAGIAN = [{ k: 'pendapatan', nama: 'Pendapatan' }, { k: 'hpp', nama: 'HPP' }, { k: 'beban', nama: 'Beban usaha' }]
 const jumlahBagian = k => props.hasil?.[k]?.rows?.length || 0
 const pilih = ref('pendapatan')
@@ -258,12 +258,22 @@ async function unggahExcelPendapatan(e) {
   } catch (x) { excelErr.value = x.message || String(x) }
 }
 watch(() => props.kiriman, k => { if (k?.daftar?.length) { muatGabung(k.daftar); sumber.value = 'gabung' } })
+// Tersambung ke langkah 2: begitu tab Pendapatan punya keberangkatan cocok, sumber "Dari pendapatan" dipakai
+// (kecuali isi manual sudah disentuh atau sumber itu sedang dibuka).
+watch(() => props.dariGabung.length, n => { if (n && sumber.value !== 'gabung' && !manualDiubah.value) { muatGabung(); sumber.value = 'gabung' } }, { immediate: true })
+// Kroscek ke langkah 1: tiap note pembayaran harus ada di transaksi pendapatan rekening koran (tanggal, bank, nominal).
+// Mutasi dari tab Pendapatan (hasil Rekening Koran atau Excel unggahan di sana), bila kosong langsung dari tab Rekening Koran.
+const mutasiRk = computed(() => (props.mutasi.length ? props.mutasi : trxDariHasil(props.hasil)))
+const cekRk = computed(() => (sumber.value === 'gabung' && mutasiRk.value.length ? cekInvoiceRekening(gabung.value, mutasiRk.value) : null))
 // Editor invoice dipakai bersama oleh isi manual dan dari penggabungan.
 const aktif = computed(() => sumber.value === 'gabung' ? gabung.value : manual.value)
 const tambahInvoice = () => { aktif.value.push(invoiceKosong()); lihat.value = aktif.value.length - 1 }
 const hapusInvoice = i => { aktif.value.splice(i, 1); if (!aktif.value.length && sumber.value === 'manual') aktif.value.push(invoiceKosong()); lihat.value = Math.max(0, Math.min(lihat.value, aktif.value.length - 1)) }
 const daftar = computed(() => sumber.value === 'sampling' ? susunInvoice(rows.value, isian, ubahTrx, ubahInv) : invoiceManual(aktif.value, isian))
 const namaInvoice = computed(() => daftar.value.map(x => x.kepada))
+// Untuk status tab di halaman: invoice yang punya total (isian manual kosong tidak dihitung).
+const emit = defineEmits(['jumlah'])
+watch(() => daftar.value.filter(x => x.total > 0).length, n => emit('jumlah', n), { immediate: true })
 const total = computed(() => daftar.value.reduce((s, x) => s + x.total, 0))
 
 // PDF: pratinjau (invoice terpilih) diperbarui sebentar setelah isian berhenti diubah; unduh berisi semua invoice.
@@ -307,6 +317,7 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
           <span v-if="excelErr" class="small err">{{ excelErr }}</span>
           <span v-if="sumber === 'gabung'" class="small muted">{{ gabung.length }} invoice dari keberangkatan yang cocok.
             <button type="button" class="link" :disabled="!dariGabung.length" @click="muatGabung()">Muat ulang dari Pendapatan</button></span>
+          <span v-if="cekRk && cekRk.total" :class="['small', 'cek', cekRk.beda.length ? 'err' : 'ok']">{{ cekRk.beda.length ? `${cekRk.beda.length} dari ${cekRk.total} pembayaran tidak ditemukan di rekening koran` : `Semua ${cekRk.total} pembayaran cocok dengan rekening koran` }}</span>
           <span v-if="!hasil" class="small muted">Dari hasil sampling bisa dipakai setelah rekening koran diunggah dan target diisi di tab Rekening Koran.</span>
           <label v-if="sumber === 'sampling'">Bagian
             <select v-model="pilih">
@@ -485,4 +496,6 @@ tr.pilih td{background:var(--accent-soft)}
 .small{font-size:12px}
 .muted{color:var(--ink-2)}
 .err{color:var(--strong)}
+.cek.ok{color:var(--good);font-weight:600}
+.cek.err{font-weight:600}
 </style>

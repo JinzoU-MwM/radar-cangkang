@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import bacaSemua from 'read-excel-file/node'
-import { hijriah, namaGrup, urutanHarga, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, teksDariTabel, teksDariPdf, bacaRekap, totalRekap, trxDariExcel, trxDariHasil, gabungKeberangkatan, pilihMendekati, lembarGabung, warnaKeberangkatan, tanggalNama, invoiceGabung, invoiceDariExcel, invoiceDariExcelWarna } from '../penggabungan.js'
+import { hijriah, namaGrup, urutanHarga, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, teksDariTabel, teksDariPdf, bacaRekap, totalRekap, trxDariExcel, trxDariHasil, gabungKeberangkatan, pilihMendekati, lembarGabung, warnaKeberangkatan, tanggalNama, invoiceGabung, invoiceDariExcel, invoiceDariExcelWarna, cekInvoiceRekening } from '../penggabungan.js'
 import { bacaXlsxBerwarna } from '../excelWarna.js'
 import { xlsxDariLembar, GAYA_TANDA } from '../rekeningKoran.js'
 
@@ -249,5 +249,14 @@ TOTAL 963`
     expect(baca.length).toBeGreaterThan(0)
     expect(urut(baca)).toEqual(urut(invoiceGabung(hasil)))
     expect(invoiceDariExcelWarna([{ sheet: 'Lain', data: [] }])).toBe(null)
+  })
+
+  it('kroscek invoice ke rekening koran: tanggal, bank (tanpa nomor rekening), nominal; satu transaksi sekali pakai', () => {
+    const trx = [t('02/01/2025', 40_000_000), t('02/01/2025', 10_000_000, 'BSI 2222'), t('03/01/2025', 5_000_000)]
+    const inv = [{ kepada: 'Grup A', bayar: [{ tanggal: '2025-01-02', ket: 'BRI', nominal: '40000000' }, { tanggal: '2025-01-02', ket: 'BSI', nominal: '10.000.000' }] },
+      { kepada: 'Grup B', bayar: [{ tanggal: '2025-01-02', ket: 'BRI', nominal: '40000000' }, { tanggal: '2025-01-04', ket: 'BRI', nominal: '5000000' }, { tanggal: '', ket: '', nominal: '' }] }]
+    const c = cekInvoiceRekening(inv, trx)
+    expect(c).toMatchObject({ cocok: 2, total: 4 })
+    expect(c.beda.map(b => `${b.kepada} ${b.tanggal}`)).toEqual(['Grup B 2025-01-02', 'Grup B 2025-01-04'])
   })
 })
