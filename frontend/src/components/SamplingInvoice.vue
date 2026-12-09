@@ -9,7 +9,7 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { rupiah, remarkSingkat } from '../lib/rekeningKoran.js'
 import { susunInvoice, invoiceManual, kunciTrx, namaBawaan, tanggalPendek, keIso } from '../lib/invoice.js'
 import { TEMA, temaUntuk, TATA, tataUntuk, bacaKop, ruangUntukKop } from '../lib/invoicePdf.js'
-import { petaTemplat } from '../lib/invoiceTemplat.js'
+import { petaTemplat, blokBawah, areaMutasi } from '../lib/invoiceTemplat.js'
 
 const props = defineProps({ hasil: { type: Object, default: null }, kiriman: { type: Object, default: null }, dariGabung: { type: Array, default: () => [] } })
 const BAGIAN = [{ k: 'pendapatan', nama: 'Pendapatan' }, { k: 'hpp', nama: 'HPP' }, { k: 'beban', nama: 'Beban usaha' }]
@@ -120,12 +120,16 @@ async function unggahTemplat(e) {
     const items = teks.items.map(i => ({ str: i.str || '', x: i.transform[4], y: v.height - i.transform[5], w: i.width, size: Math.hypot(i.transform[0], i.transform[1]) }))
     const bidang = petaTemplat(items)
     if (!bidang.some(f => f.kunci === 'total') || bidang.length < 3) throw new Error('Isian invoice (No. Invoice, Kepada, Total/Jumlah Terbayar, tabel Harga) tidak terbaca. Pastikan PDF berisi teks, bukan hasil pindai.')
-    const k = 1800 / v.width, vp = page.getViewport({ scale: k })
+    // Kanvas berukuran A4 (1800 x 2546 px). Contoh dipasang tanpa direntangkan: pas lebar A4 (Letter dan yang lebih
+    // pendek), atau pas tinggi dan di tengah bila contoh lebih jangkung. Sisa tinggi dipakai untuk menurunkan footer.
     const c = document.createElement('canvas')
-    c.width = Math.round(vp.width); c.height = Math.round(vp.height)
+    c.width = 1800; c.height = Math.round(1800 * 297 / 210)
+    const k = Math.min(c.width / v.width, c.height / v.height), vp = page.getViewport({ scale: k })
+    const ox = Math.round((c.width - vp.width) / 2)
+    if (ox) for (const f of bidang) { f.x0 += ox / k; f.x1 += ox / k }
     const g = c.getContext('2d')
     g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height)
-    await page.render({ canvasContext: g, viewport: vp }).promise
+    await page.render({ canvasContext: g, viewport: vp, transform: ox ? [1, 0, 0, 1, ox, 0] : undefined }).promise
     const { data } = g.getImageData(0, 0, c.width, c.height)
     // Per isian: kepekatan tinta (untuk menebak huruf tebal) dan warna teks, lalu ditutup warna latar.
     const kotak = bidang.map(f => ({ f, x0: Math.floor((f.x0 - 0.6) * k), x1: Math.ceil((f.x1 + 0.6) * k), y0: Math.floor((f.y - f.size * 0.8) * k), y1: Math.ceil((f.y + f.size * 0.24) * k) }))
@@ -148,7 +152,49 @@ async function unggahTemplat(e) {
       g.fillStyle = `rgb(${b.latar.join(',')})`
       g.fillRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0)
     }
-    const t = { id: Date.now().toString(36), nama: file.name.replace(/\.pdf$/i, ''), data: c.toDataURL('image/jpeg', 0.9), w: v.width, h: v.height, bidang }
+    // Tanda tinta per baris (footer = blok tinta terakhir, lihat blokBawah).
+    const sesudah = g.getImageData(0, 0, c.width, c.height).data
+    const baris = new Array(c.height).fill(false)
+    for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x += 2) {
+      const p = (y * c.width + x) * 4
+      if (Math.min(sesudah[p], sesudah[p + 1], sesudah[p + 2]) < 225) { baris[y] = true; break }
+    }
+    // Tepi atas dan bawah dibuat presisi: isi utama (kop sampai tabel) dinaikkan ke margin atas 3%, footer diturunkan ke
+    // margin bawah 3%; ruang di antaranya untuk mutasi rekening.
+    const margin = Math.round(c.height * 0.03)
+    const pindah = (y0, y1, geser) => {
+      const potong = g.getImageData(0, y0, c.width, y1 - y0 + 1)
+      g.fillStyle = '#fff'; g.fillRect(0, y0, c.width, y1 - y0 + 1)
+      g.putImageData(potong, 0, y0 + geser)
+    }
+    const isiBawah = Math.max(...bidang.map(f => f.y + f.size)) * k
+    const blok = blokBawah(baris)
+    const adaFooter = blok && blok.y0 > isiBawah
+    const atasIsi = baris.indexOf(true), bawahIsi = adaFooter ? blok.y0 - 1 : c.height - 1
+    let atasFooter = c.height / k
+    if (atasIsi > margin) {
+      const naik = atasIsi - margin
+      pindah(atasIsi, bawahIsi, -naik)
+      for (const f of bidang) f.y -= naik / k
+    }
+    if (adaFooter) {
+      const turun = Math.max(0, c.height - margin - blok.y1)
+      if (turun) pindah(blok.y0, blok.y1, turun)
+      atasFooter = (blok.y0 + turun) / k
+    }
+    const sesudahPindah = g.getImageData(0, 0, c.width, c.height).data
+    // Tepi kiri kotak Diskon/Jumlah Terbayar: piksel bertinta pertama di baris diskon, dari kiri tabel ke kanan.
+    let kiriKotak = 0
+    const diskon = bidang.find(f => f.kunci === 'diskon'), kiri = bidang.find(f => f.kunci === 'kepada' || f.kunci === 'no')
+    if (diskon && kiri) {
+      const yp = Math.round((diskon.y - diskon.size * 0.3) * k)
+      for (let x = Math.round(kiri.x0 * k); x < diskon.x0 * k; x++) {
+        const p = (yp * c.width + x) * 4
+        if (Math.min(sesudahPindah[p], sesudahPindah[p + 1], sesudahPindah[p + 2]) < 225) { kiriKotak = x / k; break }
+      }
+    }
+    const mutasi = areaMutasi(bidang, { kiriKotak, atasFooter })
+    const t = { id: Date.now().toString(36), nama: file.name.replace(/\.pdf$/i, ''), data: c.toDataURL('image/jpeg', 0.9), w: c.width / k, h: c.height / k, bidang, mutasi }
     templatList.value = [...templatList.value, t]
     simpanTemplat()
     isian.tema = 'u:' + t.id
@@ -278,7 +324,7 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
         </div>
         <p v-if="kopErr" class="err small">{{ kopErr }}</p>
         <p v-if="templatErr" class="err small">{{ templatErr }}</p>
-        <p class="small muted">Tema unggahan: unggah contoh invoice PDF yang sudah jadi. Tampilan, kop, dan tata letaknya dipakai apa adanya; yang diganti per invoice hanya isian Kepada, nomor dan tanggal invoice, rencana keberangkatan, rincian (keterangan, pax, harga, total), diskon, dan total. Kop surat dan tata letak di atas tidak dipakai untuk tema unggahan. Tema tersimpan di browser ini.</p>
+        <p class="small muted">Tema unggahan: unggah contoh invoice PDF yang sudah jadi. Tampilan, kop, dan tata letaknya dipakai apa adanya; yang diganti per invoice hanya isian Kepada, nomor dan tanggal invoice, rencana keberangkatan, rincian (keterangan, pax, harga, total), diskon, dan total. Note pembayaran ditulis sebagai Mutasi Rekening di ruang kosong kiri bawah tabel, dan footer contoh diturunkan ke dekat tepi bawah halaman. Kop surat dan tata letak di atas tidak dipakai untuk tema unggahan. Tema tersimpan di browser ini.</p>
         <p class="small muted">Setiap invoice tepat satu halaman A4; note pembayaran yang banyak dibagi beberapa kolom dan dirapatkan supaya muat. Kop surat dibaca otomatis: kertas berkop satu halaman (walau bukan persis A4) direntangkan penuh A4 dan isi invoice diletakkan di antara kop dan footer; kop berbentuk pita dipotong tepi kosongnya lalu dipasang selebar halaman, dan "Ruang kosong atas" diisi sesuai tingginya. Tanpa kop, bagian atas tetap kosong untuk kertas berkop.</p>
         <p class="small muted">Pola nomor: {n} nomor urut, {bln} bulan Romawi, {bulan} bulan 2 digit, {thn} tahun tanggal invoice. Nomor yang diisi sendiri dipakai apa adanya.<template v-if="sumber === 'sampling'"> Transaksi dengan nama Tagihan ke yang sama digabung jadi satu invoice.</template></p>
       </div>

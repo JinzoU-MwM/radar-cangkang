@@ -75,7 +75,8 @@ export function invoicePdf(daftar, { isian = {} } = {}, jsPDF) {
 }
 
 // templat: { data (gambar contoh yang isiannya sudah dihapus), w, h (ukuran halaman contoh, pt), bidang (petaTemplat,
-// boleh berisi tebal dan warna [r,g,b] hasil membaca gambar) }. Halaman contoh yang bukan A4 direntangkan ke A4.
+// boleh berisi tebal dan warna [r,g,b] hasil membaca gambar), mutasi (areaMutasi, pt) }. Halaman contoh yang bukan A4
+// direntangkan ke A4. Note pembayaran ditulis sebagai "Mutasi Rekening" di ruang mutasi.
 function halamanTemplat(doc, inv, t) {
   doc.addImage(t.data, /^data:image\/png/.test(t.data) ? 'PNG' : 'JPEG', 0, 0, W, H)
   const sx = W / t.w, sy = H / t.h
@@ -98,7 +99,43 @@ function halamanTemplat(doc, inv, t) {
     else if (f.rata === 'tengah') doc.text(teks, (f.x0 + f.x1) / 2 * sx, y, { align: 'center' })
     else doc.text(teks, f.x0 * sx, y)
   }
+  if (t.mutasi) mutasiTemplat(doc, inv, { x0: t.mutasi.x0 * sx, x1: t.mutasi.x1 * sx, y0: t.mutasi.y0 * sy, y1: t.mutasi.y1 * sy })
   doc.setTextColor(0, 0, 0)
+}
+
+// Mutasi rekening (note pembayaran, tanggal sama digabung) di kotak mm { x0, x1, y0, y1 }: judul, baris tanggal / bank
+// / nominal (dibagi 2 kolom dan dirapatkan bila banyak), lalu total.
+function mutasiTemplat(doc, inv, a) {
+  const note = gabungNote(inv.bayar || [])
+  if (!note.length) return
+  const lebar = a.x1 - a.x0
+  let y = a.y0 + 3.5
+  teks(doc, 'Mutasi Rekening', a.x0, y, { size: 9, bold: true })
+  y += 1.5
+  const s = aturNote(note.length, a.y1 - y)
+  const kolom = lebar < 70 ? 1 : s.kolom
+  const atur = kolom === s.kolom ? s : { kolom: 1, baris: Math.max(0.3, (a.y1 - y - 7) / (note.length + 1)), huruf: 0 }
+  if (!atur.huruf) atur.huruf = Math.max(2.5, Math.min(8.5, atur.baris * 2))
+  const jarak = 3, lebarKol = (lebar - (kolom - 1) * jarak) / kolom, perKol = Math.ceil(note.length / kolom)
+  doc.setDrawColor(...GARIS)
+  doc.setLineWidth(0.2)
+  doc.line(a.x0, y, a.x0 + lebar, y)
+  // Kolom bank diletakkan 3 mm setelah tanggal terpanjang supaya tidak menempel.
+  doc.setFont('helvetica', 'normal')
+  doc.setFontSize(atur.huruf)
+  const geserBank = 0.5 + Math.max(...note.map(b => doc.getTextWidth(b.tanggal))) + 3
+  note.forEach((b, i) => {
+    const x = a.x0 + Math.floor(i / perKol) * (lebarKol + jarak)
+    const yb = y + ((i % perKol) + 1) * atur.baris
+    teks(doc, b.tanggal, x + 0.5, yb, { size: atur.huruf })
+    if (b.bank) teks(doc, b.bank, x + geserBank, yb, { size: atur.huruf * 0.9, color: ABU })
+    teks(doc, rp(b.nominal), x + lebarKol - 0.5, yb, { size: atur.huruf, align: 'right' })
+    doc.line(x, yb + atur.baris * 0.33, x + lebarKol, yb + atur.baris * 0.33)
+  })
+  y += (perKol + 1) * atur.baris + 0.5
+  const kecil = Math.max(atur.huruf, 7)
+  teks(doc, 'Total', a.x0 + 0.5, y, { size: kecil, bold: true })
+  teks(doc, rp(note.reduce((t, b) => t + b.nominal, 0)), a.x0 + (kolom === 1 ? lebarKol : lebar) - 0.5, y, { size: kecil, bold: true, align: 'right' })
 }
 
 // Membaca gambar kop surat dari tanda tinta per baris dan per kolom piksel (true = ada tulisan/gambar).
