@@ -201,6 +201,40 @@ export function pilihMendekati(pool, target) {
 // Cocokkan rekap keberangkatan dengan transaksi. rekap: [{ tgl, pax, pakai }]; pakai === false → dilewati (mis. dua
 // keberangkatan berdekatan dan yang dipilih hanya satu). Hasil per keberangkatan:
 // { tgl, pax, status: 'cocok' | 'kurang' | 'dilewati', harga, target, terkumpul, diskon, perBank, rows, tersedia, rataPax, dari, sampai }.
+// Bulan Hijriah (kalender Umm al-Qura, dipakai Arab Saudi) dari tanggal "dd/mm/yyyy", mis. 20/01/2025 → 20 Rajab
+// 1446. null bila tanggal tidak terbaca atau browser tidak mendukung kalender itu.
+export const BULAN_HIJRIAH = ['Muharram', 'Safar', 'Rabiul Awal', 'Rabiul Akhir', 'Jumadil Awal', 'Jumadil Akhir', 'Rajab', "Sya'ban",
+  'Ramadan', 'Syawal', "Dzulqa'dah", 'Dzulhijjah']
+let fmtHijriah
+export function hijriah(tgl) {
+  const m = String(tgl).match(/^(\d{2})\/(\d{2})\/(\d{4})$/)
+  if (!m) return null
+  try {
+    fmtHijriah ??= new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', { day: 'numeric', month: 'numeric', year: 'numeric', timeZone: 'UTC' })
+    const p = Object.fromEntries(fmtHijriah.formatToParts(new Date(Date.UTC(+m[3], +m[2] - 1, +m[1]))).map(x => [x.type, x.value]))
+    const bulan = +p.month, hari = +p.day, tahun = parseInt(p.year, 10)
+    if (!(bulan >= 1 && bulan <= 12)) return null
+    return { hari, bulan, tahun, nama: BULAN_HIJRIAH[bulan - 1] }
+  } catch { return null }
+}
+// Nama grup per keberangkatan dari bulan Hijriah tanggal berangkat: "Grup Rajab". Beberapa keberangkatan di bulan
+// Hijriah yang sama diberi nomor urut tanggal: "Grup Safar 1", "Grup Safar 2". Keberangkatan yang dilewati tidak
+// dihitung. Mengembalikan Map tanggal → nama.
+export function namaGrup(hasil) {
+  const aktif = (hasil || []).filter(h => h.status !== 'dilewati').sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl))
+  const kunci = new Map(aktif.map(h => { const j = hijriah(h.tgl); return [h.tgl, j ? `${j.nama}|${j.tahun}` : null] }))
+  const jumlah = {}
+  for (const k of kunci.values()) if (k) jumlah[k] = (jumlah[k] || 0) + 1
+  const urut = {}, nama = new Map()
+  for (const h of aktif) {
+    const k = kunci.get(h.tgl)
+    if (!k) continue
+    urut[k] = (urut[k] || 0) + 1
+    nama.set(h.tgl, `Grup ${k.split('|')[0]}${jumlah[k] > 1 ? ' ' + urut[k] : ''}`)
+  }
+  return nama
+}
+
 // Acak yang bisa diulang: angka 0..1 dari teks (tanggal keberangkatan + nomor acak), jadi hasil tidak berubah setiap
 // tabel dihitung ulang; tombol "Acak ulang" cukup mengganti nomornya.
 function acakDari(teks) {
@@ -369,16 +403,17 @@ export function lembarGabung(hasil, trx, opsi = {}) {
   }
 
   // Rekap.
-  const rekap = [[tebal('No'), tebal('Keberangkatan'), tebal('Pax'), tebal('Harga/pax'), tebal('Target'), ...banks.map(b => tebal(b)), tebal('Terkumpul'), tebal('Diskon'), tebal('Status'), tebal('Keterangan')]]
+  const grup = namaGrup(hasil)
+  const rekap = [[tebal('No'), tebal('Keberangkatan'), tebal('Grup'), tebal('Pax'), tebal('Harga/pax'), tebal('Target'), ...banks.map(b => tebal(b)), tebal('Terkumpul'), tebal('Diskon'), tebal('Status'), tebal('Keterangan')]]
   hasil.forEach((h, i) => {
     const w = warna.get(h.tgl)
-    rekap.push([i + 1, w != null ? { v: tanggalNama(h.tgl), s: gayaWarna(w, true) } : tanggalNama(h.tgl), h.pax, h.harga || '', h.target || '',
+    rekap.push([i + 1, w != null ? { v: tanggalNama(h.tgl), s: gayaWarna(w, true) } : tanggalNama(h.tgl), grup.get(h.tgl) || '', h.pax, h.harga || '', h.target || '',
       ...banks.map(b => h.perBank[b] || ''), h.terkumpul || '', h.status === 'cocok' ? h.diskon : '',
       h.status === 'kurang' ? { v: STATUS.kurang, s: GAYA_TANDA } : STATUS[h.status], keteranganStatus(h, o.hargaMin)])
   })
   const cocok = hasil.filter(h => h.status === 'cocok')
   const jml = k => cocok.reduce((s, h) => s + h[k], 0)
-  rekap.push([tebal('TOTAL'), tebal(`${cocok.length} cocok dari ${hasil.length}`), { v: jml('pax'), s: 4 }, '', { v: jml('target'), s: 4 },
+  rekap.push([tebal('TOTAL'), tebal(`${cocok.length} cocok dari ${hasil.length}`), '', { v: jml('pax'), s: 4 }, '', { v: jml('target'), s: 4 },
     ...banks.map(b => ({ v: cocok.reduce((s, h) => s + (h.perBank[b] || 0), 0), s: 4 })), { v: jml('terkumpul'), s: 4 }, { v: jml('diskon'), s: 4 }, '', ''])
   const info = [[tebal('HASIL PENGGABUNGAN KEBERANGKATAN DAN MUTASI')],
     [o.acak
@@ -391,7 +426,7 @@ export function lembarGabung(hasil, trx, opsi = {}) {
   if (cek) info.push([cek.lebih ? { v: pesanPendapatan(cek), s: GAYA_TANDA } : pesanPendapatan(cek)])
   return [
     ...lembarBank,
-    { nama: 'Rekap', baris: rekap, lebar: [5, 20, 7, 14, 16, ...banks.map(() => 16), 16, 13, 14, 70] },
+    { nama: 'Rekap', baris: rekap, lebar: [5, 20, 18, 7, 14, 16, ...banks.map(() => 16), 16, 13, 14, 70] },
     { nama: 'Info', baris: info, lebar: [120] },
   ]
 }

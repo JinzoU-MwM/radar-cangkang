@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { urutanHarga, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, teksDariTabel, teksDariPdf, bacaRekap, totalRekap, trxDariExcel, trxDariHasil, gabungKeberangkatan, pilihMendekati, lembarGabung, warnaKeberangkatan, tanggalNama } from '../penggabungan.js'
+import { hijriah, namaGrup, urutanHarga, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, teksDariTabel, teksDariPdf, bacaRekap, totalRekap, trxDariExcel, trxDariHasil, gabungKeberangkatan, pilihMendekati, lembarGabung, warnaKeberangkatan, tanggalNama } from '../penggabungan.js'
 import { xlsxDariLembar, GAYA_TANDA } from '../rekeningKoran.js'
 
 // Data fiktif.
@@ -157,6 +157,14 @@ TOTAL 963`
     harga.forEach((x, i) => { if (i) expect(x).not.toBe(harga[i - 1]) })
     for (const bln of new Set(h.map(x => x.tgl.slice(3)))) { const d = h.filter(x => x.tgl.slice(3) === bln).map(x => x.harga); expect(new Set(d).size).toBe(d.length) }
     expect(gabungKeberangkatan(trx, rekap, { ...o, acak: 7 }).map(x => x.harga)).toEqual(harga)
+  })
+
+  it('nama grup dari bulan Hijriah, bernomor bila sebulan lebih dari satu', () => {
+    expect(hijriah('20/01/2025')).toEqual({ hari: 20, bulan: 7, tahun: 1446, nama: 'Rajab' })
+    expect(hijriah('20/01/2026')).toMatchObject({ hari: 1, nama: "Sya'ban", tahun: 1447 })
+    expect(hijriah('x')).toBe(null)
+    const h = ['20/01/2025', '22/02/2025', '23/02/2025', '04/08/2025', '05/08/2025', '24/08/2025'].map(tgl => ({ tgl, status: tgl === '22/02/2025' ? 'dilewati' : 'cocok' }))
+    expect(Object.fromEntries(namaGrup(h))).toEqual({ '20/01/2025': 'Grup Rajab', '23/02/2025': "Grup Sya'ban", '04/08/2025': 'Grup Safar 1', '05/08/2025': 'Grup Safar 2', '24/08/2025': 'Grup Rabiul Awal' })
   })
 
   it('Excel: sheet bank berwarna per keberangkatan, kotak di kanan, tanda TIDAK CUKUP, rekap', () => {
