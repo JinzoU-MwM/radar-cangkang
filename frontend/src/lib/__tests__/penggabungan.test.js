@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { teksDariTabel, teksDariPdf, bacaRekap, totalRekap, trxDariExcel, trxDariHasil, gabungKeberangkatan, pilihMendekati, lembarGabung, warnaKeberangkatan, tanggalNama } from '../penggabungan.js'
+import { cekPendapatan, pesanPendapatan, teksDariTabel, teksDariPdf, bacaRekap, totalRekap, trxDariExcel, trxDariHasil, gabungKeberangkatan, pilihMendekati, lembarGabung, warnaKeberangkatan, tanggalNama } from '../penggabungan.js'
 import { xlsxDariLembar, GAYA_TANDA } from '../rekeningKoran.js'
 
 // Data fiktif.
@@ -82,6 +82,15 @@ TOTAL 963`
     // 20 Mar: hanya transaksi Maret (Januari/Februari sudah terpakai) → 100 jt ≥ 3 x 32 jt = 96 jt? tidak melebihi target:
     // pilihan tanpa melebihi 96 jt tidak ada (satu transaksi 100 jt) → turun harga, tetap tidak ada → tidak cukup.
     expect(d.status).toBe('kurang')
+  })
+
+  it('total pendapatan: hanya info bila invoice melebihi, hasil tidak dibuang', () => {
+    const hasil = [{ status: 'cocok', terkumpul: 700 }, { status: 'kurang', terkumpul: 200 }, { status: 'cocok', terkumpul: 500 }, { status: 'dilewati', terkumpul: 0 }]
+    expect(cekPendapatan(hasil, '')).toBe(null)
+    expect(cekPendapatan(hasil, 1000)).toMatchObject({ invoice: 1200, terpakai: 1400, lebih: true, selisih: 200 })
+    expect(pesanPendapatan(cekPendapatan(hasil, 1000))).toContain('LEBIH')
+    expect(cekPendapatan(hasil, 2000).lebih).toBe(false)
+    expect(pesanPendapatan(cekPendapatan(hasil, 2000))).toContain('60%')
   })
 
   it('Excel: sheet bank berwarna per keberangkatan, kotak di kanan, tanda TIDAK CUKUP, rekap', () => {
