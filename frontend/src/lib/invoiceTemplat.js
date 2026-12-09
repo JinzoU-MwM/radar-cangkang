@@ -108,6 +108,25 @@ export function blokBawah(baris) {
 // Ruang mutasi rekening (pt): di bawah garis bawah kotak Jumlah Terbayar (berjarak), dari kiri tabel sampai garis kiri
 // kotak itu (kiriKotak, pt; tanpa itu selebar paling banyak 230 pt dan tidak melewati kanan tabel), dan di atas footer
 // (atasFooter, pt).
+// Tepi kanan sel tiap isian rata kiri (mis. Deskripsi di tabel): piksel bertinta pertama di baris tengah teks, mulai
+// sedikit di kanan ujung teks contoh (yang sudah ditutup warna latar), paling jauh sampai awal isian lain di baris yang
+// sama. Isian baru tidak boleh melewati garis sel itu. garis(yPx) → data RGBA satu baris selebar lebarPx; k = px per
+// satuan templat. Mengisi f.kanan (satuan templat) bila ketemu.
+export function tepiKanan(bidang, lebarPx, k, garis) {
+  for (const f of bidang || []) {
+    if (f.rata !== 'kiri') continue
+    const sebelah = bidang.filter(g => g !== f && g.x0 > f.x1 && Math.abs(g.y - f.y) < f.size * 0.6).map(g => g.x0 * k)
+    const batas = Math.min(lebarPx - 1, ...sebelah)
+    const row = garis(Math.round((f.y - f.size * 0.35) * k))
+    let kanan = sebelah.length ? batas / k : null
+    for (let x = Math.ceil(f.x1 * k) + 3; x < batas; x++) {
+      if (Math.min(row[x * 4], row[x * 4 + 1], row[x * 4 + 2]) < 225) { kanan = x / k; break }
+    }
+    if (kanan) f.kanan = kanan
+  }
+  return bidang
+}
+
 export function areaMutasi(bidang, { atasFooter, kiriKotak } = {}) {
   const rinci = bidang.filter(f => ['no', 'uraian', 'pax', 'harga', 'subtotal'].includes(f.kunci))
   if (!rinci.length) return null

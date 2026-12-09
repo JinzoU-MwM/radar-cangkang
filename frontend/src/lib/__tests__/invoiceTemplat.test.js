@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { jsPDF } from 'jspdf'
-import { susunRun, petaTemplat, isiTemplat, tanggalSeperti, tanggalDariTeks, blokBawah, areaMutasi, tglAwalBayar } from '../invoiceTemplat.js'
+import { susunRun, petaTemplat, isiTemplat, tanggalSeperti, tanggalDariTeks, blokBawah, areaMutasi, tglAwalBayar, tepiKanan } from '../invoiceTemplat.js'
 import { invoicePdf } from '../invoicePdf.js'
 
 // Potongan teks contoh invoice fiktif (pt, garis dasar dari atas), dipecah seperti keluaran pdf.js.
@@ -99,5 +99,21 @@ describe('tema invoice dari contoh PDF', () => {
     expect(isi).toContain('(600.000.000)')
     expect(isi).toContain('BRI, BSI')
     expect(isi).toContain('(957.840.000)')
+  })
+
+  it('tepi kanan sel isian rata kiri: garis sel pertama di kanan teks, dibatasi isian sebelah', () => {
+    const lebar = 200, k = 2
+    // Baris piksel putih dengan garis gelap di x = 120 px (60 satuan templat).
+    const row = new Uint8ClampedArray(lebar * 4).fill(255)
+    for (const x of [120]) row.fill(0, x * 4, x * 4 + 3)
+    const bidang = [
+      { kunci: 'uraian', x0: 10, x1: 40, y: 50, size: 4, rata: 'kiri' },
+      { kunci: 'pax', x0: 80, x1: 84, y: 50, size: 4, rata: 'tengah' },
+      { kunci: 'kepada', x0: 10, x1: 30, y: 10, size: 4, rata: 'kiri' },
+    ]
+    tepiKanan(bidang, lebar, k, y => (y > 50 ? row : new Uint8ClampedArray(lebar * 4).fill(255)))
+    expect(bidang[0].kanan).toBe(60)
+    expect(bidang[1].kanan).toBeUndefined()
+    expect(bidang[2].kanan).toBeUndefined()
   })
 })
