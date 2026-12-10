@@ -103,7 +103,17 @@ async function bacaTabel(file) {
   if (/\.xlsx$/i.test(file.name)) {
     const { default: bacaSemua } = await import('read-excel-file/browser')
     lembar = (await bacaSemua(file)).map(s => s.data.map(r => r.map(v => v ?? '')))
-  } else lembar = [bacaCsv(await file.text())]
+  } else {
+    const teks = await file.text()
+    lembar = [bacaCsv(teks)]
+    // Berkas teks yang bukan tabel (mutasi salinan PDF/internet banking, kolom dipisah spasi): dibaca per baris
+    // seperti teks e-statement.
+    if (/\.txt$/i.test(file.name) && !lembar.flatMap(rows => trxDariTabel(rows, { tahun: tebakTahun(teks) })).length) {
+      const baris = teks.split(/\r?\n/).map(t => t.replace(/\t/g, '  ')).filter(t => t.trim())
+      const r = bacaRekening(baris, { tahun: tebakTahun(teks) })
+      return { trx: r.trx, info: r.info, baris, ocr: 0 }
+    }
+  }
   // Semua sheet yang punya tabel mutasi digabung (mis. satu sheet per bulan).
   const teksAwal = lembar.flatMap(rows => rows.slice(0, 15).map(r => r.join(' '))).join('\n')
   const tahun = tebakTahun(teksAwal)

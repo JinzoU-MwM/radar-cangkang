@@ -6,7 +6,7 @@
 // (lib/rekeningKoran.js); berkas tidak dikirim ke server.
 import { computed, ref, watch } from 'vue'
 import { bacaBerkasRekening, JENIS_DITERIMA, AKSEN_TERIMA } from '../lib/bacaBerkas.js'
-import { kelompokBerkas, perluPeriksa, teksRingkas } from '../lib/daftarBerkas.js'
+import { kelompokBerkas, perluPeriksa, teksCatatan, teksRingkas } from '../lib/daftarBerkas.js'
 import { SAMPLING, KATEGORI_HPP, KATEGORI_BEBAN, POLA_BULAT, akunDari, saldoTahun, cocokLapkeu,
   saringSampling, pilihTarget, pilihPerPos, urutkan, notepadSampling, berkasXlsx, periksaRekening, barisTerlewat, ringkasPeriksa, butirPeriksa, teksSelisih, rincianBuang, buangGanda, bulanKosong, namaBulan, rupiah, parseAngka } from '../lib/rekeningKoran.js'
 
@@ -75,9 +75,11 @@ async function baca(b) {
   memuat.value++
   try {
     const r = await bacaBerkasRekening(b.file, { sandi: sandi.value, lapor: m => { b.proses = m }, kemajuan: (selesai, total) => { b.hal = { selesai, total } } })
+    // Berkas teks tanpa tabel mutasi: catatan (mis. bulan yang tidak ada mutasinya), bukan PERIKSA.
+    const catatan = !r.trx.length && /\.txt$/i.test(b.nama) ? teksCatatan(b.nama, await b.file.text()) : ''
     Object.assign(b, { bank: r.bank, rekening: r.rekening, jumlah: r.trx.length, trx: r.trx, info: r.info, ocr: r.ocr, koreksi: r.koreksi, terkunci: false,
       periksa: r.trx.length ? periksaRekening(r.trx, r.info) : null,
-      galat: r.trx.length ? '' : 'Tidak ada transaksi terbaca: tabel mutasi (judul Tanggal, Debet/Kredit, Saldo) tidak ditemukan. Coba berkas lain (Excel/CSV dari internet banking) atau foto/scan yang lebih jelas dan tegak.' })
+      catatan, galat: r.trx.length || catatan ? '' : 'Tidak ada transaksi terbaca: tabel mutasi (judul Tanggal, Debet/Kredit, Saldo) tidak ditemukan. Coba berkas lain (Excel/CSV dari internet banking) atau foto/scan yang lebih jelas dan tegak.' })
   } catch (e) {
     const terkunci = e?.name === 'PasswordException'
     Object.assign(b, { jumlah: 0, trx: [], terkunci, periksa: null,
@@ -92,7 +94,7 @@ async function tambah(files) {
   for (const f of files) {
     if (!DITERIMA.test(f.name)) continue
     berkas.value = berkas.value.filter(b => b.nama !== f.name)
-    const b = { id: ++nomor, nama: f.name, bank: '', rekening: '', jumlah: 0, trx: [], info: {}, ocr: 0, koreksi: 0, proses: '', galat: '', terkunci: false, periksa: null, hal: null, file: f }
+    const b = { id: ++nomor, nama: f.name, bank: '', rekening: '', jumlah: 0, trx: [], info: {}, ocr: 0, koreksi: 0, proses: '', galat: '', catatan: '', terkunci: false, periksa: null, hal: null, file: f }
     berkas.value.push(b)
     baru.push(berkas.value.at(-1))
   }
@@ -144,7 +146,7 @@ const kelompok = computed(() => kelompokBerkas(berkas.value)
 const nPerluPeriksa = computed(() => berkas.value.filter(perluPeriksa).length)
 watch(nPerluPeriksa, n => { if (!n) hanyaPeriksa.value = false })
 const ringkasKelompok = k => [`${k.berkas} berkas`, `${k.trx.toLocaleString('id-ID')} transaksi`, k.cocok ? `${k.cocok} COCOK` : '',
-  k.periksa + k.gagal ? `${k.periksa + k.gagal} PERIKSA` : '', k.membaca ? `${k.membaca} dibaca` : ''].filter(Boolean).join(' · ')
+  k.periksa + k.gagal ? `${k.periksa + k.gagal} PERIKSA` : '', k.catatan ? `${k.catatan} catatan` : '', k.membaca ? `${k.membaca} dibaca` : ''].filter(Boolean).join(' · ')
 async function bacaUlang() { for (const b of berkas.value.filter(x => x.terkunci)) await baca(b) }
 
 const opsi = computed(() => ({ besarK: batasK.value, besarD: batasD.value, bulatK: pakaiBulatK.value ? bulatK.value : 0, bulatD: pakaiBulatD.value ? bulatD.value : 0, bulatB: 0, dari: dari.value, sampai: sampai.value,
@@ -286,10 +288,14 @@ async function salin() {
                 <input v-model.lazy="b.rekening" class="field rek" placeholder="no. rekening" :aria-label="`Nomor rekening ${b.nama}`"></td>
               <td class="num muted">{{ b.jumlah }} transaksi</td>
               <td :class="b.galat || b.periksa?.status === 'periksa' ? 'err' : b.periksa?.status === 'cocok' ? 'ok' : 'muted'">
-                {{ b.galat ? 'gagal dibaca' : b.periksa?.status === 'cocok' ? `COCOK ${b.periksa.cocok}/${b.periksa.diuji}` : b.periksa?.status === 'periksa' ? 'PERIKSA' : b.periksa ? 'tak bisa diperiksa' : (b.proses || 'membaca…') }}
+                {{ b.catatan ? 'CATATAN' : b.galat ? 'gagal dibaca' : b.periksa?.status === 'cocok' ? `COCOK ${b.periksa.cocok}/${b.periksa.diuji}` : b.periksa?.status === 'periksa' ? 'PERIKSA' : b.periksa ? 'tak bisa diperiksa' : (b.proses || 'membaca…') }}
                 <span v-if="b.ocr" class="muted"> · OCR{{ b.koreksi ? `, ${b.koreksi} dikoreksi` : '' }}</span>
               </td>
               <td><button type="button" class="btn kecil" :aria-label="`Hapus ${b.nama}`" @click="hapus(b.id)">Hapus</button></td>
+            </tr>
+            <tr v-if="b.catatan">
+              <td></td>
+              <td colspan="5" class="rinci small">Catatan: {{ b.catatan }}</td>
             </tr>
             <tr v-if="b.galat || b.periksa?.status === 'periksa' || b.koreksi || b.trx.some(x => x.ditambah)">
               <td></td>
