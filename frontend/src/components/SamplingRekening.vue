@@ -284,11 +284,11 @@ async function salin() {
       </table>
       <span class="muted">Saldo awal = saldo sebelum transaksi pertama {{ tahunLapkeu }}, saldo akhir = saldo transaksi terakhir {{ tahunLapkeu }} dari berkas yang diunggah. Bila tidak cocok, ada bulan yang belum diunggah, baris terlewat, atau angka salah baca.</span>
     </details>
-    <details v-if="berkas.length" class="daftar small" :open="adaMasalah">
+    <details v-if="berkas.length" class="daftar small" open>
       <summary>
         <b>{{ berkas.length }} berkas</b> · {{ nTrx.toLocaleString('id-ID') }} transaksi terbaca ·
         <span :class="adaMasalah ? 'err' : nCocok === berkas.length ? 'ok' : 'muted'">{{ ringkasBerkas }}</span>
-        <span class="muted">&nbsp;(klik untuk {{ adaMasalah ? 'menutup' : 'melihat' }} daftar)</span>
+        <span class="muted">&nbsp;(klik untuk menutup atau membuka daftar)</span>
       </summary>
       <label v-if="nPerluPeriksa" class="small cek saring"><input v-model="hanyaPeriksa" type="checkbox"> Tampilkan hanya yang PERIKSA ({{ nPerluPeriksa }})</label>
       <table class="berkas">
