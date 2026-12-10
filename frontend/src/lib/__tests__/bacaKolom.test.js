@@ -117,7 +117,7 @@ describe('koreksi rantai saldo: salah baca beruntun', () => {
     const info = { saldoAwal: 100, saldoAkhir: 150, totalK: 80, totalD: 0 }
     const p = periksaRekening([t('01/07/2024', 'K', 50, 150)], info)
     expect(p.status).toBe('cocok')
-    expect(p.cek.find(c => c.k === 'kredit')).toMatchObject({ ragu: true })
+    expect(p.cek.find(c => c.k === 'kredit')).toMatchObject({ ragu: 'mirip' })
   })
   it('total kop salah baca 1-2 digit tanpa saldo akhir kop: dianggap salah baca; kop selaras tetap masalah', () => {
     const trx = [t('02/05/2024', 'K', 116_789_953.23, 118_365_896.38), t('31/05/2024', 'D', 89_202_388.65, 29_163_507.73)]
@@ -150,5 +150,23 @@ describe('pembaca kolom: kasus OCR', () => {
     const w = (text, x0) => ({ text, bbox: { x0, x1: x0 + 60, y0: 80, y1: 100 } })
     const k = kataDariBaris([{ baseline: { x0: 0, y0: 100, x1: 1000, y1: 100 }, words: [w('§0,000,000.00', 0), w('Syasiah', 100)] }], { tinggi: 1000 })
     expect(k.map(x => x.str)).toEqual(['50,000,000.00', 'Syasiah'])
+  })
+})
+
+describe('pemeriksaan kop', () => {
+  const t = (tgl, arah, nominal, saldo) => ({ tgl, arah, nominal, saldo, ket: 'x' })
+  it('saldo akhir kop salah baca: total cocok dan rantai nyambung → dianggap salah baca', () => {
+    const trx = [t('05/02/2024', 'K', 1_000, 113_487_375.85), t('29/02/2024', 'D', 0, 113_488_375.85)]
+    trx[1] = t('29/02/2024', 'K', 1_000, 113_488_375.85)
+    const p = periksaRekening(trx, { saldoAwal: 113_486_375.85, saldoAkhir: 115_488_376, totalK: 2_000, totalD: 0 })
+    expect(p.status).toBe('cocok')
+    expect(p.cek.find(c => c.k === 'akhir').ragu).toBe('mirip')
+  })
+  it('nominal dengan digit hilang/lebih tidak dikoreksi (tanda baris terlewat)', () => {
+    // Baris D 2.500.000 tidak ada di scan: K 2.983.000 jangan diubah jadi 483.000.
+    const k = koreksiSaldo([t('26/01/2024', 'D', 2_500, 318_128_652.77), t('27/01/2024', 'K', 2_983_000, 318_611_652.77),
+      t('27/01/2024', 'D', 2_500, 318_609_152.77)])
+    expect(k[1].nominal).toBe(2_983_000)
+    expect(periksaRekening(k, {}).putus.map(x => x.tgl)).toEqual(['27/01/2024'])
   })
 })
