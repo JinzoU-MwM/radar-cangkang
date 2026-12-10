@@ -250,7 +250,7 @@ function catatSaldo(text, info) {
 export function bacaRekening(baris, { tahun = null } = {}) {
   const out = []
   const info = { saldoAwal: null, saldoAkhir: null, totalK: null, totalD: null }
-  let saldo = null, cur = null, lanjut = 0
+  let saldo = null, cur = null, lanjut = 0, labelKop = null
   const tutup = () => { if (cur) { selesaikan(cur); out.push(cur) } cur = null }
   const selesaikan = t => {
     t.ket = t.ket.replace(/\s+/g, ' ').trim()
@@ -263,6 +263,20 @@ export function bacaRekening(baris, { tahun = null } = {}) {
     const text = String(typeof b === 'string' ? b : b.text).replace(/(\d[\d,.]*)[()](?=\d)/g, '$10')
       .replace(/^[\s.,'"`|:;_~]+(?=\d)/, '').replace(/^\S{1,2}\s+(?=\d{4}-\d{2}-\d{2}\s)/, '').replace(/(\d) +,(?=\d{3}\b)/g, '$1,').replace(/(,\d{1,3}|\d)[:!"'](?=,\d{3}|(?<=,\d{1,3}[:!"'])[\d.])/g, '$1')
     const page = typeof b === 'string' ? 0 : b.page
+    // Kop berkolom (Kopra Mandiri): label "Opening Balance  No. of Debit  Total Amount Debited" di satu baris, angkanya
+    // di baris bawahnya. Angka pertama saldo, angka terakhir total.
+    if (/(OPENING|CLOSING)\s+BALANCE/i.test(text) && !nominalDi(text).length) { labelKop = text; continue }
+    if (labelKop) {
+      const label = labelKop, a = nominalDi(text)
+      labelKop = null
+      if (a.length && !bacaTanggal(text, tahun)) {
+        if (/OPENING/i.test(label)) { info.saldoAwal ??= a[0].v; saldo = info.saldoAwal }
+        else info.saldoAkhir ??= a[0].v
+        if (a.length > 1 && /DEBIT/i.test(label)) info.totalD ??= a.at(-1).v
+        if (a.length > 1 && /CREDIT/i.test(label)) info.totalK ??= a.at(-1).v
+        continue
+      }
+    }
     const tg = bacaTanggal(text, tahun)
     if (!tg) {
       // Periode kop ("Periode : 01/01/2024 s/d 30/01/2024"): total dan saldo akhir kop hanya berlaku sampai tanggal itu.
@@ -284,6 +298,13 @@ export function bacaRekening(baris, { tahun = null } = {}) {
         cur.ket += ' ' + hapusNominal(text)
         lanjut++
       }
+      continue
+    }
+    // Periode kop tanpa kata "Periode" ("01 Jan 2025 - 28 Feb 2025  IDR"): bukan transaksi.
+    const sampaiTg = /^\s*(?:-|S\s*\/\s*D|SD|SAMPAI|HINGGA|TO)\s+/i.exec(text.slice(tg.panjang))
+    const tgSampai = sampaiTg && bacaTanggal(text.slice(tg.panjang + sampaiTg[0].length), tahun)
+    if (tgSampai) {
+      if (!info.sampai) { info.dari = tg.tgl; info.sampai = tgSampai.tgl }
       continue
     }
     tutup()
