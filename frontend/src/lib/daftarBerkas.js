@@ -55,3 +55,38 @@ export function teksCatatan(nama, isi) {
   const t = String(isi || '').trim()
   return t ? t.slice(0, 1000) : String(nama || '').replace(/\.txt$/i, '').trim()
 }
+
+// Unggah folder: nama folder tempat berkas (mis. "2024/BANK BSI 3305/1. JANUARI.pdf" → "BANK BSI 3305").
+export function folderBerkas(jalur) {
+  const bagian = String(jalur || '').split(/[\/]/).filter(Boolean)
+  return bagian.length > 1 ? bagian.at(-2) : ''
+}
+
+// Bank dan nomor rekening dari nama folder, mis. "BANK BSI 3305" → { bank: 'BSI', rekening: '3305' }. Bank dari nama
+// folder didahulukan (folder disusun pengguna; isi berkas bisa menyebut bank lain dari keterangan transfer). Nomor dari
+// isi berkas dipakai bila berakhiran nomor folder (folder sering hanya memuat 4 digit akhir).
+export function dariFolder(folder, deteksiBank) {
+  const f = String(folder || '').toUpperCase()
+  const bank = deteksiBank(f)
+  const angka = f.match(/\d{3,}/g)
+  return { bank, rekening: bank && angka ? angka.at(-1) : '' }
+}
+export function lengkapiDariFolder(daftar, deteksiBank) {
+  const perFolder = new Map()
+  for (const b of daftar) {
+    const folder = folderBerkas(b.jalur)
+    if (folder) perFolder.set(folder, [...(perFolder.get(folder) || []), b])
+  }
+  for (const [folder, isi] of perFolder) {
+    const f = dariFolder(folder, deteksiBank)
+    if (!f.bank) continue
+    const cocok = r => String(r || '').replace(/\D/g, '').endsWith(f.rekening)
+    const lengkap = f.rekening && isi.map(b => b.rekening).find(r => r && cocok(r) && String(r).replace(/\D/g, '').length > f.rekening.length)
+    for (const b of isi) {
+      b.bank = f.bank
+      if (!f.rekening) continue
+      if (!b.rekening || !cocok(b.rekening)) b.rekening = lengkap || f.rekening
+    }
+  }
+  return daftar
+}

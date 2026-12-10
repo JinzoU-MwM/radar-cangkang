@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { statusBerkas, perluPeriksa, hitungBerkas, kelompokBerkas, teksRingkas, teksCatatan } from '../daftarBerkas.js'
+import { statusBerkas, perluPeriksa, hitungBerkas, kelompokBerkas, teksRingkas, teksCatatan, folderBerkas, dariFolder, lengkapiDariFolder } from '../daftarBerkas.js'
 
 // Data fiktif: bank dan nomor rekening contoh, bukan rekening sungguhan.
 const B = (bank, rekening, jumlah, status, galat = '') => ({ bank, rekening, jumlah, galat, periksa: status ? { status } : null })
@@ -62,5 +62,23 @@ describe('berkas teks sebagai catatan', () => {
     expect(statusBerkas(daftar[0])).toBe('catatan')
     expect(perluPeriksa(daftar[0])).toBe(false)
     expect(teksRingkas(daftar)).toBe('2 berkas · semua COCOK')
+  })
+})
+
+describe('unggah folder', () => {
+  // Pendeteksi bank sederhana untuk tes.
+  const bank = t => (/\bBSI\b/.test(t) ? 'BSI' : /MANDIRI/.test(t) ? 'MANDIRI' : '')
+  it('bank dan rekening dari nama folder; nomor lengkap dari berkas sefolder', () => {
+    expect(folderBerkas('2024/BANK BSI 3305/1. JANUARI.pdf')).toBe('BANK BSI 3305')
+    expect(folderBerkas('JANUARI.pdf')).toBe('')
+    expect(dariFolder('BANK MANDIRI USD 5079', bank)).toEqual({ bank: 'MANDIRI', rekening: '5079' })
+    const daftar = [
+      { jalur: '2024/BANK BSI 3305/1.pdf', bank: 'MANDIRI', rekening: '' },
+      { jalur: '2024/BANK BSI 3305/2.pdf', bank: 'BSI', rekening: '7200003305' },
+      { jalur: '2024/BANK BSI 3507/catatan.txt', bank: '', rekening: '' },
+      { jalur: '', bank: 'BCA', rekening: '123' },
+    ]
+    lengkapiDariFolder(daftar, bank)
+    expect(daftar.map(b => [b.bank, b.rekening])).toEqual([['BSI', '7200003305'], ['BSI', '7200003305'], ['BSI', '3507'], ['BCA', '123']])
   })
 })
