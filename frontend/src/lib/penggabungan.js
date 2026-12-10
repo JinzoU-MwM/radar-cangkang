@@ -737,61 +737,103 @@ export function susunPax(pendapatan, hpp, opsi = {}) {
     capai: { pendapatan: target.pendapatan > 0 ? total.pendapatan >= target.pendapatan : null, hpp: target.hpp > 0 ? total.hpp >= target.hpp : null } }
 }
 
-// Excel susun per pax: sheet Pendapatan dan HPP (Tanggal | Remark | Credit/Debit | Kategori | Nama, sel nominal
-// diwarnai per keberangkatan) dengan kotak per keberangkatan di kanan (transaksi, total, total / pax, pax, cek),
-// lalu sheet Rekap dan Info.
+// Excel susun per pax, mengikuti lembar kerja tim (contoh PT Bin Umar Haromain): sheet Info, Pendapatan, HPP, Data invoice.
+// - Pendapatan/HPP: Tanggal | Remark | Credit/Debit | Kategori | Nama (sel nominal diwarnai per keberangkatan; tanpa
+//   warna = tidak masuk sampel). Di kolom F–I kotak per keberangkatan: tanggal transaksi (=A..), nominal (=C..),
+//   tanggal keberangkatan, total, "pembagian minimal" = total / pax, pax, dan cek OK. Di kolom J–K PENGATURAN (harga
+//   per pax, kelipatan, laporan keuangan, target sampel, selisih) dan CEK TARGET dengan rumus.
+// - Pax diisi di sheet HPP; pax sheet Pendapatan merujuk ke sana (=HPP!H..), jadi cukup diubah di satu tempat.
+// - Data invoice: satu baris per pembayaran (pax dan harga per pax merujuk sel di atas), dibaca tab Invoice.
 export function lembarPax(hasil, pendapatan, hpp, opsi = {}) {
   const o = { ...PAX, ...opsi }
   const tebal = v => ({ v, s: 1 })
-  const serial = t => { const n = hariKe(t); return Number.isNaN(n) ? t : { v: n - SERI_1900, s: 2 } }
+  const tgl = t => hariKe(t) - SERI_1900
   const milik = new Map()
   hasil.keberangkatan.forEach((k, i) => { for (const r of [...k.pendapatan, ...k.hpp]) milik.set(r, i) })
-  const lembar = (rows, jenis) => {
-    const J = jenisDari(jenis), isP = jenis === 'pendapatan'
-    const baris = [[tebal('Tanggal'), tebal('Remark'), tebal(J.kolom), tebal('Kategori'), tebal('Nama')]]
+  const juta = v => (v / 1e6).toLocaleString('id-ID')
+  const susun = (rows, jenis, paxHpp) => {
+    const isP = jenis === 'pendapatan', J = jenisDari(jenis)
+    const baris = []
+    const isi = (r, c, v) => { const b = baris[r - 1] || (baris[r - 1] = []); while (b.length < c) b.push(''); b[c] = v }
+    ;['Tanggal', 'Remark', J.kolom, 'Kategori', 'Nama'].forEach((v, c) => isi(1, c, tebal(v)))
     const urut = [...rows].sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl))
     const posisi = new Map()
     urut.forEach((r, i) => {
-      posisi.set(r, i + 2)
-      const w = milik.get(r)
-      baris.push([serial(r.tgl), r.ket || '', w != null ? { v: r.nominal, s: gayaWarna(w) } : r.nominal, r.kategori || '', r.nama || ''])
+      const n = i + 2, w = milik.get(r)
+      posisi.set(r, n)
+      ;[{ v: tgl(r.tgl), s: 2 }, r.ket || '', w != null ? { v: r.nominal, s: gayaWarna(w) } : r.nominal, r.kategori || '', r.nama || ''].forEach((v, c) => isi(n, c, v))
     })
-    baris.push([tebal('TOTAL'), tebal(`${urut.length} transaksi`), urut.length ? { rumus: `SUM(C2:C${urut.length + 1})`, v: urut.reduce((s, r) => s + r.nominal, 0), s: 4 } : { v: 0, s: 4 }, '', ''])
-    const kotak = []
+    const nTotal = urut.length + 2
+    isi(nTotal, 0, tebal('TOTAL')); isi(nTotal, 1, tebal(`${urut.length} transaksi`))
+    isi(nTotal, 2, urut.length ? { rumus: `SUM(C2:C${nTotal - 1})`, v: urut.reduce((s, r) => s + r.nominal, 0), s: 4 } : { v: 0, s: 4 })
+    // Kotak per keberangkatan, mulai baris 5.
+    isi(4, 7, 'kolom H: isi tanggal keberangkatan pastinya'); isi(4, 8, 'cek')
+    let n = 5
+    const totalSel = [], paxSel = []
     hasil.keberangkatan.forEach((k, w) => {
-      const rs = isP ? k.pendapatan : k.hpp, per = isP ? k.harga : k.hppPax
-      kotak.push([tebal('Tanggal transaksi'), tebal('Nominal'), tebal('Keberangkatan')])
-      const awal = kotak.length + 1
-      rs.forEach((r, i) => kotak.push([{ rumus: `A${posisi.get(r)}`, v: hariKe(r.tgl) - SERI_1900, s: 2 }, { rumus: `C${posisi.get(r)}`, v: r.nominal, s: gayaWarna(w) },
-        i === 0 ? { v: k.nama, s: gayaWarna(w, true) } : '']))
-      const akhir = kotak.length
-      kotak.push(['total', { rumus: `SUM(G${awal}:G${akhir})`, v: isP ? k.totalPendapatan : k.totalHpp, s: 4 }])
-      kotak.push([`per pax (${isP ? 'Rp' + (o.hargaMin / 1e6) + '–' + (o.hargaMaks / 1e6) : 'Rp' + (o.hppMin / 1e6) + '–' + (o.hppMaks / 1e6)} jt)`, { rumus: `G${akhir + 1}/H${akhir + 2}`, v: per, s: 3 }, k.pax, 'pax'])
-      kotak.push([])
+      const rs = isP ? k.pendapatan : k.hpp
+      ;['tanggal transaksi', 'nominal', 'tanggal keberangkatan'].forEach((v, c) => isi(n, 5 + c, tebal(v)))
+      const awal = n + 1
+      rs.forEach((r, i) => {
+        isi(awal + i, 5, { rumus: `A${posisi.get(r)}`, v: tgl(r.tgl), s: 2 })
+        isi(awal + i, 6, { rumus: `C${posisi.get(r)}`, v: r.nominal, s: gayaWarna(w) })
+        if (i === 0) isi(awal + i, 7, { v: k.nama, s: gayaWarna(w, true) })
+      })
+      const t = awal + rs.length, q = t + 1
+      isi(t, 5, 'total'); isi(t, 6, { rumus: `SUM(G${awal}:G${t - 1})`, v: isP ? k.totalPendapatan : k.totalHpp, s: 4 })
+      isi(q, 5, `pembagian minimal ${juta(isP ? o.hargaMin : o.hppMin)} juta`)
+      isi(q, 6, { rumus: `G${t}/H${q}`, v: isP ? k.harga : k.hppPax, s: 3 })
+      isi(q, 7, isP && paxHpp ? { rumus: `HPP!H${paxHpp[w]}`, v: k.pax, s: 3 } : { v: k.pax, s: 3 })
+      isi(q, 8, { rumus: isP
+        ? `IF(AND(MOD(G${q},$K$4)=0,G${q}>=$K$2,G${q}<=$K$3${paxHpp ? `,G${q}>=HPP!G${paxHpp[w]}+$K$7` : ''}),"OK","cek")`
+        : `IF(AND(MOD(G${q},$K$4)=0,G${q}>=$K$2,G${q}<=$K$3),"OK","cek")`, v: 'OK', s: 0 })
+      totalSel.push(`G${t}`); paxSel.push(q)
+      n = q + 2
     })
-    kotak.forEach((k, i) => {
-      if (!k.length) return
-      const b = baris[i] || (baris[i] = [])
-      while (b.length < 5) b.push('')
-      b.push(...k)
-    })
-    return { nama: J.nama, baris, lebar: [12, Math.min(80, Math.max(12, ...urut.map(r => (r.ket || '').length))), 16, 14, 30, 16, 16, 16, 6], beku: 1 }
+    // PENGATURAN dan CEK TARGET.
+    const label = isP ? 'Pendapatan' : 'HPP', total = isP ? o.totalPendapatan : o.totalHpp
+    const atur = isP
+      ? [['Harga min per pax', o.hargaMin], ['Harga maks per pax', o.hargaMaks], ['Kelipatan (bulat)', o.kelipatanHarga]]
+      : [['HPP min per pax', o.hppMin], ['HPP maks per pax', o.hppMaks], ['Kelipatan (bulat)', o.kelipatanHpp]]
+    isi(1, 9, tebal('PENGATURAN'))
+    atur.forEach(([l, v], i) => { isi(2 + i, 9, l); isi(2 + i, 10, { v, s: 3 }) })
+    isi(5, 9, `${label} laporan keuangan`); if (Number(total) > 0) isi(5, 10, { v: Number(total), s: 3 })
+    isi(6, 9, 'Target sampel'); isi(6, 10, { v: o.persen / 100, s: 0 })
+    if (isP) { isi(7, 9, 'Selisih minimal dari HPP per pax'); isi(7, 10, { v: o.selisih, s: 3 }) }
+    const jumlah = isP ? hasil.total.pendapatan : hasil.total.hpp
+    isi(8, 9, tebal(`CEK TARGET ${label.toUpperCase()}`))
+    isi(9, 9, `${label} laporan keuangan`); isi(9, 10, { rumus: 'K5', v: Number(total) || 0, s: 3 })
+    isi(10, 9, 'Target minimal'); isi(10, 10, { rumus: 'K5*K6', v: (Number(total) || 0) * o.persen / 100, s: 3 })
+    isi(11, 9, 'Total sampel'); isi(11, 10, { rumus: totalSel.length ? totalSel.join('+') : '0', v: jumlah, s: 3 })
+    isi(12, 9, 'Persentase sampel'); isi(12, 10, { rumus: 'IF(K5>0,K11/K5,"")', v: total > 0 ? jumlah / total : 0, s: 0 })
+    isi(13, 9, 'Status'); isi(13, 10, { rumus: 'IF(K11>=K10,"Target tercapai","Belum tercapai (kurang "&TEXT(K10-K11,"#,##0")&")")', s: 0 })
+    isi(15, 9, 'Warna kolom nominal = kelompok keberangkatan. Nominal tanpa warna = tidak masuk sampel.')
+    isi(16, 9, isP ? 'Jumlah pax pendapatan mengikuti sheet HPP. Kolom I = cek harga bulat, dalam rentang, dan minimal HPP/pax + selisih (K7).'
+      : 'Jumlah pax bisa diubah di sini; sheet Pendapatan ikut. Kolom I = cek HPP/pax dalam rentang dan kelipatan.')
+    for (let r = 0; r < baris.length; r++) baris[r] ||= []
+    return { lembar: { nama: J.nama, baris, lebar: [12, Math.min(60, Math.max(12, ...urut.map(r => (r.ket || '').length))), 16, 14, 30, 22, 16, 20, 6, 34, 18], beku: 1 }, paxSel }
   }
-  const rekap = [[tebal('Keberangkatan'), tebal('Pax'), tebal('Pendapatan'), tebal('Per pax'), tebal('HPP'), tebal('HPP per pax'), tebal('Selisih per pax'), tebal('Transaksi')]]
-  hasil.keberangkatan.forEach((k, w) => rekap.push([{ v: k.nama, s: gayaWarna(w, true) }, k.pax, { v: k.totalPendapatan, s: 3 }, { v: k.harga, s: 3 },
-    { v: k.totalHpp, s: 3 }, { v: k.hppPax, s: 3 }, { v: k.harga - k.hppPax, s: 3 }, `${k.pendapatan.length} pendapatan, ${k.hpp.length} HPP`]))
-  rekap.push([tebal('TOTAL'), { v: hasil.keberangkatan.reduce((s, k) => s + k.pax, 0), s: 4 }, { v: hasil.total.pendapatan, s: 4 }, '', { v: hasil.total.hpp, s: 4 }])
-  rekap.push([])
-  const status = (jenis, nama) => hasil.target[jenis] > 0
-    ? [`Target ${nama} ${o.persen}%`, { v: hasil.target[jenis], s: 3 }, hasil.capai[jenis] ? 'tercapai' : { v: `belum tercapai (kurang ${rupiah(hasil.target[jenis] - hasil.total[jenis])})`, s: GAYA_TANDA }]
-    : [`Target ${nama}`, 'total laporan keuangan belum diisi']
-  rekap.push(status('pendapatan', 'pendapatan'), status('hpp', 'HPP'))
-  const info = [[tebal('SUSUN KEBERANGKATAN PER PAX')],
+  const sHpp = susun(hpp || [], 'hpp')
+  const sP = susun(pendapatan || [], 'pendapatan', sHpp.paxSel)
+  const info = [[tebal('SUSUN KEBERANGKATAN PER PAX (PENDAPATAN & HPP)')],
     [`Pendapatan per pax ${rupiah(o.hargaMin)}–${rupiah(o.hargaMaks)}, kelipatan ${rupiah(o.kelipatanHarga)}; HPP per pax ${rupiah(o.hppMin)}–${rupiah(o.hppMaks)}, kelipatan ${rupiah(o.kelipatanHpp)}.`],
     [`Pendapatan per pax paling sedikit HPP per pax + ${rupiah(o.selisih)}; jumlah pax pendapatan dan HPP sama.`],
     [`Transaksi dibayar di bulan sebelum bulan keberangkatan; satu transaksi untuk satu keberangkatan; paling banyak satu keberangkatan per bulan, paling sedikit ${o.paxMin} pax.`],
-    [`Target ${o.persen}% dari pendapatan dan HPP laporan keuangan. Warna sel nominal = keberangkatan yang memakai transaksi itu; tanpa warna = tidak masuk sampel.`]]
-  return [lembar(pendapatan || [], 'pendapatan'), lembar(hpp || [], 'hpp'), { nama: 'Rekap', baris: rekap, lebar: [18, 8, 16, 14, 16, 14, 14, 28], beku: 1 }, { nama: 'Info', baris: info, lebar: [120] }]
+    [`Target ${o.persen}% dari pendapatan dan HPP laporan keuangan.`]]
+  for (const [j, nama] of [['pendapatan', 'Pendapatan'], ['hpp', 'HPP']]) {
+    info.push([hasil.target[j] > 0
+      ? `${nama}: sampel ${rupiah(hasil.total[j])}, target ${rupiah(hasil.target[j])}, ${hasil.capai[j] ? 'tercapai' : `belum tercapai (kurang ${rupiah(hasil.target[j] - hasil.total[j])})`}.`
+      : `${nama}: sampel ${rupiah(hasil.total[j])}; total laporan keuangan belum ada, target tidak dicek.`])
+  }
+  // Data invoice: pax dan harga per pax merujuk sel sheet HPP/Pendapatan supaya ikut bila pax diubah.
+  const dataInvoice = [KOLOM_INVOICE.map(tebal)]
+  invoicePax(hasil).forEach((inv, w) => {
+    const q = sHpp.paxSel[w]
+    for (const b of inv.bayar) dataInvoice.push([inv.kepada, { v: tgl(inv.tanggal.split('-').reverse().join('/')), s: 2 }, inv.uraian,
+      { rumus: `HPP!H${q}`, v: inv.pax, s: 3 }, { rumus: `Pendapatan!G${sP.paxSel[w]}`, v: Number(inv.harga), s: 3 }, 0,
+      { v: tgl(b.tanggal.split('-').reverse().join('/')), s: 2 }, b.ket, Number(b.nominal)])
+  })
+  return [{ nama: 'Info', baris: info, lebar: [120] }, sP.lembar, sHpp.lembar, { nama: 'Data invoice', baris: dataInvoice, lebar: [22, 14, 30, 6, 14, 12, 14, 10, 16], beku: 1 }]
 }
 
 // Invoice dari susun per pax (versi 2): satu invoice per keberangkatan, tanggal keberangkatan = tanggal 1 bulan itu

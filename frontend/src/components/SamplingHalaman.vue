@@ -31,7 +31,7 @@ async function kumpulkan() {
   const g = rGabung.value?.dokumen?.() || {}, inv = (await rInvoice.value?.dokumen?.()) || {}
   const rk = rRk.value?.dokumen?.() || (g.unggahan ? new Uint8Array(await g.unggahan.arrayBuffer()) : null)
   const pend = g.hasil || (inv.unggahan ? new Uint8Array(await inv.unggahan.arrayBuffer()) : null)
-  return [['Rekening Koran.xlsx', rk], ['Hasil Pendapatan.xlsx', pend], ['Invoice.pdf', inv.pdf]].map(([j, d]) => ({ nama: namaBerkas(j), data: d ? new Uint8Array(d) : null }))
+  return [['Rekening Koran.xlsx', rk], ['Hasil Pendapatan & HPP.xlsx', pend], ['Invoice.pdf', inv.pdf]].map(([j, d]) => ({ nama: namaBerkas(j), data: d ? new Uint8Array(d) : null }))
 }
 async function periksaZip() { try { isiZip.value = await kumpulkan() } catch { isiZip.value = [] } }
 async function unduhSemua() {

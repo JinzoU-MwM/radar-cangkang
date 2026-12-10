@@ -33,9 +33,9 @@ describe('susunPax', () => {
     const r2 = susunPax(P, H, { paxTetap: { [bulanKe('01/03/2026')]: 0 } })
     expect(r2.keberangkatan.some(k => k.nama === 'Maret 2026')).toBe(false)
   })
-  it('Excel: sheet Pendapatan, HPP, Rekap, Info', () => {
+  it('Excel: sheet Info, Pendapatan, HPP, Data invoice', () => {
     const r = susunPax(P, H, { totalPendapatan: 1_000_000_000, totalHpp: 900_000_000 })
-    expect(lembarPax(r, P, H).map(l => l.nama)).toEqual(['Pendapatan', 'HPP', 'Rekap', 'Info'])
+    expect(lembarPax(r, P, H).map(l => l.nama)).toEqual(['Info', 'Pendapatan', 'HPP', 'Data invoice'])
   })
 })
 
