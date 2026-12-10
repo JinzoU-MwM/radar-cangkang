@@ -10,7 +10,7 @@ const SamplingRekening = defineAsyncComponent(() => import('./SamplingRekening.v
 const SamplingInvoice = defineAsyncComponent(() => import('./SamplingInvoice.vue'))
 const SamplingGabung = defineAsyncComponent(() => import('./SamplingGabung.vue'))
 
-const TAB = [{ k: 'rk', nama: 'Rekening Koran' }, { k: 'gabung', nama: 'Pendapatan' }, { k: 'invoice', nama: 'Invoice' }]
+const TAB = [{ k: 'rk', nama: 'Rekening Koran' }, { k: 'gabung', nama: 'Pendapatan & HPP' }, { k: 'invoice', nama: 'Invoice' }]
 const tab = ref('rk')
 // Hasil sampling tab Rekening Koran, dipakai tab Invoice dan Pendapatan.
 const hasil = ref(null)
