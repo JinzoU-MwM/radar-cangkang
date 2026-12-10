@@ -1,0 +1,50 @@
+// Daftar berkas rekening koran (tab Sampling, langkah Rekening Koran): status tiap berkas, pengelompokan per bank +
+// nomor rekening dengan ringkasan, dan teks ringkas untuk tab. Berkas: { bank, rekening, jumlah, galat, periksa }.
+
+// Status satu berkas: 'gagal' (tidak terbaca), 'periksa' (saldo putus), 'cocok', 'tak-teruji', atau 'membaca'.
+export function statusBerkas(b) {
+  if (b?.galat) return 'gagal'
+  return b?.periksa?.status || 'membaca'
+}
+// Berkas yang perlu dicek pengguna: gagal dibaca atau saldonya tidak nyambung.
+export const perluPeriksa = b => ['gagal', 'periksa'].includes(statusBerkas(b))
+
+// Hitungan berkas: jumlah berkas, transaksi, dan per status.
+export function hitungBerkas(daftar = []) {
+  const r = { berkas: daftar.length, trx: 0, cocok: 0, periksa: 0, gagal: 0, takTeruji: 0, membaca: 0 }
+  for (const b of daftar) {
+    r.trx += b.jumlah || 0
+    const s = statusBerkas(b)
+    if (s === 'tak-teruji') r.takTeruji++
+    else r[s]++
+  }
+  return r
+}
+
+// Kelompok per bank + nomor rekening (huruf besar/kecil dan spasi diabaikan). Berkas tanpa bank dan rekening masuk
+// kelompok "Lainnya" di akhir; kelompok lain urut nama bank lalu rekening. Tiap berkas membawa nomor urut aslinya.
+export function kelompokBerkas(daftar = []) {
+  const peta = new Map()
+  daftar.forEach((b, i) => {
+    const bank = (b.bank || '').trim(), rekening = (b.rekening || '').trim()
+    const lain = !bank && !rekening
+    const kunci = lain ? '' : `${bank.toUpperCase()}|${rekening.replace(/\D/g, '') || rekening.toUpperCase()}`
+    if (!peta.has(kunci)) peta.set(kunci, { kunci, bank, rekening, lain, nama: lain ? 'Lainnya' : [bank || 'tanpa bank', rekening].filter(Boolean).join(' '), isi: [] })
+    peta.get(kunci).isi.push({ b, no: i + 1 })
+  })
+  return [...peta.values()]
+    .map(k => ({ ...k, ...hitungBerkas(k.isi.map(x => x.b)) }))
+    .sort((a, c) => a.lain - c.lain || a.bank.localeCompare(c.bank, 'id') || a.rekening.localeCompare(c.rekening, 'id'))
+}
+
+// Teks ringkas di bawah nama tab, mis. "12 berkas · 2 PERIKSA". Gagal dibaca dihitung sebagai PERIKSA.
+export function teksRingkas(daftar = []) {
+  const h = hitungBerkas(daftar)
+  if (!h.berkas) return ''
+  const bagian = [`${h.berkas} berkas`]
+  if (h.membaca) bagian.push(`${h.membaca} dibaca`)
+  const masalah = h.periksa + h.gagal
+  if (masalah) bagian.push(`${masalah} PERIKSA`)
+  else if (!h.membaca && h.cocok === h.berkas) bagian.push('semua COCOK')
+  return bagian.join(' · ')
+}

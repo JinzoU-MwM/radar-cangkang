@@ -51,10 +51,12 @@ function bukaUnduh() { tab.value = 'unduh'; periksaZip() }
 // saldo), lalu dikirim lagi ke Pendapatan lewat tombol Kirim.
 async function keRekening(file) { tab.value = 'rk'; await rRk.value?.tambah?.([file]) }
 function keInvoice(daftar) { kiriman.value = { daftar, waktu: Date.now() }; tab.value = 'invoice' }
+// Ringkasan daftar berkas tab Rekening Koran, mis. "12 berkas · 2 PERIKSA".
+const ringkasRk = ref('')
 const nHasil = computed(() => hasil.value?.pendapatan?.rows?.length || 0)
 // Keterangan singkat di bawah nama tab: apa yang sudah siap dipakai langkah berikutnya.
 const status = computed(() => ({
-  rk: nHasil.value ? `${nHasil.value} transaksi pendapatan` : 'belum ada hasil',
+  rk: ringkasRk.value || 'belum ada berkas',
   gabung: invoiceGabung.value.length ? `${invoiceGabung.value.length} keberangkatan cocok` : mutasi.value.length ? `${mutasi.value.length} mutasi, isi rekap` : 'tunggu langkah 1',
   invoice: nInvoice.value ? `${nInvoice.value} invoice siap diunduh` : 'tunggu langkah 2',
 }))
@@ -75,7 +77,7 @@ const selesai = k => (k === 'rk' ? nHasil.value > 0 : k === 'gabung' ? invoiceGa
         <span class="no">↓</span>Unduh semua dokumen<small>satu berkas ZIP</small>
       </button>
     </div>
-    <SamplingRekening ref="rRk" v-show="tab === 'rk'" @hasil="hasil = $event" @lanjut="tab = 'gabung'" />
+    <SamplingRekening ref="rRk" v-show="tab === 'rk'" @hasil="hasil = $event" @ringkas="ringkasRk = $event" @lanjut="tab = 'gabung'" />
     <SamplingGabung ref="rGabung" v-show="tab === 'gabung'" nama="Pendapatan" :hasil="hasil" @ke-invoice="keInvoice" @invoice="invoiceGabung = $event" @mutasi="mutasi = $event" @rekening-asli="keRekening" />
     <SamplingInvoice ref="rInvoice" v-show="tab === 'invoice'" :hasil="hasil" :kiriman="kiriman" :dari-gabung="invoiceGabung" :mutasi="mutasi" @jumlah="nInvoice = $event" />
     <section v-show="tab === 'unduh'" class="kartu-unduh">

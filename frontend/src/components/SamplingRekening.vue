@@ -6,6 +6,7 @@
 // (lib/rekeningKoran.js); berkas tidak dikirim ke server.
 import { computed, ref, watch } from 'vue'
 import { bacaBerkasRekening, JENIS_DITERIMA, AKSEN_TERIMA } from '../lib/bacaBerkas.js'
+import { kelompokBerkas, perluPeriksa, teksRingkas } from '../lib/daftarBerkas.js'
 import { SAMPLING, KATEGORI_HPP, KATEGORI_BEBAN, POLA_BULAT, akunDari, saldoTahun, cocokLapkeu,
   saringSampling, pilihTarget, pilihPerPos, urutkan, notepadSampling, berkasXlsx, periksaRekening, barisTerlewat, ringkasPeriksa, butirPeriksa, teksSelisih, rincianBuang, buangGanda, bulanKosong, namaBulan, rupiah, parseAngka } from '../lib/rekeningKoran.js'
 
@@ -133,6 +134,15 @@ const ringkasBerkas = computed(() => {
   if (nCocok.value === n) return 'semua COCOK (saldo nyambung)'
   return `${nCocok.value} dari ${n} berkas COCOK, sisanya tidak bisa diperiksa`
 })
+// Daftar dikelompokkan per bank + rekening; saringan "hanya PERIKSA" hanya mengubah tampilan.
+const hanyaPeriksa = ref(false)
+const kelompok = computed(() => kelompokBerkas(berkas.value)
+  .map(k => ({ ...k, tampil: hanyaPeriksa.value ? k.isi.filter(x => perluPeriksa(x.b)) : k.isi }))
+  .filter(k => k.tampil.length))
+const nPerluPeriksa = computed(() => berkas.value.filter(perluPeriksa).length)
+watch(nPerluPeriksa, n => { if (!n) hanyaPeriksa.value = false })
+const ringkasKelompok = k => [`${k.berkas} berkas`, `${k.trx.toLocaleString('id-ID')} transaksi`, k.cocok ? `${k.cocok} COCOK` : '',
+  k.periksa + k.gagal ? `${k.periksa + k.gagal} PERIKSA` : '', k.membaca ? `${k.membaca} dibaca` : ''].filter(Boolean).join(' · ')
 async function bacaUlang() { for (const b of berkas.value.filter(x => x.terkunci)) await baca(b) }
 
 const opsi = computed(() => ({ besarK: batasK.value, besarD: batasD.value, bulatK: pakaiBulatK.value ? bulatK.value : 0, bulatD: pakaiBulatD.value ? bulatD.value : 0, bulatB: 0, dari: dari.value, sampai: sampai.value,
@@ -182,7 +192,9 @@ const adaTotalD = computed(() => !pakaiSampelD.value || (parseAngka(totalHpp.val
 const adaTotalB = computed(() => !pakaiBeban.value || totalBebanPos.value > 0)
 const siap = computed(() => adaTotalK.value && adaTotalD.value && adaTotalB.value)
 // Hasil sampling dikirim ke tab Invoice (halaman Sampling): null selama belum ada berkas atau target belum diisi.
-const emit = defineEmits(['hasil', 'lanjut'])
+const emit = defineEmits(['hasil', 'lanjut', 'ringkas'])
+// Ringkasan untuk tab langkah di halaman induk, mis. "12 berkas · 2 PERIKSA".
+watch(() => teksRingkas(berkas.value), v => emit('ringkas', v), { immediate: true })
 watch(() => (berkas.value.length && siap.value ? bagian.value : null), v => emit('hasil', v), { immediate: true })
 const belumDiisi = computed(() => [['Total pendapatan', adaTotalK.value], ['Total HPP', adaTotalD.value], ['total minimal satu pos beban usaha', adaTotalB.value]]
   .filter(x => !x[1]).map(x => x[0]))
@@ -233,10 +245,8 @@ async function salin() {
       <input id="smpsandi" v-model="sandi" type="password" class="field" autocomplete="off">
       <button type="button" class="btn" @click="bacaUlang">Baca ulang</button>
     </div>
-    <p v-if="berkas.length" class="small">Bank dan rekening:
-      <span v-if="perBank.length">{{ perBank.map(([k, n]) => `${k} (${n} berkas)`).join(', ') }}</span>
-      <span class="muted"> · terdeteksi otomatis per berkas, ubah di daftar berkas bila keliru</span>
-      <span v-if="tanpaBank" class="err"> · {{ tanpaBank }} berkas belum ada banknya: isi di daftar berkas</span></p>
+    <p v-if="berkas.length" class="small muted">Bank dan rekening terdeteksi otomatis per berkas; ubah di daftar berkas bila keliru.
+      <span v-if="tanpaBank" class="err">{{ tanpaBank }} berkas belum ada banknya: isi di daftar berkas.</span></p>
     <details v-if="perBank.length" class="daftar small">
       <summary><b>Cek saldo laporan keuangan</b> <span class="muted">(opsional: saldo awal dan akhir {{ tahunLapkeu }} per rekening, dari catatan kas dan setara kas)</span></summary>
       <table class="berkas">
@@ -259,14 +269,19 @@ async function salin() {
         <span :class="adaMasalah ? 'err' : nCocok === berkas.length ? 'ok' : 'muted'">{{ ringkasBerkas }}</span>
         <span class="muted">&nbsp;(klik untuk {{ adaMasalah ? 'menutup' : 'melihat' }} daftar)</span>
       </summary>
+      <label v-if="nPerluPeriksa" class="small cek saring"><input v-model="hanyaPeriksa" type="checkbox"> Tampilkan hanya yang PERIKSA ({{ nPerluPeriksa }})</label>
       <table class="berkas">
-        <tbody>
-          <template v-for="(b, n) in berkas" :key="b.id">
+        <tbody v-for="k in kelompok" :key="k.kunci">
+          <tr class="kepala">
+            <th colspan="6" scope="rowgroup"><b>{{ k.nama }}</b>
+              <span class="muted"> · {{ ringkasKelompok(k) }}</span></th>
+          </tr>
+          <template v-for="{ b, no } in k.tampil" :key="b.id">
             <tr>
-              <td class="muted num">{{ n + 1 }}.</td>
+              <td class="muted num">{{ no }}.</td>
               <td>{{ b.nama }}</td>
-              <td class="akun"><input v-model="b.bank" class="field bank" :class="{ wajib: !b.bank?.trim() && b.jumlah }" placeholder="bank" :aria-label="`Bank ${b.nama}`">
-                <input v-model="b.rekening" class="field rek" placeholder="no. rekening" :aria-label="`Nomor rekening ${b.nama}`"></td>
+              <td class="akun"><input v-model.lazy="b.bank" class="field bank" :class="{ wajib: !b.bank?.trim() && b.jumlah }" placeholder="bank" :aria-label="`Bank ${b.nama}`">
+                <input v-model.lazy="b.rekening" class="field rek" placeholder="no. rekening" :aria-label="`Nomor rekening ${b.nama}`"></td>
               <td class="num muted">{{ b.jumlah }} transaksi</td>
               <td :class="b.galat || b.periksa?.status === 'periksa' ? 'err' : b.periksa?.status === 'cocok' ? 'ok' : 'muted'">
                 {{ b.galat ? 'gagal dibaca' : b.periksa?.status === 'cocok' ? `COCOK ${b.periksa.cocok}/${b.periksa.diuji}` : b.periksa?.status === 'periksa' ? 'PERIKSA' : b.periksa ? 'tak bisa diperiksa' : (b.proses || 'membaca…') }}
@@ -351,7 +366,10 @@ async function salin() {
       </div>
       <label class="small cek"><input v-model="hanyaKategori" type="checkbox"> HPP hanya yang berkategori</label>
     </div>
-    <p class="small muted kriteria">Masuk: pendapatan {{ teksMinimal(batasK) }}, HPP {{ teksMinimal(batasD) }}; beban usaha (bila dicentang) diambil berapa pun nominalnya. Bulat ribuan = tiga angka terakhir 000 (pola 000.000 dan 000.000.000 ikut masuk; 10.250.000 masuk, 10.000.800 tidak); jutaan = enam angka terakhir 000.000; miliaran = sembilan angka terakhir 000.000.000. Dibuang: setoran tunai, refund/pengembalian dana, pindah buku/pemindahan dana, transaksi haji (yang dicari hanya umroh; remark yang menyebut haji dan umroh tetap masuk). HPP yang remark-nya menyebut {{ KATEGORI_HPP.map(k => k[0]).join(', ') }} diberi tanda kategori dan didahulukan. Debit untuk {{ KATEGORI_BEBAN.map(k => k[0].replace(/^Beban /, '').toLowerCase()).join('; ') }} masuk beban usaha; debit lain masuk HPP (tanpa kata kunci: vendor bila penerimanya badan usaha, perorangan bila orang).</p>
+    <details class="small muted kriteria">
+      <summary>Masuk: pendapatan {{ teksMinimal(batasK) }}, HPP {{ teksMinimal(batasD) }}; dibuang setoran tunai, refund, pindah buku, haji. <span class="lihat">Lihat aturan saringan</span></summary>
+      <p>Masuk: pendapatan {{ teksMinimal(batasK) }}, HPP {{ teksMinimal(batasD) }}; beban usaha (bila dicentang) diambil berapa pun nominalnya. Bulat ribuan = tiga angka terakhir 000 (pola 000.000 dan 000.000.000 ikut masuk; 10.250.000 masuk, 10.000.800 tidak); jutaan = enam angka terakhir 000.000; miliaran = sembilan angka terakhir 000.000.000. Dibuang: setoran tunai, refund/pengembalian dana, pindah buku/pemindahan dana, transaksi haji (yang dicari hanya umroh; remark yang menyebut haji dan umroh tetap masuk). HPP yang remark-nya menyebut {{ KATEGORI_HPP.map(k => k[0]).join(', ') }} diberi tanda kategori dan didahulukan. Debit untuk {{ KATEGORI_BEBAN.map(k => k[0].replace(/^Beban /, '').toLowerCase()).join('; ') }} masuk beban usaha; debit lain masuk HPP (tanpa kata kunci: vendor bila penerimanya badan usaha, perorangan bila orang).</p>
+    </details>
 
     <template v-if="nTrx">
       <div class="lengkap small">
@@ -422,7 +440,10 @@ async function salin() {
 .small{font-size:12px}.muted{color:var(--ink-2)}.err{color:var(--strong)}
 .ket{margin:4px 0 2px;max-width:820px}
 header p{margin:0}
-.kriteria{margin:0;max-width:880px}
+.kriteria{margin:0;max-width:880px}.kriteria summary{cursor:pointer}.kriteria .lihat{color:var(--accent);text-decoration:underline}.kriteria p{margin:4px 0 0}
+.saring{margin-bottom:4px}
+.berkas .kepala th{text-align:left;font-weight:normal;padding:8px 0 2px;border-bottom:1px solid var(--rule-2)}
+.berkas tbody:first-of-type .kepala th{padding-top:0}
 .alat{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .zona{display:flex;flex-wrap:wrap;gap:12px;align-items:center;border:1.5px dashed var(--rule);border-radius:8px;padding:14px}
 .zona.seret{border-color:var(--accent);background:var(--accent-soft)}
