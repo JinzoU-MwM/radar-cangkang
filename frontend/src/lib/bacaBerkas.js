@@ -5,7 +5,7 @@
 //   lib/bacaKolom.js) lalu dipilih yang saldonya paling banyak nyambung.
 // - Halaman tanpa teks dan gambar dibaca dengan OCR (lib/ocr.js), lalu angka yang salah baca dikoreksi dari rantai
 //   saldo (koreksiSaldo). Baris yang tetap tidak nyambung ditandai untuk diperiksa.
-import { susunBaris, bacaRekening, trxDariTabel, bacaCsv, deteksiBank, kopTeks, nomorRekening, tebakTahun, periksaRekening, koreksiSaldo } from './rekeningKoran.js'
+import { susunBaris, bacaRekening, trxDariTabel, bacaCsv, deteksiBank, kopTeks, nomorRekening, tebakTahun, periksaRekening, koreksiSaldo, lengkapiTerlewat } from './rekeningKoran.js'
 import { trxDariKolom } from './bacaKolom.js'
 
 export const JENIS_DITERIMA = /\.(pdf|csv|txt|xlsx|png|jpe?g|webp|bmp|gif|tiff?)$/i
@@ -30,40 +30,71 @@ export function trxDariPotongan(items, { ocr = false } = {}) {
   if (kolom?.length) calon.push(kolom)
   const siap = ocr ? calon.map(t => koreksiSaldo(t, info)) : calon
   const trx = siap.reduce((a, b) => (nilai(b, info) > nilai(a, info) ? b : a))
-  return { trx, info, baris }
+  return { trx: ocr ? lengkapiTerlewat(trx, info) : trx, info, baris }
 }
 
-async function bacaPdf(file, { sandi, lapor }) {
+// Halaman tabel berbingkai: hasil cepat dipakai dulu. Bila hasilnya belum COCOK, halaman berbingkai dibaca ulang
+// dengan cara teliti (bersamaan) lalu tiap halaman ditukar bila rantai saldo dan total kop jadi lebih cocok.
+const hasilPotongan = items => {
+  const { trx, info } = trxDariPotongan(items, { ocr: true })
+  const p = periksaRekening(trx, info)
+  return { skor: nilai(trx, info) + p.cek.filter(c => c.ok && !c.ragu).length * 5 - (p.lompat?.length || 0) * 3, cocok: p.status === 'cocok' }
+}
+export async function pilihHalaman(halaman, lapor) {
+  const pilih = halaman.map(h => h.dasar)
+  const ulang = halaman.map((h, i) => i).filter(i => halaman[i].bacaSel)
+  let terbaik = hasilPotongan(pilih.flat())
+  if (!ulang.length || terbaik.cocok) return pilih.flat()
+  lapor?.(`Membaca ulang ${ulang.length} halaman lebih teliti…`)
+  const sel = await Promise.all(ulang.map(i => halaman[i].bacaSel()))
+  ulang.forEach((i, n) => {
+    const coba = pilih.map((x, j) => (j === i ? sel[n] : x))
+    const h = hasilPotongan(coba.flat())
+    if (h.skor > terbaik.skor) { terbaik = h; pilih[i] = sel[n] }
+  })
+  return pilih.flat()
+}
+
+// Hasil baca per berkas disimpan di memori selama tab terbuka (bukan di disk): unggah ulang berkas yang sama atau
+// "Baca ulang" tidak perlu OCR lagi. Kunci: nama, ukuran, dan waktu ubah berkas.
+const cacheBaca = new Map()
+const kunciBerkas = f => `${f.name}|${f.size}|${f.lastModified}`
+
+async function bacaPdf(file, { sandi, lapor, kemajuan }) {
   const pdfjs = await import('pdfjs-dist')
   pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default
   const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), password: sandi || undefined }).promise
-  const items = []
-  let ocr = 0
-  for (let p = 1; p <= doc.numPages; p++) {
-    const page = await doc.getPage(p)
+  let ocr = 0, selesai = 0
+  kemajuan?.(0, doc.numPages)
+  // Halaman dibaca bersamaan; jumlah yang berjalan sekaligus dibatasi kolam pekerja OCR (ocr.js).
+  const halaman = await Promise.all(Array.from({ length: doc.numPages }, async (_, k) => {
+    const p = k + 1, page = await doc.getPage(p)
     const c = await page.getTextContent()
     const ada = c.items.filter(it => String(it.str || '').trim())
     // Halaman ber-teks sungguhan punya ratusan huruf/angka; PDF scan kadang membawa lapisan teks acak yang pendek.
     const huruf = ada.reduce((n, it) => n + (String(it.str).match(/[A-Za-z0-9]/g) || []).length, 0)
-    if (huruf >= 200) {
-      for (const it of ada) items.push({ str: it.str, x: it.transform[4], y: it.transform[5], w: it.width, h: Math.abs(it.transform[3]) || it.height || 8, page: p })
-      continue
-    }
-    // Halaman tanpa teks (hasil scan / gambar): OCR.
+    if (huruf >= 200) { kemajuan?.(++selesai, doc.numPages); return { dasar: ada.map(it => ({ str: it.str, x: it.transform[4], y: it.transform[5], w: it.width, h: Math.abs(it.transform[3]) || it.height || 8, page: p })) } }
+    // Halaman tanpa teks (hasil scan / gambar): OCR. Kanvas dibuat di dalam giliran pekerja supaya memori tidak
+    // menumpuk untuk dokumen yang banyak halamannya.
     const { kataKanvas, kanvasHalaman } = await import('./ocr.js')
-    lapor?.(`OCR halaman ${p}/${doc.numPages}…`)
-    const k = await kanvasHalaman(page)
-    items.push(...await kataKanvas(k.kanvas, { page: p, skala: k.skala, tinggi: k.tinggi, lapor }))
     ocr++
-  }
+    const bacaHal = teliti => kataKanvas(async () => kanvasHalaman(page), { page: p, lapor, teliti })
+    const kata = await bacaHal(null)
+    lapor?.(`OCR ${++selesai}/${doc.numPages} halaman…`); kemajuan?.(selesai, doc.numPages)
+    return { dasar: kata, bacaSel: kata.kolomAngka ? () => bacaHal(kata.kolomAngka) : null }
+  }))
+  const items = halaman.some(h => h.bacaSel) ? await pilihHalaman(halaman, lapor) : halaman.flatMap(h => h.dasar)
   return { ...trxDariPotongan(items, { ocr: ocr > 0 }), ocr, halaman: doc.numPages }
 }
 
-async function bacaGambar(file, { lapor }) {
+async function bacaGambar(file, { lapor, kemajuan }) {
+  kemajuan?.(0, 1)
   const { kataKanvas, kanvasGambar } = await import('./ocr.js')
   lapor?.('OCR gambar…')
-  const k = await kanvasGambar(file)
-  const items = await kataKanvas(k.kanvas, { page: 1, skala: k.skala, tinggi: k.tinggi, lapor })
+  const bacaHal = teliti => kataKanvas(() => kanvasGambar(file), { page: 1, lapor, teliti })
+  const kata = await bacaHal(null)
+  kemajuan?.(1, 1)
+  const items = await pilihHalaman([{ dasar: kata, bacaSel: kata.kolomAngka ? () => bacaHal(kata.kolomAngka) : null }], lapor)
   return { ...trxDariPotongan(items, { ocr: true }), ocr: 1, halaman: 1 }
 }
 
@@ -82,10 +113,15 @@ async function bacaTabel(file) {
 }
 
 // Berkas → { bank, rekening, trx, info, ocr (jumlah halaman OCR), koreksi (jumlah angka dikoreksi dari saldo) }.
-export async function bacaBerkasRekening(file, { sandi = '', lapor } = {}) {
-  const r = /\.pdf$/i.test(file.name) || file.type === 'application/pdf' ? await bacaPdf(file, { sandi, lapor })
-    : GAMBAR.test(file.name) || String(file.type).startsWith('image/') ? await bacaGambar(file, { lapor })
-    : await bacaTabel(file)
+// `kemajuan(selesai, total)`: jumlah halaman yang sudah dibaca, untuk bilah kemajuan dan perkiraan sisa waktu.
+export async function bacaBerkasRekening(file, { sandi = '', lapor, kemajuan } = {}) {
+  const pdf = /\.pdf$/i.test(file.name) || file.type === 'application/pdf', gambar = GAMBAR.test(file.name) || String(file.type).startsWith('image/')
+  const kunci = (pdf || gambar) && kunciBerkas(file)
+  let r = kunci && cacheBaca.has(kunci) ? structuredClone(cacheBaca.get(kunci)) : null
+  if (!r) {
+    r = pdf ? await bacaPdf(file, { sandi, lapor, kemajuan }) : gambar ? await bacaGambar(file, { lapor, kemajuan }) : await bacaTabel(file)
+    if (kunci && r.ocr) cacheBaca.set(kunci, structuredClone(r))
+  }
   const kop = kopTeks(r.baris)
   const namaBerkas = file.name.toUpperCase().replace(/[_.-]/g, ' ')
   return { bank: deteksiBank(kop) || deteksiBank(namaBerkas), rekening: nomorRekening(kop) || nomorRekening(file.name),

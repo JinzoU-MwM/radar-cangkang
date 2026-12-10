@@ -35,10 +35,11 @@ const kunciKata = w => {
 // selain itu kata pertama yang dikenali.
 function kunciJudul(teks) {
   if (/^\W*(DB ?\/ ?CR|D ?\/ ?K|CR ?\/ ?DB)\W*$/i.test(String(teks).trim())) return 'tanda'
+  if (/^\W*(NO|NOMOR|NO\.? ?URUT)\W*$/i.test(String(teks).trim())) return 'no'
   const k = String(teks).split(/[\s_]+/).map(kunciKata).filter(Boolean)
   return k.find(x => x === 'db' || x === 'cr') || k[0] || null
 }
-const NAMA_KOLOM = { tgl: 'Tanggal', ket: 'Keterangan', db: 'Debet', cr: 'Kredit', mutasi: 'Mutasi', tanda: 'DB/CR', saldo: 'Saldo' }
+const NAMA_KOLOM = { no: 'No', tgl: 'Tanggal', ket: 'Keterangan', db: 'Debet', cr: 'Kredit', mutasi: 'Mutasi', tanda: 'DB/CR', saldo: 'Saldo' }
 const ANGKA = new Set(['db', 'cr', 'mutasi', 'saldo'])
 const PENUTUP_RX = /^(TOTAL|JUMLAH|SALDO\s*(AKHIR|PENUTUP)|CLOSING|HALAMAN|PAGE\s*\d|BERSAMBUNG|CATATAN|NOTE)/i
 // Kata berangka (nominal): digit dengan pemisah, boleh diakhiri tanda minus/DB/CR (hasil OCR kadang "~" atau ",-").
@@ -279,7 +280,7 @@ export function tabelDariItems(items, { tahun = null } = {}) {
   if (!kolom || !rows.length) return null
   // Tabel baku: kolom dikenali + kolom teks lain (nama pengirim/penerima, bank, referensi) digabung ke Keterangan bila
   // tidak ada kolom keterangan.
-  const kunci = ['tgl', 'ket', 'db', 'cr', 'mutasi', 'tanda', 'saldo'].filter(k => k === 'ket' || rows.some(r => k in r))
+  const kunci = ['no', 'tgl', 'ket', 'db', 'cr', 'mutasi', 'tanda', 'saldo'].filter(k => k === 'ket' || rows.some(r => k in r))
   const angkaSel = s => String(s || '').replace(/(\d)\s+(?=[\d.,])/g, '$1')   // "343 565,040.77" (OCR memisah angka)
   const baku = rows.map(r => kunci.map(k => {
     if (k === 'ket') return 'ket' in r ? r.ket : r._lain.join(' ')

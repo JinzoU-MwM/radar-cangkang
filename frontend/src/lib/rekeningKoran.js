@@ -334,6 +334,7 @@ const KOLOM = {
   mutasi: /^(MUTASI|NOMINAL|JUMLAH|AMOUNT)$/i,
   tanda: /^(DB\/CR|D\/K|CR\/DB|JENIS|TYPE|TIPE)$/i,
   saldo: /^(SALDO|BALANCE)/i,
+  no: /^(NO|NO\.|NOMOR|NO\.? ?URUT)$/i,
 }
 export function trxDariTabel(rows, { tahun = null } = {}) {
   const sel = v => String(v ?? '').trim()
@@ -372,7 +373,8 @@ export function trxDariTabel(rows, { tahun = null } = {}) {
       }
     }
     if (!(nominal > 0)) continue
-    out.push({ tgl: tg.tgl, ket, nominal, arah: arah || arahDariKet(ket), saldo: map.saldo != null ? angka(r[map.saldo]) : null })
+    const no = map.no != null && /^\d{1,5}$/.test(sel(r[map.no])) ? Number(sel(r[map.no])) : undefined
+    out.push({ tgl: tg.tgl, ket, nominal, arah: arah || arahDariKet(ket), saldo: map.saldo != null ? angka(r[map.saldo]) : null, ...(no != null && { no }) })
   }
   return out
 }
@@ -900,7 +902,9 @@ export function periksaRekening(trx, info = {}) {
     Math.abs(awal + info.totalK - info.totalD - ujung) >= 1 && (cek[0]?.ok ?? true)
   // Desimal kop sering hilang saat dibaca: dibandingkan juga per rupiah.
   const miripKop = (hitung, kop) => bedaAngka(hitung, kop) <= 2 || bedaTeks(String(Math.trunc(Math.abs(hitung))), String(Math.trunc(Math.abs(kop)))) <= 2 ||
-    (digitSen(kop).replace(/0+$/, '').length >= 6 && digitSen(hitung).startsWith(digitSen(kop).replace(/0+$/, '')))
+    (digitSen(kop).replace(/0+$/, '').length >= 6 && digitSen(hitung).startsWith(digitSen(kop).replace(/0+$/, ''))) ||
+    // Digit depan hilang (mis. 23.878.443,15 terbaca 878.443,15): sisa digit sama persis dengan ujung angka hitungan.
+    (digitSen(kop).length >= 7 && digitSen(hitung).length > digitSen(kop).length && digitSen(hitung).endsWith(digitSen(kop)))
   for (const [k, hitung, tertulis] of [['kredit', K, info?.totalK], ['debit', D, info?.totalD]]) {
     if (tertulis == null) continue
     const ok = Math.abs(hitung - tertulis) < 1
@@ -912,10 +916,11 @@ export function periksaRekening(trx, info = {}) {
   // Saldo akhir kop salah baca: semua transaksi nyambung dan kedua total kop cocok persis, jadi saldo akhir hasil hitung
   // pasti benar; saldo akhir kop yang mirip dianggap salah baca.
   const cA = cek.find(c => c.k === 'akhir'), tot = cek.filter(c => c.k !== 'akhir')
-  if (cA && !cA.ok && !putus.length && tot.length === 2 && tot.every(c => c.ok && !c.ragu) && miripKop(cA.hitung, cA.tertulis))
+  if (cA && !cA.ok && !putus.length && tot.length === 2 && tot.every(c => c.ok && !c.ragu))
     Object.assign(cA, { ok: true, ragu: 'mirip' })
-  const masalah = putus.length || tanpaArah.length || cek.some(c => !c.ok)
-  return { status: masalah ? 'periksa' : diuji || cek.length ? 'cocok' : 'tak-teruji', diuji, cocok, putus, tanpaArah, cek, totalK: K, totalD: D }
+  const lompat = nomorLompat(rows)
+  const masalah = putus.length || tanpaArah.length || cek.some(c => !c.ok) || lompat.length
+  return { status: masalah ? 'periksa' : diuji || cek.length ? 'cocok' : 'tak-teruji', diuji, cocok, putus, tanpaArah, cek, lompat, totalK: K, totalD: D }
 }
 
 // Jarak edit antar-digit dua angka (dalam sen): salah baca OCR biasanya satu-dua digit (2↔8, 5↔6, 9↔0) atau satu
@@ -952,7 +957,22 @@ const bedaNominal = (a, b) => {
 // lalu dipilih susunan dengan jumlah digit diubah paling sedikit. Nominal hanya diganti bila mirip nominal terbaca.
 // Sambungan yang tidak bisa dijelaskan salah baca (baris terlewat, saldo rusak) dibiarkan putus untuk diperiksa
 // (periksaRekening). Baris yang dikoreksi diberi `koreksi` (teks singkat).
+// Dua cara koreksi: biasa, dan hati-hati (saldo yang nyambung tepat dengan tetangganya dianggap benar, jadi baris yang
+// hilang tidak ditutupi). Total debit/kredit di kop jadi penentu: dipakai hasil yang totalnya cocok dengan kop; bila
+// sama banyak yang cocok, dipakai yang hati-hati (sisa selisih tampil untuk diperiksa).
 export function koreksiSaldo(trx, info = {}) {
+  const hati = koreksiRantai(trx, info, true)
+  if (info?.totalK == null && info?.totalD == null) return hati
+  const cocok = t => {
+    let K = 0, D = 0
+    for (const x of t) if (x.nominal != null) { if (x.arah === 'K') K += x.nominal; else if (x.arah === 'D') D += x.nominal }
+    return [[K, info.totalK], [D, info.totalD]].filter(([a, b]) => b != null && Math.abs(a - b) < 1).length
+  }
+  const biasa = koreksiRantai(trx, info, false)
+  return cocok(biasa) > cocok(hati) ? biasa : hati
+}
+
+function koreksiRantai(trx, info, hatiHati) {
   const t = (trx || []).map(x => ({ ...x }))
   if (t.length > 1 && tglKunci(t[0].tgl) > tglKunci(t.at(-1).tgl)) t.reverse()
   const bulat = n => Math.round(n * 100) / 100
@@ -972,6 +992,10 @@ export function koreksiSaldo(trx, info = {}) {
     // Nominal sedikit lebih mahal diubah daripada saldo: saldo lebih panjang sehingga lebih sering salah baca.
     return b <= MAKS ? { c: b + 0.5, nominal: Math.abs(d), arah: d > 0 ? 'K' : 'D' } : { c: PUTUS }
   }
+  // Saldo terbaca yang nyambung tepat dengan saldo terbaca tetangganya (dua bacaan saling menguatkan) hampir pasti
+  // benar: mengubahnya mahal. Ini mencegah baris yang hilang ditutupi dengan mengubah saldo beberapa baris sesudahnya.
+  const tepat = (a, b) => a?.saldo != null && b?.saldo != null && b.nominal != null && arahDari(b).some(r => Math.abs(geser(a.saldo, b, r, true) - b.saldo) < 1)
+  const kuat = idx.map((i, k) => (k > 0 && tepat(t[idx[k - 1]], t[i])) || (k + 1 < idx.length && tepat(t[i], t[idx[k + 1]])))
   let lapis = [{ s: info?.saldoAwal ?? null, c: 0, dari: null }]
   const jejak = []
   for (let k = 0; k < idx.length; k++) {
@@ -994,6 +1018,8 @@ export function koreksiSaldo(trx, info = {}) {
     // Saldo terbaca jelas rusak (jumlah digit beda jauh dari hitung maju): hitung maju dicoba; baris berikutnya yang
     // menentukan apakah nyambung.
     for (const s of maju) if (!calon.has(s) && Math.abs(digitSen(s).length - digitSen(x.saldo).length) >= 2) calon.set(s, 3)
+    // Selisih kecil (di bawah Rp1.000) bukan transaksi yang hilang, jadi tetap boleh dikoreksi seperti biasa.
+    if (hatiHati && kuat[k]) for (const [s, b] of calon) if (Math.abs(s - x.saldo) >= 1000) calon.set(s, b + 3)
     const baru = []
     for (const [s, bs] of calon) {
       let terbaik = null
@@ -1007,10 +1033,10 @@ export function koreksiSaldo(trx, info = {}) {
     lapis = baru.slice(0, 12)
     jejak.push(lapis)
   }
-  // Saldo akhir di kop ikut jadi patokan baris terakhir.
+  // Saldo akhir di kop ikut jadi patokan baris terakhir (sama beratnya dengan satu sambungan putus).
   const akhir = info?.saldoAkhir
   let j = lapis.reduce((m, p, i) => {
-    const c = p.c + (akhir == null || Math.abs(p.s - akhir) < 1 ? 0 : 1)
+    const c = p.c + (akhir == null || Math.abs(p.s - akhir) < 1 ? 0 : PUTUS)
     return c < m.c ? { c, i } : m
   }, { c: Infinity, i: 0 }).i
   for (let k = idx.length - 1; k >= 0; k--) {
@@ -1029,16 +1055,48 @@ export function koreksiSaldo(trx, info = {}) {
   return t
 }
 
+// Nomor urut baris (kolom "No") yang melompat: baris di antaranya tidak terbaca atau terpotong saat scan. Supaya
+// nomor yang salah baca OCR tidak dianggap lompatan, nomor di kedua sisi harus urut dengan tetangganya.
+function nomorLompat(rows) {
+  const out = []
+  const ada = rows.map((t, i) => ({ t, i })).filter(x => Number.isInteger(x.t.no))
+  for (let k = 1; k < ada.length; k++) {
+    const a = ada[k - 1], b = ada[k], hilang = b.t.no - a.t.no - 1
+    if (hilang < 1 || hilang > 20) continue
+    const urutKiri = k < 2 || ada[k - 2].t.no === a.t.no - 1, urutKanan = k + 1 >= ada.length || ada[k + 1].t.no === b.t.no + 1
+    if (!urutKiri || !urutKanan) continue
+    // Baris di antaranya yang nomornya tak terbaca (atau ditambahkan dari selisih saldo) tetap mengisi lompatan.
+    const diisi = b.i - a.i - 1
+    if (diisi < hilang) out.push({ tgl: b.t.tgl, dari: a.t.no, ke: b.t.no, hilang: hilang - diisi, asal: b.t })
+  }
+  return out
+}
+
 const NAMA_CEK = { akhir: 'saldo akhir', kredit: 'total kredit', debit: 'total debit' }
+// Selisih bertanda → "kurang Rp…"/"lebih Rp…" (lebih jelas daripada "Rp-…").
+export const teksSelisih = x => (x < 0 ? `kurang ${rupiah(-x)}` : `lebih ${rupiah(x)}`)
+// Butir pemeriksaan untuk daftar berkas: { teks, ok }.
+export function butirPeriksa(p) {
+  if (!p) return []
+  const out = []
+  if (p.diuji) out.push({ teks: `Saldo nyambung ${p.cocok}/${p.diuji} baris`, ok: p.cocok === p.diuji })
+  for (const c of p.cek) {
+    const nama = NAMA_CEK[c.k][0].toUpperCase() + NAMA_CEK[c.k].slice(1)
+    const teks = c.ragu === 'mirip' ? `cocok dengan rantai saldo ${rupiah(c.hitung)} (angka kop terbaca ${rupiah(c.tertulis)}, kemungkinan salah baca)`
+      : c.ragu ? `terbaca ${rupiah(c.hitung)}, tidak bisa dicek (angka kop terbaca ${rupiah(c.tertulis)} tidak selaras dengan saldo kop; cocokkan manual)`
+      : c.ok ? 'cocok' : `TIDAK cocok (terbaca ${rupiah(c.hitung)}, tercetak ${rupiah(c.tertulis)}; ${teksSelisih(c.hitung - c.tertulis)})`
+    out.push({ teks: `${nama}: ${teks}`, ok: c.ok })
+  }
+  if (p.tanpaArah.length) out.push({ teks: `${p.tanpaArah.length} transaksi arah tak terbaca`, ok: false })
+  for (const l of p.lompat || []) out.push({ teks: `Nomor baris melompat ${l.dari} → ${l.ke}: ${l.hilang} baris tidak terbaca/terpotong (sebelum ${l.tgl})`, ok: false })
+  return out
+}
 // Ringkasan satu baris untuk kepala Notepad dan daftar berkas.
 export function ringkasPeriksa(p) {
   if (!p) return ''
-  const bagian = []
-  if (p.diuji) bagian.push(`saldo nyambung ${p.cocok}/${p.diuji} baris`)
-  for (const c of p.cek) bagian.push(`${NAMA_CEK[c.k]} ${c.ragu === 'mirip' ? `cocok dengan rantai saldo ${rupiah(c.hitung)} (angka kop terbaca ${rupiah(c.tertulis)}, kemungkinan salah baca)` : c.ragu ? `terbaca ${rupiah(c.hitung)}, tidak bisa dicek (angka kop terbaca ${rupiah(c.tertulis)} tidak selaras dengan saldo kop; cocokkan manual)` : c.ok ? 'cocok' : `TIDAK cocok (terbaca ${rupiah(c.hitung)}, tercetak ${rupiah(c.tertulis)})`}`)
-  if (p.tanpaArah.length) bagian.push(`${p.tanpaArah.length} transaksi arah tak terbaca`)
-  if (!bagian.length) return 'saldo per baris tidak tercetak, kesinambungan tidak bisa diperiksa'
-  return (p.status === 'cocok' ? 'COCOK: ' : 'PERIKSA: ') + bagian.join('; ')
+  const butir = butirPeriksa(p)
+  if (!butir.length) return 'saldo per baris tidak tercetak, kesinambungan tidak bisa diperiksa'
+  return (p.status === 'cocok' ? 'COCOK: ' : 'PERIKSA: ') + butir.map(b => b.teks[0].toLowerCase() + b.teks.slice(1)).join('; ')
 }
 
 // Saldo awal dan akhir tahun per rekening dari transaksi terbaca, untuk dicocokkan dengan laporan keuangan (kas dan
@@ -1053,3 +1111,42 @@ export function saldoTahun(trx, tahun) {
   return { awal: f.arah ? f.saldo - (f.arah === 'K' ? f.nominal : -f.nominal) : null, akhir: rows.at(-1).t.saldo }
 }
 export const cocokLapkeu = (baca, lapkeu) => baca != null && lapkeu != null && Math.abs(baca - lapkeu) < 1
+
+// Baris yang tidak ada di dokumen (terpotong/terlewat saat scan), dari selisih saldo pada baris putus `p` (hasil
+// periksaRekening). Hanya dipakai bila saldo awal + kredit − debit sesudah ditambah sama dengan saldo akhir kop;
+// tanpa saldo akhir kop atau bila tetap tidak sama, hasilnya null (baris itu tetap perlu dicek manual).
+const sisip = (trx, p) => {
+  const i = trx.indexOf(p.asal)
+  if (i < 0 || Math.abs(p.selisih) < 0.01) return null
+  const nominal = Math.round(Math.abs(p.selisih) * 100) / 100, arah = p.selisih > 0 ? 'K' : 'D'
+  const sebelum = p.harap - (p.asal.arah === 'K' ? p.asal.nominal : -p.asal.nominal)
+  const baris = { ...p.asal, ket: '(baris tidak ada di dokumen; ditambahkan dari selisih saldo)', nominal, arah,
+    saldo: Math.round((sebelum + p.selisih) * 100) / 100, koreksi: undefined, no: undefined, ditambah: true }
+  return { trx: [...trx.slice(0, i), baris, ...trx.slice(i)], baris }
+}
+const cocokAkhir = (trx, info) => { const a = periksaRekening(trx, info).cek.find(c => c.k === 'akhir'); return !!a?.ok && !a.ragu }
+export function barisTerlewat(trx, info, p) {
+  if (info?.saldoAwal == null || info?.saldoAkhir == null) return null
+  const r = sisip(trx, p)
+  return r && cocokAkhir(r.trx, info) ? r : null
+}
+// Baris putus ditambahkan otomatis bila hasilnya sama dengan saldo akhir kop (dan rantai saldo jadi nyambung);
+// bila tidak, transaksi dikembalikan apa adanya supaya tetap ditandai PERIKSA.
+export function lengkapiTerlewat(trx, info) {
+  if (info?.saldoAwal == null || info?.saldoAkhir == null) return trx
+  let t = trx
+  for (let n = 0; n < 5; n++) {
+    const p = periksaRekening(t, info)
+    if (!p.putus.length) break
+    const r = sisip(t, p.putus[0])
+    if (!r) return trx
+    t = r.trx
+  }
+  if (t === trx) return trx
+  const p = periksaRekening(t, info)
+  // Total kop yang terbaca harus ikut cocok persis: dua baris tambahan yang saling meniadakan (+x lalu −x, karena satu
+  // saldo salah baca) tetap membuat saldo akhir cocok, tapi tidak total debit/kreditnya. Tanpa total kop hanya satu baris.
+  const tot = p.cek.filter(c => c.k !== 'akhir')
+  const totalOk = tot.length ? tot.every(c => Math.abs(c.hitung - c.tertulis) < 1) : t.length - trx.length === 1
+  return !p.putus.length && cocokAkhir(t, info) && totalOk ? t : trx
+}
