@@ -5,7 +5,7 @@
 //   lib/bacaKolom.js) lalu dipilih yang saldonya paling banyak nyambung.
 // - Halaman tanpa teks dan gambar dibaca dengan OCR (lib/ocr.js), lalu angka yang salah baca dikoreksi dari rantai
 //   saldo (koreksiSaldo). Baris yang tetap tidak nyambung ditandai untuk diperiksa.
-import { susunBaris, bacaRekening, trxDariTabel, bacaCsv, deteksiBank, kopTeks, nomorRekening, tebakTahun, periksaRekening, koreksiSaldo, lengkapiTerlewat, betulTanggal } from './rekeningKoran.js'
+import { susunBaris, bacaRekening, trxDariTabel, bacaCsv, deteksiBank, kopTeks, nomorRekening, tebakTahun, periksaRekening, koreksiSaldo, lengkapiTerlewat, betulTanggal, susunKopra } from './rekeningKoran.js'
 import { trxDariKolom } from './bacaKolom.js'
 
 export const JENIS_DITERIMA = /\.(pdf|csv|txt|xlsx|png|jpe?g|webp|bmp|gif|tiff?)$/i
@@ -22,6 +22,7 @@ const nilai = (trx, info) => {
 
 // Potongan teks (PDF atau OCR) → { trx, info } terbaik dari dua cara baca.
 export function trxDariPotongan(items, { ocr = false } = {}) {
+  items = susunKopra(items)
   const h = items.map(i => i.h || 0).sort((a, b) => a - b)[Math.floor(items.length / 2)] || 6
   const baris = susunBaris(items, ocr ? Math.max(2.5, h * 0.6) : 2.5)
   const semua = baris.map(b => b.text).join('\n')

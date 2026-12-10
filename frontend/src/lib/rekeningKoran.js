@@ -462,7 +462,10 @@ export function namaDariKet(ket) {
 // sistem di ujung ("IBIZ_... Created By IBBIZ <nomor> <tanggal> <jam>"), dan teks kaki halaman yang menempel pada
 // transaksi terakhir di halaman ("Terbilang / In Words DUA RATUS ..."). Permintaan tim 8 Des 2026.
 export function remarkSingkat(ket) {
-  return String(ket || '').replace(/^\s*\d{1,2}[:.]\d{2}(?:[:.]\d{2})?\s+/, '')
+  return String(ket || '').replace(/^[\s,]+/, '').replace(/^\s*\d{1,2}[:.]\d{2}(?:[:.]\d{2})?\s+/, '')
+    // Kopra Mandiri: jam di baris kedua kolom tanggal ("- 10:47:39") dan kaki halaman yang menempel.
+    .replace(/(?:\s-)?\s+\d{2}:\d{2}:\d{2}(?=\s|$)/g, '')
+    .replace(/\s*For further questions, visit Kopra by Mandiri.*?Page \d+ of \d+/gi, '')
     .replace(/\s*\b(?:Terbilang|In\s+Words)\b.*$/i, '')
     .replace(/\s+IBIZ_\S*.*$/i, '')
     .replace(/\s*\bCreated\s+By\b.*$/i, '')
@@ -475,13 +478,23 @@ export function remarkSingkat(ket) {
 const ADA_HURUF = t => /[A-Za-z]{2}/.test(t)
 const tanpaNomor = t => t.split(/\s+/).filter(w => w && !/\d{4,}/.test(w)).join(' ').replace(/[\s,:;-]+$/, '').trim()
 export function namaPihak(ket) {
+  // Ekor template Kopra/MCM ("SYAHRUL FAHMI Transfer Fee"), nomor referensi ("TRF/001/09-"), tanda hubung sisa.
+  const n = namaPihakMentah(ket).split(/\s+/).filter(w => !(/\d/.test(w) && /[/-]/.test(w)) && w !== '-').join(' ')
+    .replace(/(?:\s+Transfer)?(?:\s+Fee)?(?:\s+\d{1,3})?$/i, '').trim()
+  // Tanpa satu kata huruf utuh (mis. "BMRIIDJA010O9 930792938 99102"): kode sistem, bukan nama.
+  return /(?:^|\s)[A-Za-z.&'()]{3,}(?=\s|$)/.test(n) ? n : '(tanpa nama)'
+}
+function namaPihakMentah(ket) {
   const r = remarkSingkat(ket)
+  // Kode BIC bank pengirim/penerima lalu nama ("CENAIDJA/ZAIN HAROMAIN UMROH SERV", "BSMDIDJA/PT ...").
+  const bic = /\b[A-Z]{4}ID[A-Z0-9]{2,5}\/([^/]*[A-Za-z]{2}[^/]*)$/.exec(r)
+  if (bic && ADA_HURUF(tanpaNomor(bic[1]))) return tanpaNomor(bic[1])
   const seg = r.split(/\s-\s/)
   if (seg.length > 1) {
     const n = tanpaNomor(seg.at(-1))
     if (ADA_HURUF(n)) return n
   }
-  const m = r.match(/\b(?:dari|ke|to)\s+(.+?)(?:\s+via\b.*|\s+\d{5,}.*|$)/i)
+  const m = r.match(/\b(?:dari|ke|to)\s+(.+?)(?:\s+via\b.*|\s+Transfer\b.*|\s+\d{5,}.*|$)/i)
   if (m && ADA_HURUF(tanpaNomor(m[1])) && !/^BANK\b/i.test(m[1])) return tanpaNomor(m[1])
   if (r.includes('#')) {
     const n = r.split('#').map(tanpaNomor).find(x => ADA_HURUF(x) && !/^(RTGS|SKN|LLG|ATM|TRF\w*|IBIZ\w*)$/i.test(x) && !/^[A-Z]{4}ID[A-Z0-9]{2,5}$/.test(x))
@@ -1227,4 +1240,38 @@ export function lengkapiTerlewat(trx, info) {
   const tot = p.cek.filter(c => c.k !== 'akhir')
   const totalOk = tot.length ? tot.every(c => Math.abs(c.hitung - c.tertulis) < 1) : t.length - trx.length === 1
   return !p.putus.length && cocokAkhir(t, info) && totalOk ? t : trx
+}
+
+// Kopra by Mandiri: sel keterangan berlapis dan diletakkan di tengah baris, jadi barisnya mulai di atas baris tanggal
+// dan kadang berlanjut ke halaman berikutnya. Potongan teks tabel dikumpulkan per blok (dipisah jarak kosong), lalu
+// semuanya ditaruh sejajar baris tanggal yang ada di blok itu; blok tanpa tanggal (lanjutan di awal halaman) ikut
+// transaksi sebelumnya. Hasilnya satu baris per transaksi untuk bacaRekening.
+export function susunKopra(items) {
+  if (!items.some(i => /koprabymandiri/i.test(i.str))) return items
+  const TGL = /^\d{1,2} [A-Z][a-z]{2} \d{4},?$/
+  const out = [], hal = [...new Set(items.map(i => i.page))].sort((a, b) => a - b)
+  let akhir = null
+  for (const p of hal) {
+    const isi = items.filter(i => i.page === p)
+    const kepala = isi.find(i => /^Posting Date$/i.test(String(i.str).trim()))
+    const kaki = isi.find(i => /For further questions/i.test(i.str))
+    const diTabel = i => kepala && i.y < kepala.y - 2 && (!kaki || i.y > kaki.y + 2)
+    const luar = isi.filter(i => !diTabel(i)), tabel = isi.filter(diTabel)
+    out.push(...luar)
+    const urut = [...tabel].sort((a, b) => b.y - a.y)
+    const blok = []
+    for (const i of urut) {
+      const b = blok.at(-1)
+      if (b && b.bawah - i.y < 15) { b.isi.push(i); b.bawah = i.y } else blok.push({ isi: [i], bawah: i.y })
+    }
+    for (const b of blok) {
+      const tgl = b.isi.find(i => TGL.test(String(i.str).trim()))
+      const jangkar = tgl || akhir
+      if (!jangkar) { out.push(...b.isi); continue }
+      if (tgl) akhir = tgl
+      // Urutan asli (atas ke bawah per kolom) dipertahankan; sort susunBaris per x stabil.
+      for (const i of tabel.filter(x => b.isi.includes(x))) out.push(i === jangkar ? i : { ...i, y: jangkar.y, page: jangkar.page })
+    }
+  }
+  return out
 }
