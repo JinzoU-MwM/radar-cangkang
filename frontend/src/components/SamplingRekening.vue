@@ -6,9 +6,9 @@
 // (lib/rekeningKoran.js); berkas tidak dikirim ke server.
 import { computed, ref, watch } from 'vue'
 import { bacaBerkasRekening, JENIS_DITERIMA, AKSEN_TERIMA } from '../lib/bacaBerkas.js'
-import { kelompokBerkas, perluPeriksa, teksCatatan, teksRingkas } from '../lib/daftarBerkas.js'
+import { kelompokBerkas, lengkapiDariFolder, perluPeriksa, teksCatatan, teksRingkas } from '../lib/daftarBerkas.js'
 import { SAMPLING, KATEGORI_HPP, KATEGORI_BEBAN, POLA_BULAT, akunDari, saldoTahun, cocokLapkeu,
-  saringSampling, pilihTarget, pilihPerPos, urutkan, notepadSampling, berkasXlsx, periksaRekening, barisTerlewat, ringkasPeriksa, butirPeriksa, teksSelisih, rincianBuang, buangGanda, bulanKosong, namaBulan, rupiah, parseAngka } from '../lib/rekeningKoran.js'
+  saringSampling, pilihTarget, pilihPerPos, urutkan, notepadSampling, berkasXlsx, periksaRekening, barisTerlewat, deteksiBank, ringkasPeriksa, butirPeriksa, teksSelisih, rincianBuang, buangGanda, bulanKosong, namaBulan, rupiah, parseAngka } from '../lib/rekeningKoran.js'
 
 // Nominal minimal diketik (mis. 5.000.000); kosong atau tidak terbaca = 0, semua nominal yang bulat masuk.
 // Pola bulat per bagian: pendapatan bawaan ribuan (3 angka terakhir 000), HPP bawaan tidak harus bulat.
@@ -85,6 +85,8 @@ async function baca(b) {
     Object.assign(b, { jumlah: 0, trx: [], terkunci, periksa: null,
       galat: terkunci ? 'PDF dikunci kata sandi: isi kata sandi lalu klik Baca ulang.' : `Gagal dibaca: ${e?.message || e}` })
   } finally { b.proses = '' }
+  // Unggah folder: bank dan rekening dari nama folder (mis. "BANK BSI 3305").
+  if (b.jalur) lengkapiDariFolder(berkas.value.filter(x => x.jalur && !x.proses), deteksiBank)
   memuat.value--
 }
 
@@ -93,8 +95,10 @@ async function tambah(files) {
   const baru = []
   for (const f of files) {
     if (!DITERIMA.test(f.name)) continue
-    berkas.value = berkas.value.filter(b => b.nama !== f.name)
-    const b = { id: ++nomor, nama: f.name, bank: '', rekening: '', jumlah: 0, trx: [], info: {}, ocr: 0, koreksi: 0, proses: '', galat: '', catatan: '', terkunci: false, periksa: null, hal: null, file: f }
+    // Berkas dari folder: jalur lengkap jadi kunci (nama "1. JANUARI.pdf" bisa ada di beberapa folder bank).
+    const jalur = f.jalurFolder || f.webkitRelativePath || ''
+    berkas.value = berkas.value.filter(b => (b.jalur || b.nama) !== (jalur || f.name))
+    const b = { id: ++nomor, nama: f.name, jalur, bank: '', rekening: '', jumlah: 0, trx: [], info: {}, ocr: 0, koreksi: 0, proses: '', galat: '', catatan: '', terkunci: false, periksa: null, hal: null, file: f }
     berkas.value.push(b)
     baru.push(berkas.value.at(-1))
   }
@@ -107,8 +111,17 @@ function pilih(e) {
   tambah([...(e.target.files || [])])
   e.target.value = ''
 }
-function lepas(e) {
+// Folder yang diseret dibaca isinya (termasuk subfolder); jalurnya disimpan untuk bank dan rekening.
+async function isiFolder(entri, jalur = '') {
+  if (entri.isFile) return [await new Promise((ok, gagal) => entri.file(f => { f.jalurFolder = jalur + f.name; ok(f) }, gagal))]
+  const pembaca = entri.createReader(), anak = []
+  for (let bagian; (bagian = await new Promise((ok, gagal) => pembaca.readEntries(ok, gagal))).length;) anak.push(...bagian)
+  return (await Promise.all(anak.map(a => isiFolder(a, `${jalur}${entri.name}/`)))).flat()
+}
+async function lepas(e) {
   seret.value = false
+  const entri = [...(e.dataTransfer?.items || [])].map(i => i.webkitGetAsEntry?.()).filter(Boolean)
+  if (entri.some(x => x.isDirectory)) return tambah((await Promise.all(entri.map(x => isiFolder(x)))).flat())
   tambah([...(e.dataTransfer?.files || [])])
 }
 // Transaksi dibetulkan di daftar berkas (nominal/arah baris yang saldonya putus): pemeriksaan dihitung ulang.
@@ -238,11 +251,15 @@ async function salin() {
         <input type="file" :accept="AKSEN_TERIMA" multiple class="sr-only" @change="pilih">
         <span>{{ memuat ? `Membaca ${memuat} berkas…` : 'Unggah rekening koran' }}</span>
       </label>
+      <label class="unggah">
+        <input type="file" webkitdirectory multiple class="sr-only" @change="pilih">
+        <span>Unggah folder</span>
+      </label>
       <div v-if="memuat && kemajuan.total" class="small kemajuan">
         <progress :value="kemajuan.selesai" :max="kemajuan.total" />
         {{ kemajuan.selesai }}/{{ kemajuan.total }} halaman{{ kemajuan.sisa ? ` · ${kemajuan.sisa}` : '' }}
       </div>
-      <span class="small muted">Pilih banyak berkas sekaligus, atau seret berkas ke kotak ini. Berkas baru ditambahkan ke daftar. PDF e-statement, PDF hasil scan, foto/gambar (JPG, PNG), CSV, atau Excel (.xlsx). Scan dan foto dibaca dengan OCR, beberapa halaman sekaligus sesuai kemampuan komputer; angka yang salah baca dikoreksi dari saldo, sisanya ditandai untuk dicek.</span>
+      <span class="small muted">Pilih banyak berkas sekaligus, unggah folder, atau seret berkas/folder ke kotak ini. Dari folder, bank dan nomor rekening diambil dari nama folder (mis. BANK BSI 3305). Berkas baru ditambahkan ke daftar. PDF e-statement, PDF hasil scan, foto/gambar (JPG, PNG), CSV, atau Excel (.xlsx). Scan dan foto dibaca dengan OCR, beberapa halaman sekaligus sesuai kemampuan komputer; angka yang salah baca dikoreksi dari saldo, sisanya ditandai untuk dicek.</span>
     </div>
     <div v-if="adaTerkunci" class="alat">
       <label for="smpsandi" class="small">Kata sandi PDF</label>
