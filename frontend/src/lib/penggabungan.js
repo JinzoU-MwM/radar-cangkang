@@ -863,3 +863,40 @@ export function lapkeuDariExcel(sheets) {
   }
   return hasil
 }
+
+// Invoice dari lembar kerja tim / Excel versi 2 tanpa sheet "Data invoice": kotak per keberangkatan di sheet
+// Pendapatan (kepala "tanggal transaksi | nominal | tanggal keberangkatan", baris transaksi, "total", lalu baris
+// "pembagian ..." berisi harga per pax dan pax). Keberangkatan ditulis "Oktober 2025" → tanggal 1 bulan itu.
+export function invoiceDariKotak(sheets) {
+  const nilai = c => (c && typeof c === 'object' && !(c instanceof Date) ? c.v : c)
+  const teks = c => String(nilai(c) ?? '').trim()
+  const bulanTeks = t => { const m = String(t).match(/^([A-Za-z]+)\s+(\d{4})$/); const b = m && BULAN.findIndex(x => x.toLowerCase() === m[1].toLowerCase()); return m && b >= 0 ? `01/${String(b + 1).padStart(2, '0')}/${m[2]}` : tglSel(t) }
+  const ks = []
+  for (const s of sheets || []) {
+    if (!JENIS.pendapatan.sheet.test(s.sheet || '')) continue
+    const bank = namaBank(String(s.sheet).replace(JENIS.pendapatan.sheet, '').trim() || 'Bank')
+    const data = s.data || []
+    for (let i = 0; i < data.length; i++) {
+      const c = (data[i] || []).findIndex(v => /^tanggal transaksi$/i.test(teks(v)))
+      if (c < 0) continue
+      const k = { tgl: '', pax: 0, harga: 0, bank, bayar: [] }
+      for (let j = i + 1; j < data.length; j++) {
+        const r = data[j] || [], label = teks(r[c])
+        if (/^total$/i.test(label)) {
+          const p = data[j + 1] || []
+          if (/^pembagian/i.test(teks(p[c]))) { k.harga = Math.round(Number(nilai(p[c + 1])) || 0); k.pax = Math.round(Number(nilai(p[c + 2])) || 0) }
+          i = j + 1
+          break
+        }
+        const tgl = tglSel(nilai(r[c])), nominal = Math.round(Number(nilai(r[c + 1])) || 0)
+        if (!k.tgl && teks(r[c + 2])) k.tgl = bulanTeks(teks(r[c + 2]))
+        if (tgl && nominal > 0) k.bayar.push({ tgl, nominal })
+      }
+      if (k.tgl && k.pax > 0 && k.bayar.length) ks.push(k)
+    }
+  }
+  if (!ks.length) return null
+  const grup = namaGrup(ks.map(k => ({ tgl: k.tgl, status: 'cocok' })))
+  return ks.sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl)).map(k => ({ kepada: grup.get(k.tgl) || '', tanggal: isoTgl(k.tgl), uraian: `Paket Umrah ${tanggalNama(k.tgl).replace(/^1 /, '')}`,
+    pax: k.pax, harga: String(k.harga), diskon: '', bayar: k.bayar.sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl)).map(b => ({ tanggal: isoTgl(b.tgl), ket: k.bank, nominal: String(b.nominal) })) }))
+}
