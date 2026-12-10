@@ -267,7 +267,7 @@ async function unggahExcelPendapatan(e) {
       const { bacaXlsxBerwarna } = await import('../lib/excelWarna.js')
       list = invoiceDariExcelWarna(bacaXlsxBerwarna(new Uint8Array(await file.arrayBuffer())))
     }
-    if (!list) throw new Error('Bukan Excel hasil tab Pendapatan (sheet Rekap dan sheet bank tidak ditemukan). Rekening koran asli (PDF, scan, foto, Excel bank) diunggah di tab Rekening Koran atau Pendapatan.')
+    if (!list) throw new Error('Bukan Excel hasil tab Pendapatan & HPP (sheet Data invoice, atau Rekap dan sheet bank, tidak ditemukan). Rekening koran asli (PDF, scan, foto, Excel bank) diunggah di tab Rekening Koran atau Pendapatan & HPP.')
     if (!list.length) throw new Error('Sheet "Data invoice" kosong: belum ada keberangkatan yang cocok.')
     muatGabung(list)
     berkasUnggah = file
@@ -335,14 +335,14 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
         <div class="baris">
           <div class="sumber" role="tablist" aria-label="Sumber invoice">
             <button type="button" role="tab" :aria-selected="String(sumber === 'manual')" :class="{ on: sumber === 'manual' }" @click="sumber = 'manual'">Isi manual</button>
-            <button type="button" role="tab" :aria-selected="String(sumber === 'gabung')" :class="{ on: sumber === 'gabung' }" :disabled="!dariGabung.length && !gabung.length" @click="pilihGabung">Dari pendapatan</button>
-            <label class="unggah-excel">Unggah Excel pendapatan<input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" @change="unggahExcelPendapatan"></label>
+            <button type="button" role="tab" :aria-selected="String(sumber === 'gabung')" :class="{ on: sumber === 'gabung' }" :disabled="!dariGabung.length && !gabung.length" @click="pilihGabung">Dari Pendapatan &amp; HPP</button>
+            <label class="unggah-excel">Unggah Excel Pendapatan &amp; HPP<input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" @change="unggahExcelPendapatan"></label>
           </div>
-          <span v-if="!dariGabung.length && !gabung.length" class="small muted">Dari pendapatan bisa dipakai setelah ada keberangkatan yang cocok di tab Pendapatan, atau unggah Excel hasil unduhan tab Pendapatan.</span>
+          <span v-if="!dariGabung.length && !gabung.length" class="small muted">Dari Pendapatan &amp; HPP bisa dipakai setelah ada keberangkatan yang cocok di tab Pendapatan &amp; HPP, atau unggah Excel hasil unduhan tab itu.</span>
           <span v-if="excelInfo" class="small muted">{{ excelInfo }}</span>
           <span v-if="excelErr" class="small err">{{ excelErr }}</span>
           <span v-if="sumber === 'gabung'" class="small muted">{{ gabung.length }} invoice dari keberangkatan yang cocok.
-            <button type="button" class="link" :disabled="!dariGabung.length" @click="muatGabung()">Muat ulang dari Pendapatan</button></span>
+            <button type="button" class="link" :disabled="!dariGabung.length" @click="muatGabung()">Muat ulang dari Pendapatan &amp; HPP</button></span>
           <span v-if="cekRk && cekRk.total" :class="['small', 'cek', cekRk.beda.length ? 'err' : 'ok']">{{ cekRk.beda.length ? `${cekRk.beda.length} dari ${cekRk.total} pembayaran tidak ditemukan di rekening koran` : `Semua ${cekRk.total} pembayaran cocok dengan rekening koran` }}</span>
           <label v-if="sumber === 'sampling'">Bagian
             <select v-model="pilih">

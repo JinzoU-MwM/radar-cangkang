@@ -196,11 +196,12 @@ function proses() {
 // Pax per bulan bisa dikunci (diisi) lalu Proses ulang; kosong = dipilih otomatis.
 function kunciPax(bulan, v) { if (v === '' || v == null) delete paxTetap[bulan]; else paxTetap[bulan] = Math.max(0, Math.round(Number(v) || 0)) }
 const bukaPax = ref(null)
+const isiExcelPax = () => xlsxDariLembar(lembarPax(hasilPax.value, trx.value, trxHpp.value, opsiPax()))
 function unduhPax() {
-  const blob = new Blob([xlsxDariLembar(lembarPax(hasilPax.value, trx.value, trxHpp.value, aturanPax))], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+  const blob = new Blob([isiExcelPax()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
-  a.download = 'hasil-pendapatan-hpp-per-pax.xlsx'
+  a.download = 'hasil-pendapatan-hpp.xlsx'
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
@@ -209,7 +210,7 @@ const warnaPax = i => ({ background: '#' + WARNA_XL[i % WARNA_XL.length].slice(2
 const isiExcel = () => xlsxDariLembar(lembarGabung(hasilGabung.value, trxPakai.value, { ...aturanPakai.value, jenis: jenis.value, totalPendapatan: parseAngka(totalPendapatan.value), persenSampel: pakaiSampel.value ? persenSampel.value : 0 }))
 // Untuk tab "Unduh semua dokumen": Excel hasil Pendapatan (null bila belum dihitung) dan Excel rekening koran yang
 // diunggah di sini (dipakai bila tab Rekening Koran tidak punya hasil).
-defineExpose({ dokumen: () => ({ hasil: hasilGabung.value.length ? isiExcel() : null, unggahan: sumber.value === 'excel' ? berkasUnggah : null }) })
+defineExpose({ dokumen: () => ({ hasil: versi.value === 'pax' ? (hasilPax.value?.keberangkatan.length ? isiExcelPax() : null) : hasilGabung.value.length ? isiExcel() : null, unggahan: sumber.value === 'excel' ? berkasUnggah : null }) })
 function unduh() {
   const blob = new Blob([isiExcel()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
   const a = document.createElement('a')
