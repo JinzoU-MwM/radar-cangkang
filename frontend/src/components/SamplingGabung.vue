@@ -179,15 +179,21 @@ const buka = ref(null)
 const versi = ref('rekap')
 const trxHpp = computed(() => sumber.value === 'tab' ? trxDariHasil(props.hasil, 'hpp') : sumber.value === 'excel' ? trxExcelHpp.value : [])
 const aturanPax = reactive({ ...PAX }), paxTetap = reactive({}), hasilPax = ref(null), prosesPax = ref('')
-const ATURAN_PAX = [['hargaMin', 'Pendapatan per pax terendah'], ['hargaMaks', 'Pendapatan per pax tertinggi'], ['kelipatanHarga', 'Kelipatan pendapatan per pax'],
-  ['hppMin', 'HPP per pax terendah'], ['hppMaks', 'HPP per pax tertinggi'], ['kelipatanHpp', 'Kelipatan HPP per pax'], ['selisih', 'Selisih minimal per pax'], ['paxMin', 'Pax minimal per keberangkatan'], ['persen', 'Target sampel (%)']]
+// Aturan versi 2 dikelompokkan seperti PENGATURAN lembar kerja tim: Pendapatan, HPP, dan Umroh (keberangkatan).
+const ATURAN_PAX = [
+  { judul: 'Pendapatan', isi: [['hargaMin', 'Per pax terendah'], ['hargaMaks', 'Per pax tertinggi'], ['kelipatanHarga', 'Kelipatan (bulat)'], ['selisih', 'Selisih minimal dari HPP per pax']] },
+  { judul: 'HPP', isi: [['hppMin', 'Per pax terendah'], ['hppMaks', 'Per pax tertinggi'], ['kelipatanHpp', 'Kelipatan (bulat)']] },
+  { judul: 'Umroh', isi: [['paxMin', 'Pax minimal per keberangkatan'], ['persen', 'Target sampel (%)']] },
+]
 // Total laporan keuangan tanpa isian: dari tab Rekening Koran (total yang diisi di sana) atau dari Excel yang diunggah
 // (kotak PENGATURAN). Persen target dari Excel bila ada, selain itu bawaan 50%.
 const lapkeu = computed(() => {
   const x = sumber.value === 'excel' ? lapkeuExcel.value || {} : { pendapatan: props.hasil?.pendapatan?.total || 0, hpp: props.hasil?.hpp?.total || 0 }
   return { pendapatan: x.pendapatan || 0, hpp: x.hpp || 0, persen: x.persen || 0, asal: sumber.value === 'excel' ? namaBerkas.value : 'tab Rekening Koran' }
 })
-const opsiPax = () => ({ ...aturanPax, persen: lapkeu.value.persen || aturanPax.persen, totalPendapatan: lapkeu.value.pendapatan, totalHpp: lapkeu.value.hpp, paxTetap: { ...paxTetap } })
+// Target sampel dari Excel (mis. 0,5 = 50%) mengisi isian sekali saat diunggah; sesudahnya isian yang dipakai.
+watch(() => lapkeu.value.persen, p => { if (p > 0) aturanPax.persen = p })
+const opsiPax = () => ({ ...aturanPax, totalPendapatan: lapkeu.value.pendapatan, totalHpp: lapkeu.value.hpp, paxTetap: { ...paxTetap } })
 // Dihitung di Web Worker (lib/susunPax.worker.js) supaya halaman tetap bisa dipakai; baris hasil dipetakan kembali
 // ke transaksi asli lewat id. Tombol Batal menghentikannya.
 let pekerja = null
@@ -271,8 +277,11 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
       <p class="small">Laporan keuangan (dari {{ lapkeu.asal }}): pendapatan <b>{{ lapkeu.pendapatan ? rupiah(lapkeu.pendapatan) : 'tidak ada' }}</b>, HPP <b>{{ lapkeu.hpp ? rupiah(lapkeu.hpp) : 'tidak ada' }}</b><template v-if="!lapkeu.pendapatan || !lapkeu.hpp"> (target tidak bisa dicek; isi total di tab Rekening Koran)</template>.</p>
       <details class="small">
         <summary>Aturan (bawaan, tidak perlu diubah)</summary>
-        <div class="grid">
-          <label v-for="[k, nama] in ATURAN_PAX" :key="k">{{ nama }} <input v-model.number="aturanPax[k]" type="number" min="0" :step="1"></label>
+        <div class="kelompok-aturan">
+          <fieldset v-for="g in ATURAN_PAX" :key="g.judul" class="isian kolom">
+            <legend class="small"><b>{{ g.judul }}</b></legend>
+            <label v-for="[k, nama] in g.isi" :key="k">{{ nama }} <input v-model.number="aturanPax[k]" type="number" min="0" :step="1"></label>
+          </fieldset>
         </div>
       </details>
       <div class="baris">
@@ -484,6 +493,9 @@ tr.ragu input.kecil{border-color:var(--strong)}
 input.angka{text-align:right;font-family:var(--f-data)}
 .isian{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;border:1px solid var(--rule);border-radius:8px;padding:10px 12px;margin:0}
 .isian legend{padding:0 4px;color:var(--ink-2)}
+.kelompok-aturan{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin-top:8px}
+.isian.kolom{display:grid;gap:8px;align-content:start}
+.isian.kolom label{display:grid;gap:3px}
 .cek{display:flex;gap:5px;align-items:center;font-weight:400}
 .field.angka{width:160px}
 .field.pct{width:64px}
