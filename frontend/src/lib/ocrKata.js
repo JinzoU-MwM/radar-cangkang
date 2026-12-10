@@ -4,7 +4,11 @@
 // lalu tiap kata diluruskan, supaya kata dalam satu baris tabel tetap satu baris.
 
 // Rapikan salah baca tanda baca di angka: "586.,77" → "586.77", "2,500.00~" → "2,500.00-".
-const rapikan = s => String(s || '').replace(/(\d)[.,]{2,}(\d)/g, (m, a, b) => `${a}${m.slice(-2, -1)}${b}`).replace(/(\d)~$/, '$1-')
+// Angka berformat ribuan yang huruf/simbolnya salah baca OCR ("§0,000,000.00", "S,000.00", "1O,000") dibetulkan.
+const ANGKA_SALAH = { '§': '5', S: '5', s: '5', O: '0', o: '0', D: '0', l: '1', I: '1', '|': '1', B: '8' }
+const betulAngka = s => (/^[-+]?[\d§SsOoDlI|B]{1,3}(?:[.,][\d§SsOoDlI|B]{3})+(?:[.,]\d{2})?-?$/.test(s) && /\d/.test(s)
+  ? s.replace(/[§SsOoDlI|B]/g, c => ANGKA_SALAH[c]) : s)
+const rapikan = s => betulAngka(String(s || '').replace(/(\d)[.,]{2,}(\d)/g, (m, a, b) => `${a}${m.slice(-2, -1)}${b}`).replace(/(\d)~$/, '$1-'))
 
 export function kemiringan(lines, lebar = 0) {
   const miring = []
