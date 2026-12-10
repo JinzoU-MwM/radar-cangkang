@@ -766,7 +766,10 @@ export function susunPax(pendapatan, hpp, opsi = {}) {
           if (k == null) continue
           const dp = n * h / bagP - 1, dh = n * k / bagH - 1
           // Di bawah bagian bulan ini dihukum lebih berat (target harus tercapai).
-          const skor = (paxDikunci ? 0 : (dp < 0 ? -dp * 3 : dp) + (dh < 0 ? -dh * 3 : dh)) + (h - a.selisih - k) / h / 10
+          // Pendapatan per pax selalu di atas HPP per pax, jadi selama target HPP belum tercapai pendapatan boleh
+          // melewati bagiannya (dihukum ringan); kalau tidak, target HPP tertinggal.
+          const lewatP = sisaH > 0 ? 0.2 : 1
+          const skor = (paxDikunci ? 0 : (dp < 0 ? -dp * 3 : dp * lewatP) + (dh < 0 ? -dh * 3 : dh)) + (h - a.selisih - k) / h / 10
           daftar.push({ skor, n, h, k, jp, jh, jenis, agen })
         }
       }
@@ -785,9 +788,11 @@ export function susunPax(pendapatan, hpp, opsi = {}) {
       return kunci * 1e3 + ((target.pendapatan <= 0 || tp >= target.pendapatan) ? 100 : 0) + ((target.hpp <= 0 || th >= target.hpp) ? 100 : 0) + susun.length
     }
     const maksNilai = bulanPakai.filter(x => Number(tetap[x.kunci]) > 0).length * 1e3 + 200 + bulanPakai.length
+    // Batas langkah pencarian ikut banyaknya slot (beberapa keberangkatan per bulan), supaya tetap sempat mundur.
+    const batasLangkah = Math.max(150, bulanPakai.length * 30)
     let terbaik = [], nilaiTerbaik = -1, langkah = 0
     const cari = (i, susun, terpakai, sisaP, sisaH) => {
-      if (nilaiTerbaik >= maksNilai || langkah++ > 150) return
+      if (nilaiTerbaik >= maksNilai || langkah++ > batasLangkah) return
       if (i === bulanPakai.length) { const v = nilai(susun); if (v > nilaiTerbaik) { nilaiTerbaik = v; terbaik = susun } return }
       const b = bulanPakai[i]
       for (const x of pilihan(b, terpakai, sisaP, sisaH, bulanPakai.length - i)) {
