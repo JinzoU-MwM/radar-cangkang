@@ -306,12 +306,21 @@ async function salin() {
                         <input :value="t.asal.nominal.toLocaleString('id-ID')" class="field angka" inputmode="numeric" :aria-label="`Nominal ${t.tgl}`" @change="ubahTrx(b, t.asal, 'nominal', $event.target.value)">
                         <select :value="t.asal.arah" class="field pilih" :aria-label="`Arah ${t.tgl}`" @change="ubahTrx(b, t.asal, 'arah', $event.target.value)"><option value="K">kredit</option><option value="D">debit</option></select>
                         <span class="muted">saldo tercetak {{ rupiah(t.saldo) }}, seharusnya {{ rupiah(t.harap) }} (tercetak {{ teksSelisih(t.selisih) }})</span>
-                        <button v-if="barisTerlewat(b.trx, b.info, t)" type="button" class="btn kecil" @click="tambahTerlewat(b, t)">Tambah baris terlewat: {{ t.selisih > 0 ? 'kredit' : 'debit' }} {{ rupiah(Math.abs(t.selisih)) }}</button>
+                        <button v-if="barisTerlewat(b.trx, b.info, t)" type="button" class="btn kecil" @click="tambahTerlewat(b, t)">Tambah baris terlewat{{ (r => (r.baris.no ? ` No ${r.baris.no}` : '') + ` (${r.baris.tgl === r.baris.tglSampai ? r.baris.tgl : `${r.baris.tgl.slice(0, 5)}–${r.baris.tglSampai}`})`)(barisTerlewat(b.trx, b.info, t)) }}: {{ t.selisih > 0 ? 'kredit' : 'debit' }} {{ rupiah(Math.abs(t.selisih)) }}</button>
                       </li>
                       <li v-if="b.periksa.putus.length > 15">dan {{ b.periksa.putus.length - 15 }} baris lain</li>
                     </ul>
                     <span class="muted">Saldo putus berarti ada transaksi terlewat (mis. halaman terpotong saat scan; cek nomor urut baris di dokumen) atau angka salah baca. Tombol tambah baris hanya muncul bila baris itu membuat saldo awal + kredit − debit sama dengan saldo akhir di kop; selain itu cocokkan manual.</span>
                   </template>
+                  <div v-if="b.trx.some(x => x.manual)" class="small">
+                    Baris yang Anda tambahkan (isi tanggal dan keterangan sesuai dokumen asli):
+                    <ul><li v-for="(t, i) in b.trx.filter(x => x.manual)" :key="i">
+                      <span v-if="t.no">No {{ t.no }} · </span>
+                      <input :value="t.tgl" class="field tgl" placeholder="dd/mm/yyyy" :aria-label="`Tanggal baris tambahan ${i + 1}`" @change="ubahTrx(b, t, 'tgl', $event.target.value)">
+                      <input :value="t.ket" class="field ket" placeholder="keterangan" :aria-label="`Keterangan baris tambahan ${i + 1}`" @change="ubahTrx(b, t, 'ket', $event.target.value)">
+                      · {{ t.arah === 'K' ? 'kredit' : 'debit' }} {{ rupiah(t.nominal) }}
+                    </li></ul>
+                  </div>
                   <div v-if="b.trx.some(x => x.ditambah && !x.manual)" class="small err">
                     Baris tidak ada di dokumen (terpotong/terlewat saat scan), ditambahkan otomatis karena sesuai saldo akhir dan total di kop. Cek dokumen asli:
                     <ul><li v-for="(t, i) in b.trx.filter(x => x.ditambah && !x.manual)" :key="i">{{ t.tgl }} · {{ t.arah === 'K' ? 'kredit' : 'debit' }} {{ rupiah(t.nominal) }} · saldo {{ rupiah(t.saldo) }}</li></ul>
@@ -464,6 +473,8 @@ header p{margin:0}
 .field.kecil{min-width:0;width:110px}
 .field.bank{min-width:0;width:72px;padding:1px 6px}
 .field.rek{min-width:0;width:150px;padding:1px 6px}
+.field.tgl{min-width:0;width:100px;padding:1px 6px}
+.field.ket{min-width:0;width:260px;max-width:100%;padding:1px 6px}
 .akun{white-space:nowrap}
 .field.tgl{min-width:0;width:150px}
 .field.angka{min-width:0;width:160px;font-family:var(--f-data);text-align:right}
