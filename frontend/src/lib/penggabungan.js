@@ -704,9 +704,11 @@ const angkaAturan = (dasar, isian = {}) => Object.fromEntries(Object.keys(dasar)
 // paxTetap { [bulanKe]: pax } untuk mengunci jumlah pax bulan tertentu (0 = bulan itu tidak dipakai).
 export function susunPax(pendapatan, hpp, opsi = {}) {
   const o = Object.fromEntries(Object.keys(PAX).map(k => [k, opsi[k] === '' || opsi[k] == null || Number.isNaN(Number(opsi[k])) ? PAX[k] : Number(opsi[k])]))
-  const totalP = Number(opsi.totalPendapatan) || 0, totalH = Number(opsi.totalHpp) || 0
+  // hanyaHpp: keberangkatan disusun dari HPP saja (pax x HPP per pax); pendapatan dicocokkan belakangan.
+  const hanyaHpp = !!opsi.hanyaHpp
+  const totalP = hanyaHpp ? 0 : Number(opsi.totalPendapatan) || 0, totalH = Number(opsi.totalHpp) || 0
   const target = { pendapatan: totalP * o.persen / 100, hpp: totalH * o.persen / 100 }
-  const P = (pendapatan || []).filter(r => r.nominal > 0 && !Number.isNaN(bulanKe(r.tgl)))
+  const P = hanyaHpp ? [] : (pendapatan || []).filter(r => r.nominal > 0 && !Number.isNaN(bulanKe(r.tgl)))
   const H = (hpp || []).filter(r => r.nominal > 0 && !Number.isNaN(bulanKe(r.tgl)))
   const keberangkatan = []
   const semua = [...P, ...H].map(r => bulanKe(r.tgl))
@@ -720,7 +722,7 @@ export function susunPax(pendapatan, hpp, opsi = {}) {
     const minP = Math.min(...dipakai.map(j => aturanJenis[j].hargaMin)) * o.paxMin, minH = Math.min(...dipakai.map(j => aturanJenis[j].hppMin)) * o.paxMin
     const dana = (rows, b) => rows.filter(r => bulanKe(r.tgl) < b).reduce((s, r) => s + r.nominal, 0)
     const calon = []
-    for (let b = awal + 1; b <= akhir; b++) if (dana(P, b) >= minP && dana(H, b) >= minH) calon.push(b)
+    for (let b = awal + 1; b <= akhir; b++) if ((hanyaHpp || dana(P, b) >= minP) && dana(H, b) >= minH) calon.push(b)
     const tetap = opsi.paxTetap || {}
     // Slot keberangkatan: perBulan slot per bulan (agen dengan banyak mutasi bisa beberapa keberangkatan sebulan).
     // Kunci slot pertama = nomor bulan (cocok dengan paxTetap lama), slot berikutnya "bulan.n".
@@ -745,10 +747,15 @@ export function susunPax(pendapatan, hpp, opsi = {}) {
       const batasP = paxDikunci ? paxDikunci * a.hargaMaks : Math.max(bagP, minP) * 2 + a.hargaMaks * o.paxMin
       const batasH = paxDikunci ? paxDikunci * a.hppMaks : Math.max(bagH, minH) * 2 + a.hppMaks * o.paxMin
       const jp = jangkauan(poolP, [1_000_000, 100_000, 10_000, 1000], batasP), jh = jangkauan(poolH, [50_000, 10_000], batasH)
-      for (let n = paxDikunci || o.paxMin; paxDikunci ? n === paxDikunci : n * a.hargaMin <= batasP; n++) {
+      for (let n = paxDikunci || o.paxMin; paxDikunci ? n === paxDikunci : hanyaHpp ? n * a.hppMin <= batasH : n * a.hargaMin <= batasP; n++) {
         const kList = []
         for (let k = Math.ceil(a.hppMin / a.kelipatanHpp) * a.kelipatanHpp; k <= a.hppMaks; k += a.kelipatanHpp) if (jh.ada(n * k)) kList.push(k)
         if (!kList.length) continue
+        if (hanyaHpp) {
+          // Tanpa pendapatan: per pax pilih HPP per pax yang membuat total paling dekat dengan bagian bulan ini.
+          for (const k of kList) { const dh = n * k / bagH - 1; daftar.push({ skor: paxDikunci ? 0 : (dh < 0 ? -dh * 3 : dh), n, h: 0, k, jp, jh, jenis, agen }) }
+          continue
+        }
         for (let h = Math.ceil(a.hargaMin / a.kelipatanHarga) * a.kelipatanHarga; h <= a.hargaMaks; h += a.kelipatanHarga) {
           if (!jp.ada(n * h)) continue
           // Per harga cukup HPP per pax tertinggi yang masih memenuhi selisih (margin wajar, tidak terlalu lebar).
@@ -763,7 +770,7 @@ export function susunPax(pendapatan, hpp, opsi = {}) {
       }
       return daftar.sort((x, y) => x.skor - y.skor).slice(0, 4).map(({ n, h, k, jp, jh, jenis, agen }) => ({
         bulan: b, kunci, nama: namaBulan(b), jenis, agen, pax: n, harga: h, hppPax: k, totalPendapatan: n * h, totalHpp: n * k,
-        pendapatan: jp.ambil(n * h).sort((x, y) => hariKe(x.tgl) - hariKe(y.tgl)),
+        pendapatan: h ? jp.ambil(n * h).sort((x, y) => hariKe(x.tgl) - hariKe(y.tgl)) : [],
         hpp: jh.ambil(n * k).sort((x, y) => hariKe(x.tgl) - hariKe(y.tgl)),
       }))
     }
@@ -795,7 +802,7 @@ export function susunPax(pendapatan, hpp, opsi = {}) {
     for (const k of keberangkatan) { const sama = keberangkatan.filter(x => x.bulan === k.bulan); if (sama.length > 1) k.nama = `${namaBulan(k.bulan)} (${sama.indexOf(k) + 1})` }
   }
   const total = { pendapatan: keberangkatan.reduce((s, x) => s + x.totalPendapatan, 0), hpp: keberangkatan.reduce((s, x) => s + x.totalHpp, 0) }
-  return { keberangkatan, target, total,
+  return { keberangkatan, target, total, hanyaHpp,
     capai: { pendapatan: target.pendapatan > 0 ? total.pendapatan >= target.pendapatan : null, hpp: target.hpp > 0 ? total.hpp >= target.hpp : null } }
 }
 
@@ -879,6 +886,9 @@ export function lembarPax(hasil, pendapatan, hpp, opsi = {}) {
     return { lembar: { nama: J.nama, baris, lebar: [12, Math.min(60, Math.max(12, ...urut.map(r => (r.ket || '').length))), 16, 14, 30, 22, 16, 20, 6, 34, 18], beku: 1 }, paxSel }
   }
   const sHpp = susun(hpp || [], 'hpp')
+  if (hasil.hanyaHpp) return [{ nama: 'Info', baris: [[tebal('SUSUN KEBERANGKATAN DARI HPP (PENDAPATAN MENYUSUL)')],
+    [`HPP per pax ${rupiah(o.hppMin)}–${rupiah(o.hppMaks)}, kelipatan ${rupiah(o.kelipatanHpp)}; paling sedikit ${o.paxMin} pax; paling banyak ${o.perBulan || 1} keberangkatan per bulan; HPP dibayar di bulan sebelum keberangkatan.`],
+    [hasil.target.hpp > 0 ? `HPP: sampel ${rupiah(hasil.total.hpp)}, target ${rupiah(hasil.target.hpp)}, ${hasil.capai.hpp ? 'tercapai' : `belum tercapai (kurang ${rupiah(hasil.target.hpp - hasil.total.hpp)})`}.` : `HPP: sampel ${rupiah(hasil.total.hpp)}; total laporan keuangan belum ada, target tidak dicek.`]], lebar: [120] }, sHpp.lembar]
   const sP = susun(pendapatan || [], 'pendapatan', sHpp.paxSel)
   const info = [[tebal('SUSUN KEBERANGKATAN PER PAX (PENDAPATAN & HPP)')],
     [`Pendapatan per pax ${rupiah(o.hargaMin)}–${rupiah(o.hargaMaks)}, kelipatan ${rupiah(o.kelipatanHarga)}; HPP per pax ${rupiah(o.hppMin)}–${rupiah(o.hppMaks)}, kelipatan ${rupiah(o.kelipatanHpp)}.`],

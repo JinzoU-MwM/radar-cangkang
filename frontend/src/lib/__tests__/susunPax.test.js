@@ -110,3 +110,15 @@ describe('susunPax per nama (agen)', () => {
     expect(trxDariExcel([{ sheet: 'HPP BRI 1234', data }], 'hpp').map(r => r.nominal)).toEqual([100, 200])
   })
 })
+
+describe('susunPax dari HPP saja', () => {
+  const t = (tgl, nominal, nama) => ({ tgl, nominal, ket: '', nama, kategori: '' })
+  const H = [t('06/02/2025', 140_000_000, 'Agen Contoh'), t('07/02/2025', 140_000_000, 'Agen Contoh'), t('02/03/2025', 1_000_000, 'Lain')]
+  it('tanpa pendapatan: keberangkatan dari HPP, harga pendapatan kosong, Excel hanya Info dan HPP', () => {
+    const r = susunPax([], H, { hanyaHpp: true, totalHpp: 400_000_000 })
+    expect(r.hanyaHpp).toBe(true)
+    expect(r.keberangkatan[0]).toMatchObject({ pax: 10, hppPax: 28_000_000, harga: 0, totalHpp: 280_000_000, pendapatan: [] })
+    expect(r.capai.hpp).toBe(true)
+    expect(lembarPax(r, [], H).map(l => l.nama)).toEqual(['Info', 'HPP'])
+  })
+})
