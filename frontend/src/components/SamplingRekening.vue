@@ -119,6 +119,8 @@ function ubahTrx(b, t, kunci, v) {
 function tambahTerlewat(b, t) {
   const r = barisTerlewat(b.trx, b.info, t)
   if (!r) return
+  // Ditambahkan pengguna sesudah dicocokkan dengan dokumen asli: tidak lagi membuat status PERIKSA.
+  r.baris.manual = true
   b.trx = r.trx
   b.periksa = periksaRekening(b.trx, b.info)
 }
@@ -310,9 +312,9 @@ async function salin() {
                     </ul>
                     <span class="muted">Saldo putus berarti ada transaksi terlewat (mis. halaman terpotong saat scan; cek nomor urut baris di dokumen) atau angka salah baca. Tombol tambah baris hanya muncul bila baris itu membuat saldo awal + kredit − debit sama dengan saldo akhir di kop; selain itu cocokkan manual.</span>
                   </template>
-                  <div v-if="b.trx.some(x => x.ditambah)" class="small err">
+                  <div v-if="b.trx.some(x => x.ditambah && !x.manual)" class="small err">
                     Baris tidak ada di dokumen (terpotong/terlewat saat scan), ditambahkan otomatis karena sesuai saldo akhir dan total di kop. Cek dokumen asli:
-                    <ul><li v-for="(t, i) in b.trx.filter(x => x.ditambah)" :key="i">{{ t.tgl }} · {{ t.arah === 'K' ? 'kredit' : 'debit' }} {{ rupiah(t.nominal) }} · saldo {{ rupiah(t.saldo) }}</li></ul>
+                    <ul><li v-for="(t, i) in b.trx.filter(x => x.ditambah && !x.manual)" :key="i">{{ t.tgl }} · {{ t.arah === 'K' ? 'kredit' : 'debit' }} {{ rupiah(t.nominal) }} · saldo {{ rupiah(t.saldo) }}</li></ul>
                   </div>
                   <details v-if="b.koreksi" class="small">
                     <summary>{{ b.koreksi }} angka hasil OCR dikoreksi otomatis dari rantai saldo</summary>

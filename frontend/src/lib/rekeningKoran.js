@@ -924,7 +924,7 @@ export function periksaRekening(trx, info = {}) {
     cek.every(c => c.ok && !c.ragu)
   const lompat = nomorLompat(rows).map(l => (uangPasti ? { ...l, salahBaca: true } : l))
   // Baris yang ditambahkan dari selisih saldo tidak ada di scan: angkanya cocok, tapi dokumennya tidak lengkap.
-  const ditambah = rows.filter(t => t.ditambah)
+  const ditambah = rows.filter(t => t.ditambah && !t.manual)
   const masalah = putus.length || tanpaArah.length || cek.some(c => !c.ok) || lompat.some(l => !l.salahBaca) || ditambah.length
   return { status: masalah ? 'periksa' : diuji || cek.length ? 'cocok' : 'tak-teruji', diuji, cocok, putus, tanpaArah, cek, lompat, ditambah, totalK: K, totalD: D }
 }
@@ -1152,8 +1152,10 @@ export function betulTanggal(trx, info) {
   const dari = info?.dari, sampai = info?.sampai
   if (!dari || !sampai || dari.slice(3) !== sampai.slice(3)) return trx
   const a = tglKunci(dari), z = tglKunci(sampai), masuk = t => t?.tgl && tglKunci(t.tgl) >= a && tglKunci(t.tgl) <= z
+  // Deretan beberapa baris salah baca juga dibetulkan, asal sebelum dan sesudah deretan itu ada baris dalam periode.
+  const adaSebelum = i => trx.slice(0, i).some(masuk), adaSesudah = i => trx.slice(i + 1).some(masuk)
   return trx.map((t, i) => {
-    if (!t.tgl || masuk(t) || !masuk(trx[i - 1]) || !masuk(trx[i + 1])) return t
+    if (!t.tgl || masuk(t) || !adaSebelum(i) || !adaSesudah(i)) return t
     const baru = `${t.tgl.slice(0, 3)}${sampai.slice(3)}`
     return masuk({ tgl: baru }) ? { ...t, tgl: baru, tglTerbaca: t.tgl } : t
   })

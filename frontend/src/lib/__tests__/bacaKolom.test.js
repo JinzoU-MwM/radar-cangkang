@@ -217,6 +217,8 @@ describe('baris terlewat', () => {
     expect(r.baris).toMatchObject({ nominal: 10_000_000, arah: 'D', saldo: 40_000_000 })
     // Rantai saldo dan saldo akhir jadi cocok, tapi baris itu tidak ada di scan: tetap PERIKSA.
     expect(periksaRekening(r.trx, { saldoAwal: 51_000_000, saldoAkhir: 39_997_500 })).toMatchObject({ status: 'periksa', putus: [], ditambah: [r.baris] })
+    // Ditambahkan pengguna sesudah dicek ke dokumen asli: COCOK.
+    expect(periksaRekening(r.trx.map(t => (t === r.baris ? { ...t, manual: true } : t)), { saldoAwal: 51_000_000, saldoAkhir: 39_997_500 }).status).toBe('cocok')
     expect(barisTerlewat(trx, { saldoAwal: 51_000_000, saldoAkhir: 41_000_000 }, p.putus[0])).toBeNull()
     expect(barisTerlewat(trx, { saldoAwal: 51_000_000 }, p.putus[0])).toBeNull()
   })
@@ -291,6 +293,9 @@ describe('tanggal di luar periode kop', () => {
     expect(t.map(x => x.tgl)).toEqual(['29/09/2024', '30/09/2024', '30/09/2024', '01/10/2024'])
     expect(t[1].tglTerbaca).toBe('30/08/2024')
     expect(betulTanggal([tr('29/09/2024'), tr('30/08/2024')], { dari: '01/09/2024', sampai: '31/10/2024' })[1].tgl).toBe('30/08/2024')
+    // Deretan dua baris salah baca di tengah.
+    expect(betulTanggal([tr('26/09/2024'), tr('30/08/2024'), tr('30/08/2024'), tr('30/09/2024')], info).map(x => x.tgl))
+      .toEqual(['26/09/2024', '30/09/2024', '30/09/2024', '30/09/2024'])
   })
 })
 
