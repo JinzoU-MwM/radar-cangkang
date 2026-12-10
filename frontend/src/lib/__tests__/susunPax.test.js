@@ -1,0 +1,50 @@
+import { describe, expect, it } from 'vitest'
+import { susunPax, lembarPax, bulanKe, lapkeuDariExcel } from '../penggabungan.js'
+
+// Data fiktif: tiga bulan pembayaran, keberangkatan disusun di bulan sesudahnya.
+const P = [['10/01/2026', 150_000_000], ['20/01/2026', 170_000_000], ['05/02/2026', 200_000_000], ['18/02/2026', 130_000_000], ['03/03/2026', 12_345_678]]
+  .map(([tgl, nominal], id) => ({ id, tgl, nominal, ket: 'Transfer', nama: `Agen ${id}` }))
+const H = [['12/01/2026', 140_000_000], ['22/01/2026', 130_000_000], ['07/02/2026', 180_000_000], ['20/02/2026', 110_000_000]]
+  .map(([tgl, nominal], id) => ({ id, tgl, nominal, ket: 'Transfer', nama: `Vendor ${id}` }))
+
+describe('susunPax', () => {
+  it('menyusun keberangkatan yang memenuhi semua aturan per pax', () => {
+    const r = susunPax(P, H, { totalPendapatan: 1_000_000_000, totalHpp: 900_000_000 })
+    expect(r.keberangkatan.length).toBeGreaterThan(0)
+    const dipakai = new Set()
+    for (const k of r.keberangkatan) {
+      expect(k.pax).toBeGreaterThanOrEqual(10)
+      expect(k.harga % 1_000_000).toBe(0)
+      expect(k.harga).toBeGreaterThanOrEqual(29_000_000); expect(k.harga).toBeLessThanOrEqual(35_000_000)
+      expect(k.hppPax % 50_000).toBe(0)
+      expect(k.hppPax).toBeGreaterThanOrEqual(27_000_000); expect(k.hppPax).toBeLessThanOrEqual(33_000_000)
+      expect(k.harga - k.hppPax).toBeGreaterThanOrEqual(2_000_000)
+      expect(k.pendapatan.reduce((s, x) => s + x.nominal, 0)).toBe(k.pax * k.harga)
+      expect(k.hpp.reduce((s, x) => s + x.nominal, 0)).toBe(k.pax * k.hppPax)
+      for (const x of [...k.pendapatan, ...k.hpp]) { expect(bulanKe(x.tgl)).toBeLessThan(k.bulan); expect(dipakai.has(x)).toBe(false); dipakai.add(x) }
+    }
+    expect(new Set(r.keberangkatan.map(k => k.bulan)).size).toBe(r.keberangkatan.length)
+    expect(r.target.pendapatan).toBe(500_000_000)
+  })
+  it('pax yang dikunci dipakai apa adanya; 0 = bulan dilewati', () => {
+    const r = susunPax(P, H, { paxTetap: { [bulanKe('01/03/2026')]: 10 } })
+    const maret = r.keberangkatan.find(k => k.nama === 'Maret 2026')
+    expect(maret?.pax).toBe(10)
+    const r2 = susunPax(P, H, { paxTetap: { [bulanKe('01/03/2026')]: 0 } })
+    expect(r2.keberangkatan.some(k => k.nama === 'Maret 2026')).toBe(false)
+  })
+  it('Excel: sheet Pendapatan, HPP, Rekap, Info', () => {
+    const r = susunPax(P, H, { totalPendapatan: 1_000_000_000, totalHpp: 900_000_000 })
+    expect(lembarPax(r, P, H).map(l => l.nama)).toEqual(['Pendapatan', 'HPP', 'Rekap', 'Info'])
+  })
+})
+
+describe('lapkeuDariExcel', () => {
+  it('membaca total laporan keuangan dan persen target dari kotak pengaturan', () => {
+    const sheets = [
+      { sheet: 'Pendapatan', data: [['Tanggal', 'Remark', 'Credit', '', '', 'Pendapatan laporan keuangan 2025', 1_000_000_000], ['', '', '', '', '', 'Target sampel', 0.5]] },
+      { sheet: 'HPP', data: [['Tanggal', 'Remark', 'Debit', '', '', 'HPP laporan keuangan 2025', 900_000_000]] },
+    ]
+    expect(lapkeuDariExcel(sheets)).toEqual({ pendapatan: 1_000_000_000, hpp: 900_000_000, persen: 50 })
+  })
+})
