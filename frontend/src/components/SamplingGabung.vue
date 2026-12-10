@@ -188,10 +188,26 @@ const lapkeu = computed(() => {
   return { pendapatan: x.pendapatan || 0, hpp: x.hpp || 0, persen: x.persen || 0, asal: sumber.value === 'excel' ? namaBerkas.value : 'tab Rekening Koran' }
 })
 const opsiPax = () => ({ ...aturanPax, persen: lapkeu.value.persen || aturanPax.persen, totalPendapatan: lapkeu.value.pendapatan, totalHpp: lapkeu.value.hpp, paxTetap: { ...paxTetap } })
+// Dihitung di Web Worker (lib/susunPax.worker.js) supaya halaman tetap bisa dipakai; baris hasil dipetakan kembali
+// ke transaksi asli lewat id. Tombol Batal menghentikannya.
+let pekerja = null
+const polos = v => JSON.parse(JSON.stringify(v))
+function batalProses() { pekerja?.terminate(); pekerja = null; prosesPax.value = '' }
 function proses() {
+  batalProses()
   prosesPax.value = 'Menyusun keberangkatan…'
-  // Beri kesempatan layar menampilkan pesan dulu; pencarian bisa makan waktu beberapa detik.
-  setTimeout(() => { try { hasilPax.value = susunPax(trx.value, trxHpp.value, opsiPax()) } finally { prosesPax.value = '' } }, 30)
+  const P = trx.value, H = trxHpp.value
+  const idP = new Map(P.map(r => [r.id, r])), idH = new Map(H.map(r => [r.id, r]))
+  pekerja = new Worker(new URL('../lib/susunPax.worker.js', import.meta.url), { type: 'module' })
+  pekerja.onmessage = e => {
+    batalProses()
+    if (!e.data.ok) { err.value = e.data.pesan; return }
+    const h = e.data.hasil
+    for (const k of h.keberangkatan) { k.pendapatan = k.pendapatan.map(r => idP.get(r.id) || r); k.hpp = k.hpp.map(r => idH.get(r.id) || r) }
+    hasilPax.value = h
+  }
+  pekerja.onerror = e => { batalProses(); err.value = e.message || 'Penyusunan gagal.' }
+  pekerja.postMessage({ P: polos(P), H: polos(H), opsi: polos(opsiPax()) })
 }
 // Pax per bulan bisa dikunci (diisi) lalu Proses ulang; kosong = dipilih otomatis.
 function kunciPax(bulan, v) { if (v === '' || v == null) delete paxTetap[bulan]; else paxTetap[bulan] = Math.max(0, Math.round(Number(v) || 0)) }
@@ -261,7 +277,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
       </details>
       <div class="baris">
         <button type="button" class="utama" :disabled="!trx.length || !trxHpp.length || !!prosesPax" @click="proses">Proses</button>
-        <span v-if="prosesPax" class="small muted">{{ prosesPax }}</span>
+        <span v-if="prosesPax" class="small muted">{{ prosesPax }} <button type="button" class="link" @click="batalProses">Batal</button></span>
         <span v-else-if="!trxHpp.length && trx.length" class="small err">Belum ada transaksi HPP (sheet HPP di Excel, atau HPP di hasil tab Rekening Koran).</span>
       </div>
       <template v-if="hasilPax">
