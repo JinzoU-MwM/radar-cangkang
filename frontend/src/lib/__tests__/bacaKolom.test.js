@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { tabelDariItems, trxDariKolom } from '../bacaKolom.js'
 import { kataDariBaris, kemiringan } from '../ocrKata.js'
-import { koreksiSaldo, periksaRekening, barisTerlewat, lengkapiTerlewat, saldoTahun, cocokLapkeu, bacaRekening, susunBaris } from '../rekeningKoran.js'
+import { butirPeriksa, koreksiSaldo, periksaRekening, barisTerlewat, lengkapiTerlewat, saldoTahun, cocokLapkeu, bacaRekening, susunBaris } from '../rekeningKoran.js'
 import { trxDariPotongan } from '../bacaBerkas.js'
 
 // Potongan teks fiktif: kata { str, x, y (naik ke atas), w, h }, satu halaman.
@@ -138,6 +138,19 @@ describe('pembaca kolom: kasus OCR', () => {
     ]
     expect(trxDariKolom(items, { tahun: 2024 }).map(r => [r.tgl, r.arah, r.nominal])).toEqual([['02/01/2024', 'K', 27_800_000]])
   })
+  it('sel saldo tertimpa cap (tak terbaca) di tabel rata atas: baris tidak hilang atau tergabung', () => {
+    // Saldo hanya terbaca di 2 dari 5 baris bertanggal; tidak ada saldo yang berdiri di baris sendiri.
+    const items = [...hdr,
+      ...baris(480, [[45, '01-11-2024'], [200, 'TRF Dari A'], [470, '250,000,000.00'], [550, '255,975,736.56']]),
+      ...baris(470, [[45, '15.23'], [200, 'Group 9']]),
+      ...baris(455, [[45, '01-11-2024'], [200, 'TRF Dari B'], [470, '56,000,000.00'], [550, 'Cad']]),
+      ...baris(430, [[45, '01-11-2024'], [200, 'TRF Dari C'], [470, '25,000,000.00'], [550, 'a']]),
+      ...baris(405, [[45, '01-11-2024'], [200, 'Tarik Tunai'], [395, '2,000,000.00-'], [550, 'Lemp']]),
+      ...baris(380, [[45, '01-11-2024'], [200, 'Tarik Tunai'], [395, '500,000.00-'], [550, '334,475,736.56']]),
+    ]
+    expect(trxDariKolom(items, { tahun: 2024 }).map(r => [r.arah, r.nominal]))
+      .toEqual([['K', 250_000_000], ['K', 56_000_000], ['K', 25_000_000], ['D', 2_000_000], ['D', 500_000]])
+  })
   it('baris bersaldo tanpa tanggal terbaca menjadi transaksi baru bertanggal baris sebelumnya', () => {
     const items = [...hdr,
       ...baris(480, [[45, '31/05/2024'], [200, 'Bagi Hasil'], [470, '12,553.23'], [550, '29,166,018.38']]),
@@ -202,7 +215,8 @@ describe('baris terlewat', () => {
     const p = periksaRekening(trx, { saldoAwal: 51_000_000, saldoAkhir: 39_997_500 })
     const r = barisTerlewat(trx, { saldoAwal: 51_000_000, saldoAkhir: 39_997_500 }, p.putus[0])
     expect(r.baris).toMatchObject({ nominal: 10_000_000, arah: 'D', saldo: 40_000_000 })
-    expect(periksaRekening(r.trx, { saldoAwal: 51_000_000, saldoAkhir: 39_997_500 }).status).toBe('cocok')
+    // Rantai saldo dan saldo akhir jadi cocok, tapi baris itu tidak ada di scan: tetap PERIKSA.
+    expect(periksaRekening(r.trx, { saldoAwal: 51_000_000, saldoAkhir: 39_997_500 })).toMatchObject({ status: 'periksa', putus: [], ditambah: [r.baris] })
     expect(barisTerlewat(trx, { saldoAwal: 51_000_000, saldoAkhir: 41_000_000 }, p.putus[0])).toBeNull()
     expect(barisTerlewat(trx, { saldoAwal: 51_000_000 }, p.putus[0])).toBeNull()
   })
@@ -216,7 +230,7 @@ describe('lengkapi baris terlewat otomatis', () => {
     const t = lengkapiTerlewat(trx, info)
     expect(t).toHaveLength(3)
     expect(t[1]).toMatchObject({ ditambah: true, nominal: 10_000_000, arah: 'D' })
-    expect(periksaRekening(t, info).status).toBe('cocok')
+    expect(periksaRekening(t, info)).toMatchObject({ status: 'periksa', putus: [], ditambah: [t[1]] })
   })
   it('tidak ditambahkan bila total kop tidak cocok (satu saldo salah baca, bukan baris hilang)', () => {
     const trx = [tr(1_000_000, 'D', 50_000_000), tr(500_000, 'D', 59_500_000), tr(2_500, 'D', 49_497_500)]
@@ -237,13 +251,27 @@ describe('nomor urut baris', () => {
     expect(p.status).toBe('periksa')
     const q = periksaRekening([tr(1, 100, 'K', 1100), tr(2, 100, 'K', 1200), tr(8, 100, 'K', 1300), tr(4, 100, 'K', 1400)], { saldoAwal: 1000 })
     expect(q.lompat).toEqual([])
+    // Nomor salah baca sesudah baris bernomor tak terbaca: "3, -, -, -, 4 (7), 8" bukan lompatan; baris hilang sesudah
+    // baris tak terbaca tetap terdeteksi.
+    const tb = (no, s) => tr(no, 100, 'K', s)
+    expect(periksaRekening([tb(2, 1100), tb(3, 1200), tb(undefined, 1300), tb(undefined, 1400), tb(undefined, 1500), tb(4, 1600), tb(8, 1700), tb(9, 1800)], { saldoAwal: 1000 }).lompat).toEqual([])
+    expect(periksaRekening([tb(2, 1100), tb(undefined, 1200), tb(4, 1300), tb(6, 1400), tb(7, 1500)], { saldoAwal: 1000 }).lompat).toMatchObject([{ dari: 4, ke: 6 }])
+  })
+  it('lompatan nomor tidak membuat PERIKSA bila rantai saldo, saldo akhir, dan total kop cocok persis', () => {
+    const trx = [tr(1, 100, 'K', 1100), tr(2, 100, 'K', 1200), tr(3, 100, 'K', 1300), tr(4, 100, 'K', 1400), tr(8, 100, 'K', 1500), tr(9, 100, 'K', 1600)]
+    const p = periksaRekening(trx, { saldoAwal: 1000, saldoAkhir: 1600, totalK: 600, totalD: 0 })
+    expect(p.lompat).toMatchObject([{ dari: 4, ke: 8, salahBaca: true }])
+    expect(p.status).toBe('cocok')
+    expect(butirPeriksa(p).at(-1)).toMatchObject({ ok: true })
+    // Total kop tidak cocok (baris memang hilang): tetap PERIKSA.
+    expect(periksaRekening(trx, { saldoAwal: 1000, saldoAkhir: 1600, totalK: 700, totalD: 100 }).status).toBe('periksa')
   })
   it('baris yang ditambahkan dari selisih saldo mengisi lompatan', () => {
     const trx = [tr(1, 100, 'K', 1100), tr(2, 100, 'K', 1200), tr(4, 100, 'K', 1400), tr(5, 100, 'K', 1500)]
     const info = { saldoAwal: 1000, saldoAkhir: 1500, totalK: 500, totalD: 0 }
     const t = lengkapiTerlewat(trx, info)
     expect(t).toHaveLength(5)
-    expect(periksaRekening(t, info)).toMatchObject({ status: 'cocok', lompat: [] })
+    expect(periksaRekening(t, info)).toMatchObject({ status: 'periksa', putus: [], lompat: [] })
   })
 })
 

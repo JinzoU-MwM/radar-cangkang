@@ -247,7 +247,10 @@ export function tabelDariItems(items, { tahun = null } = {}) {
     // Tata letak rata atas (tanggal dan saldo sebaris): transaksi = baris bertanggal + baris rapat di bawahnya.
     // Tata letak rata tengah (sel isi di tengah, tanggal di atas, saldo di baris tengah): tiap baris ikut saldo
     // terdekat.
-    const rataTengah = iSaldo >= 0 && bertgl.length >= 2 && bertgl.filter(d => d.saldo).length < bertgl.length * 0.6
+    // Rata tengah hanya bila saldo memang berdiri di baris sendiri: sel saldo yang tertimpa cap/coretan (tak terbaca)
+    // pada tabel rata atas tidak boleh membuat baris-baris bertanggal ditempelkan ke saldo terdekat.
+    const rataTengah = iSaldo >= 0 && bertgl.length >= 2 && bertgl.filter(d => d.saldo).length < bertgl.length * 0.6 &&
+      data.filter(d => d?.saldo && !d.tgl).length >= bertgl.length * 0.5
     if (rataTengah) {
       const jangkar = data.filter(d => d?.saldo).map(d => ({ y: d.y, cells: kolom.map(() => '') }))
       for (const d of data) {

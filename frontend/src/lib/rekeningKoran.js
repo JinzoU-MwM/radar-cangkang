@@ -918,9 +918,15 @@ export function periksaRekening(trx, info = {}) {
   const cA = cek.find(c => c.k === 'akhir'), tot = cek.filter(c => c.k !== 'akhir')
   if (cA && !cA.ok && !putus.length && tot.length === 2 && tot.every(c => c.ok && !c.ragu))
     Object.assign(cA, { ok: true, ragu: 'mirip' })
-  const lompat = nomorLompat(rows)
-  const masalah = putus.length || tanpaArah.length || cek.some(c => !c.ok) || lompat.length
-  return { status: masalah ? 'periksa' : diuji || cek.length ? 'cocok' : 'tak-teruji', diuji, cocok, putus, tanpaArah, cek, lompat, totalK: K, totalD: D }
+  // Nomor urut yang melompat padahal rantai saldo nyambung penuh dan saldo akhir serta total kop cocok persis: tidak ada
+  // baris yang hilang (baris hilang pasti memutus rantai atau total), jadi nomornya yang salah baca OCR.
+  const uangPasti = !putus.length && !tanpaArah.length && cek.some(c => c.k === 'akhir') && cek.some(c => c.k !== 'akhir') &&
+    cek.every(c => c.ok && !c.ragu)
+  const lompat = nomorLompat(rows).map(l => (uangPasti ? { ...l, salahBaca: true } : l))
+  // Baris yang ditambahkan dari selisih saldo tidak ada di scan: angkanya cocok, tapi dokumennya tidak lengkap.
+  const ditambah = rows.filter(t => t.ditambah)
+  const masalah = putus.length || tanpaArah.length || cek.some(c => !c.ok) || lompat.some(l => !l.salahBaca) || ditambah.length
+  return { status: masalah ? 'periksa' : diuji || cek.length ? 'cocok' : 'tak-teruji', diuji, cocok, putus, tanpaArah, cek, lompat, ditambah, totalK: K, totalD: D }
 }
 
 // Jarak edit antar-digit dua angka (dalam sen): salah baca OCR biasanya satu-dua digit (2↔8, 5↔6, 9↔0) atau satu
@@ -1063,7 +1069,10 @@ function nomorLompat(rows) {
   for (let k = 1; k < ada.length; k++) {
     const a = ada[k - 1], b = ada[k], hilang = b.t.no - a.t.no - 1
     if (hilang < 1 || hilang > 20) continue
-    const urutKiri = k < 2 || ada[k - 2].t.no === a.t.no - 1, urutKanan = k + 1 >= ada.length || ada[k + 1].t.no === b.t.no + 1
+    // Urut dengan tetangga: selisih nomor sama dengan selisih posisi baris (baris bernomor tak terbaca ikut dihitung),
+    // jadi "3, -, -, -, 4, 8" (7 terbaca 4) bukan lompatan.
+    const urut = (x, y) => y.t.no > x.t.no && y.t.no - x.t.no === y.i - x.i
+    const urutKiri = k < 2 || urut(ada[k - 2], a), urutKanan = k + 1 >= ada.length || urut(b, ada[k + 1])
     if (!urutKiri || !urutKanan) continue
     // Baris di antaranya yang nomornya tak terbaca (atau ditambahkan dari selisih saldo) tetap mengisi lompatan.
     const diisi = b.i - a.i - 1
@@ -1088,7 +1097,11 @@ export function butirPeriksa(p) {
     out.push({ teks: `${nama}: ${teks}`, ok: c.ok })
   }
   if (p.tanpaArah.length) out.push({ teks: `${p.tanpaArah.length} transaksi arah tak terbaca`, ok: false })
-  for (const l of p.lompat || []) out.push({ teks: `Nomor baris melompat ${l.dari} → ${l.ke}: ${l.hilang} baris tidak terbaca/terpotong (sebelum ${l.tgl})`, ok: false })
+  if (p.ditambah?.length) out.push({ teks: `${p.ditambah.length} baris tidak ada di scan (ditambahkan dari selisih saldo; cek dokumen asli)`, ok: false })
+  for (const l of p.lompat || []) {
+    out.push(l.salahBaca ? { teks: `Nomor baris melompat ${l.dari} → ${l.ke} (sebelum ${l.tgl}), tetapi saldo dan total kop cocok: nomor salah baca`, ok: true }
+      : { teks: `Nomor baris melompat ${l.dari} → ${l.ke}: ${l.hilang} baris tidak terbaca/terpotong (sebelum ${l.tgl})`, ok: false })
+  }
   return out
 }
 // Ringkasan satu baris untuk kepala Notepad dan daftar berkas.
