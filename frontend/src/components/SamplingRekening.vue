@@ -204,7 +204,8 @@ const bagian = computed(() => {
     const persen = pakai ? Number(persenTeks) || 0 : null
     const target = pakai ? total * persen / 100 : 0
     const layak = semua.value.filter(r => r.bagian === bag)
-    const tambah = kecil.value.filter(r => r.bagian === bag)
+    // HPP mengikuti nominal minimal apa adanya (permintaan tim 10 Des 2026); mutasi kecil satu nama hanya untuk pendapatan.
+    const tambah = bag === 'pendapatan' ? kecil.value.filter(r => r.bagian === bag) : []
     return { total, persen, target, semua: !pakai, layak: layak.reduce((s, r) => s + r.nominal, 0), nLayak: layak.length, rows: urutkan(pilihPerNama(layak, tambah, target), urut.value) }
   }
   const lb = semua.value.filter(r => r.bagian === 'beban')
