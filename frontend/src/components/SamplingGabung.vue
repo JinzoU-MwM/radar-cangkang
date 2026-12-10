@@ -181,9 +181,17 @@ const trxHpp = computed(() => sumber.value === 'tab' ? trxDariHasil(props.hasil,
 const aturanPax = reactive({ ...PAX }), paxTetap = reactive({}), hasilPax = ref(null), prosesPax = ref('')
 // Agen: HPP dikelompokkan per nama di transaksi; tiap keberangkatan dari satu nama dengan harga sesuai jenisnya
 // (agen umroh, hotel, tiket). Jenis per nama ditebak lalu bisa diganti; aturan hotel/tiket punya isian sendiri.
-const perNama = ref(false), namaJenis = reactive({}), hanyaHpp = ref(false)
+// Pilihan jenis per nama diingat di browser ini (localStorage) dan jadi bawaan untuk unggahan berikutnya.
+const SIMPAN_JENIS = 'radar.sampling.namaJenis'
+const perNama = ref(false), hanyaHpp = ref(false)
+const namaJenis = reactive((() => { try { return JSON.parse(localStorage.getItem(SIMPAN_JENIS) || '{}') } catch { return {} } })())
+watch(namaJenis, v => { try { localStorage.setItem(SIMPAN_JENIS, JSON.stringify(v)) } catch { /* penyimpanan penuh: pilihan tetap dipakai sesi ini */ } }, { deep: true })
+function lupakanJenis() { for (const k of Object.keys(namaJenis)) delete namaJenis[k] }
 const aturanLain = reactive(Object.fromEntries(Object.entries(PAX_JENIS).map(([j, a]) => [j, { ...a }])))
 const daftarNama = computed(() => namaHpp(trxHpp.value, namaJenis))
+// Centang per nama menyala sendiri setiap data HPP berganti bila ada nama berjenis hotel/tiket (mis. PT Delta Cipta),
+// dan mati bila semuanya agen umroh (mis. PT Bin Umar Haromain). Sesudahnya tetap bisa diubah manual.
+watch(trxHpp, () => { perNama.value = daftarNama.value.some(x => x.jenis !== 'umroh' && x.jenis !== 'abaikan') })
 const ATURAN_LAIN = [['hargaMin', 'Pendapatan per pax terendah'], ['hargaMaks', 'Pendapatan per pax tertinggi'], ['kelipatanHarga', 'Kelipatan pendapatan'],
   ['hppMin', 'HPP per pax terendah'], ['hppMaks', 'HPP per pax tertinggi'], ['kelipatanHpp', 'Kelipatan HPP'], ['selisih', 'Selisih minimal']]
 // Aturan versi 2 dikelompokkan seperti PENGATURAN lembar kerja tim: Pendapatan, HPP, dan Umroh (keberangkatan).
@@ -309,7 +317,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
             </tbody>
           </table>
         </div>
-        <p class="small muted">Jenis ditebak dari kategori, nama, dan keterangan. Nama bertanda "perlu dicek" belum ada petunjuknya: cek dulu PT/nama itu untuk apa, lalu pilih jenisnya (atau Tidak dipakai).</p>
+        <p class="small muted">Jenis ditebak dari kategori, nama, dan keterangan. Nama bertanda "perlu dicek" belum ada petunjuknya: cek dulu PT/nama itu untuk apa, lalu pilih jenisnya (atau Tidak dipakai). Pilihan jenis disimpan di browser ini dan dipakai lagi untuk unggahan berikutnya<template v-if="Object.keys(namaJenis).length"> ({{ Object.keys(namaJenis).length }} nama tersimpan, <button type="button" class="link" @click="lupakanJenis">hapus pilihan tersimpan</button>)</template>.</p>
         <details class="small">
           <summary>Aturan hotel, tiket, serta tiket &amp; hotel</summary>
           <div class="kelompok-aturan">
