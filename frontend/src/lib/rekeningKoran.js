@@ -885,14 +885,21 @@ export function periksaRekening(trx, info = {}) {
     const harap = info.saldoAwal + K - D
     cek.push({ k: 'akhir', ok: Math.abs(harap - info.saldoAkhir) < 1, hitung: harap, tertulis: info.saldoAkhir })
   }
-  // Total di kop yang tidak selaras dengan saldo awal/akhir kop sendiri berarti angka kop salah baca (OCR): bila saldo
-  // akhir cocok, cek total diabaikan (ditandai ragu) supaya tidak dianggap masalah.
-  const kopRagu = [info?.saldoAwal, info?.saldoAkhir, info?.totalK, info?.totalD].every(v => v != null) &&
-    Math.abs(info.saldoAwal + info.totalK - info.totalD - info.saldoAkhir) >= 1 && cek[0]?.ok
+  // Total di kop yang salah baca OCR: kop tidak selaras dengan dirinya sendiri (saldo awal + total kredit - total debit
+  // ≠ saldo akhir kop, atau saldo transaksi terakhir bila saldo akhir kop tak terbaca) padahal semua transaksi nyambung.
+  // Total yang mirip angka terbaca (beda 1-2 digit, atau digit kop terpotong) dianggap salah baca, bukan masalah.
+  // Kop yang selaras dengan dirinya sendiri dipercaya: selisihnya tetap masalah (mis. baris terpotong di scan).
+  const ujung = info?.saldoAkhir ?? (putus.length ? null : [...trx].reverse().find(t => t.saldo != null)?.saldo)
+  const kopRagu = !putus.length && [info?.saldoAwal, ujung, info?.totalK, info?.totalD].every(v => v != null) &&
+    Math.abs(info.saldoAwal + info.totalK - info.totalD - ujung) >= 1 && (cek[0]?.ok ?? true)
+  // Desimal kop sering hilang saat dibaca: dibandingkan juga per rupiah.
+  const miripKop = (hitung, kop) => bedaAngka(hitung, kop) <= 2 || bedaTeks(String(Math.trunc(Math.abs(hitung))), String(Math.trunc(Math.abs(kop)))) <= 2 ||
+    (digitSen(kop).replace(/0+$/, '').length >= 6 && digitSen(hitung).startsWith(digitSen(kop).replace(/0+$/, '')))
   for (const [k, hitung, tertulis] of [['kredit', K, info?.totalK], ['debit', D, info?.totalD]]) {
     if (tertulis == null) continue
     const ok = Math.abs(hitung - tertulis) < 1
-    cek.push({ k, ok: ok || kopRagu, ragu: !ok && kopRagu, hitung, tertulis })
+    const ragu = !ok && kopRagu && miripKop(hitung, tertulis)
+    cek.push({ k, ok: ok || ragu, ragu, hitung, tertulis })
   }
   const masalah = putus.length || tanpaArah.length || cek.some(c => !c.ok)
   return { status: masalah ? 'periksa' : diuji || cek.length ? 'cocok' : 'tak-teruji', diuji, cocok, putus, tanpaArah, cek, totalK: K, totalD: D }
@@ -1001,7 +1008,7 @@ export function ringkasPeriksa(p) {
   if (!p) return ''
   const bagian = []
   if (p.diuji) bagian.push(`saldo nyambung ${p.cocok}/${p.diuji} baris`)
-  for (const c of p.cek) bagian.push(`${NAMA_CEK[c.k]} ${c.ragu ? `tidak dicek (angka kop ${rupiah(c.tertulis)} tidak selaras dengan saldo kop, kemungkinan salah baca)` : c.ok ? 'cocok' : `TIDAK cocok (terbaca ${rupiah(c.hitung)}, tercetak ${rupiah(c.tertulis)})`}`)
+  for (const c of p.cek) bagian.push(`${NAMA_CEK[c.k]} ${c.ragu ? `cocok dengan rantai saldo ${rupiah(c.hitung)} (angka kop terbaca ${rupiah(c.tertulis)}, kemungkinan salah baca)` : c.ok ? 'cocok' : `TIDAK cocok (terbaca ${rupiah(c.hitung)}, tercetak ${rupiah(c.tertulis)})`}`)
   if (p.tanpaArah.length) bagian.push(`${p.tanpaArah.length} transaksi arah tak terbaca`)
   if (!bagian.length) return 'saldo per baris tidak tercetak, kesinambungan tidak bisa diperiksa'
   return (p.status === 'cocok' ? 'COCOK: ' : 'PERIKSA: ') + bagian.join('; ')
