@@ -148,3 +148,22 @@ describe('invoice', () => {
     expect([b.tgl, b.nomor]).toEqual(['06/04/2025', 'INV/002/IV/2025'])
   })
 })
+
+describe('kop berbingkai', () => {
+  it('isi diletakkan di dalam bingkai, di bawah kop dan di atas footer dalam bingkai', async () => {
+    const { bacaKop } = await import('../invoicePdf.js')
+    const w = 1000, h = 1414
+    // Watermark membuat semua baris bertinta; bingkai garis di y 220 dan 1320, garis tegak x 80 dan 920 (2 px);
+    // footer teks di 1250-1300 di dalam bingkai.
+    const baris = Array(h).fill(true), kolom = Array(w).fill(true)
+    const gb = Array.from({ length: h }, (_, y) => (y === 220 || y === 221 || y === 1320 || y === 1321 ? 840 : (y > 220 && y < 1320 ? 4 : 0) + (y >= 1250 && y < 1300 ? 60 : 0)))
+    const gk = Array.from({ length: w }, (_, x) => (x === 80 || x === 81 || x === 919 || x === 920 ? 1100 : 0))
+    const k = bacaKop(baris, kolom, { baris: gb, kolom: gk })
+    expect(k).toEqual({ mode: 'halaman', atas: Math.ceil((221 / h) * 297 + 5), bawah: Math.floor((1250 / h) * 297 - 5),
+      kiri: Math.ceil((81 / w) * 210 + 4), kanan: Math.floor((919 / w) * 210 - 4) })
+  })
+  it('tanpa data piksel gelap, ruang isi yang terlalu sempit kembali ke tepi bawaan', async () => {
+    const { bacaKop } = await import('../invoicePdf.js')
+    expect(bacaKop(Array(1414).fill(true), Array(1000).fill(true))).toEqual({ mode: 'halaman', atas: 40, bawah: 283 })
+  })
+})
