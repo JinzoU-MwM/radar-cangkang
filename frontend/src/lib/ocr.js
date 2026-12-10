@@ -76,20 +76,17 @@ async function bacaKanvas(w, kanvas, { page = 1, skala = 1, tinggi = null, telit
   kata = kata.filter(k => !(k.y <= batas[0] && k.y >= batas.at(-1) && k.x >= x0 && k.x <= x1))
   // Cara cepat: tiap kolom sebagai satu blok. Cara teliti (dipanggil ulang dengan `teliti` hanya bila hasil cepat
   // tidak cocok dengan rantai saldo): tiap sel kolom angka/tanggal dibaca sendiri-sendiri, kolom lain tetap per blok.
+  // Mode segmentasi tidak diubah: bawaan pekerja tesseract.js sudah 6 (satu blok), cocok untuk kotak kolom. Mengubahnya
+  // ke mode lain di sini akan terbawa ke halaman/berkas berikutnya yang memakai pekerja yang sama.
   const kotak = kotakKolom(garis), perKolom = []
-  try {
-    await w.setParameters({ tessedit_pageseg_mode: '6' })
-    for (const [j, r] of kotak.entries()) {
-      if (!teliti?.includes(j) || r.width < 10) { perKolom.push(await baca(r)); continue }
-      const isi = []
-      for (let i = 0; i + 1 < garis.datar.length; i++) {
-        const top = garis.datar[i] + 3, height = garis.datar[i + 1] - garis.datar[i] - 6
-        if (height >= 10) isi.push(...await baca({ left: r.left, top, width: r.width, height }))
-      }
-      perKolom.push(isi)
+  for (const [j, r] of kotak.entries()) {
+    if (!teliti?.includes(j) || r.width < 10) { perKolom.push(await baca(r)); continue }
+    const isi = []
+    for (let i = 0; i + 1 < garis.datar.length; i++) {
+      const top = garis.datar[i] + 3, height = garis.datar[i + 1] - garis.datar[i] - 6
+      if (height >= 10) isi.push(...await baca({ left: r.left, top, width: r.width, height }))
     }
-  } finally {
-    await w.setParameters({ tessedit_pageseg_mode: '3' })
+    perKolom.push(isi)
   }
   const pita = pecahBaris(batas, perKolom.flat()), atas = atasTiapBaris(perKolom.flat(), pita)
   const hasil = [...kata, ...perKolom.flatMap(k => ratakanSel(k, pita, atas))]

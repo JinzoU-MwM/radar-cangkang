@@ -38,7 +38,7 @@ export function trxDariPotongan(items, { ocr = false } = {}) {
 const hasilPotongan = items => {
   const { trx, info } = trxDariPotongan(items, { ocr: true })
   const p = periksaRekening(trx, info)
-  return { skor: nilai(trx, info) + p.cek.filter(c => c.ok && !c.ragu).length * 5 - (p.lompat?.length || 0) * 3, cocok: p.status === 'cocok' }
+  return { skor: nilai(trx, info) + p.cek.filter(c => c.ok && !c.ragu).length * 5 - (p.lompat?.filter(l => !l.salahBaca).length || 0) * 3, cocok: p.status === 'cocok' }
 }
 export async function pilihHalaman(halaman, lapor) {
   const pilih = halaman.map(h => h.dasar)
