@@ -1133,8 +1133,12 @@ const sisip = (trx, p) => {
   if (i < 0 || Math.abs(p.selisih) < 0.01) return null
   const nominal = Math.round(Math.abs(p.selisih) * 100) / 100, arah = p.selisih > 0 ? 'K' : 'D'
   const sebelum = p.harap - (p.asal.arah === 'K' ? p.asal.nominal : -p.asal.nominal)
+  // Nomor urut sesudah baris sebelumnya; tanggal antara baris sebelumnya dan baris putus (awalnya tanggal baris
+  // sebelumnya, bisa diubah pengguna).
+  const lalu = trx[i - 1], no = Number.isInteger(lalu?.no) ? lalu.no + 1 : Number.isInteger(p.asal.no) ? p.asal.no - 1 : undefined
   const baris = { ...p.asal, ket: '(baris tidak ada di dokumen; ditambahkan dari selisih saldo)', nominal, arah,
-    saldo: Math.round((sebelum + p.selisih) * 100) / 100, koreksi: undefined, no: undefined, ditambah: true }
+    saldo: Math.round((sebelum + p.selisih) * 100) / 100, koreksi: undefined, no, tgl: lalu?.tgl || p.asal.tgl,
+    tglSampai: p.asal.tgl, ditambah: true }
   return { trx: [...trx.slice(0, i), baris, ...trx.slice(i)], baris }
 }
 const cocokAkhir = (trx, info) => { const a = periksaRekening(trx, info).cek.find(c => c.k === 'akhir'); return !!a?.ok && !a.ragu }
@@ -1145,19 +1149,16 @@ export function barisTerlewat(trx, info, p) {
 }
 // Baris putus ditambahkan otomatis bila hasilnya sama dengan saldo akhir kop (dan rantai saldo jadi nyambung);
 // bila tidak, transaksi dikembalikan apa adanya supaya tetap ditandai PERIKSA.
-// Tanggal salah baca OCR satu digit bulan (30-09 terbaca 30/08): transaksi di tengah rekening koran satu bulan yang
-// tanggalnya di luar periode kop, padahal baris sebelum dan sesudahnya di dalam periode, dipindah ke bulan periode.
-// Transaksi di ujung (dicetak sesudah periode) dibiarkan.
+// Rekening koran satu bulan (mutasi September isinya September): bulan dan tahun tiap transaksi diambil dari periode
+// kop, dari hasil OCR hanya harinya (dibatasi akhir bulan). Bulan hasil OCR bisa salah baca (30-09 terbaca 30/08).
 export function betulTanggal(trx, info) {
   const dari = info?.dari, sampai = info?.sampai
   if (!dari || !sampai || dari.slice(3) !== sampai.slice(3)) return trx
-  const a = tglKunci(dari), z = tglKunci(sampai), masuk = t => t?.tgl && tglKunci(t.tgl) >= a && tglKunci(t.tgl) <= z
-  // Deretan beberapa baris salah baca juga dibetulkan, asal sebelum dan sesudah deretan itu ada baris dalam periode.
-  const adaSebelum = i => trx.slice(0, i).some(masuk), adaSesudah = i => trx.slice(i + 1).some(masuk)
-  return trx.map((t, i) => {
-    if (!t.tgl || masuk(t) || !adaSebelum(i) || !adaSesudah(i)) return t
-    const baru = `${t.tgl.slice(0, 3)}${sampai.slice(3)}`
-    return masuk({ tgl: baru }) ? { ...t, tgl: baru, tglTerbaca: t.tgl } : t
+  const bulan = sampai.slice(3), akhir = +sampai.slice(0, 2)
+  return trx.map(t => {
+    if (!t.tgl || t.tgl.slice(3) === bulan) return t
+    const hari = Math.min(+t.tgl.slice(0, 2) || 1, akhir)
+    return { ...t, tgl: `${String(hari).padStart(2, '0')}/${bulan}`, tglTerbaca: t.tgl }
   })
 }
 export function lengkapiTerlewat(trx, info) {

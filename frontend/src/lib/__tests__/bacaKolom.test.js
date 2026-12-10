@@ -215,6 +215,10 @@ describe('baris terlewat', () => {
     const p = periksaRekening(trx, { saldoAwal: 51_000_000, saldoAkhir: 39_997_500 })
     const r = barisTerlewat(trx, { saldoAwal: 51_000_000, saldoAkhir: 39_997_500 }, p.putus[0])
     expect(r.baris).toMatchObject({ nominal: 10_000_000, arah: 'D', saldo: 40_000_000 })
+    // Nomor dan tanggal dari baris sebelumnya; batas atas tanggal dari baris putus.
+    const bern = [{ ...trx[0], no: 60, tgl: '26/09/2024' }, { ...trx[1], no: 62, tgl: '30/09/2024' }]
+    const q = periksaRekening(bern, { saldoAwal: 51_000_000, saldoAkhir: 39_997_500 })
+    expect(barisTerlewat(bern, { saldoAwal: 51_000_000, saldoAkhir: 39_997_500 }, q.putus[0]).baris).toMatchObject({ no: 61, tgl: '26/09/2024', tglSampai: '30/09/2024' })
     // Rantai saldo dan saldo akhir jadi cocok, tapi baris itu tidak ada di scan: tetap PERIKSA.
     expect(periksaRekening(r.trx, { saldoAwal: 51_000_000, saldoAkhir: 39_997_500 })).toMatchObject({ status: 'periksa', putus: [], ditambah: [r.baris] })
     // Ditambahkan pengguna sesudah dicek ke dokumen asli: COCOK.
@@ -288,9 +292,10 @@ describe('nomor urut tak terbaca', () => {
 describe('tanggal di luar periode kop', () => {
   const tr = tgl => ({ tgl, ket: 'uji', nominal: 100, arah: 'K', saldo: 1000 })
   const info = { dari: '01/09/2024', sampai: '30/09/2024' }
-  it('bulan salah baca di tengah rekening koran dipindah ke bulan periode; ujung sesudah periode dibiarkan', () => {
+  it('rekening koran satu bulan: semua tanggal di luar bulan itu dipindah ke bulan periode', () => {
     const t = betulTanggal([tr('29/09/2024'), tr('30/08/2024'), tr('30/09/2024'), tr('01/10/2024')], info)
-    expect(t.map(x => x.tgl)).toEqual(['29/09/2024', '30/09/2024', '30/09/2024', '01/10/2024'])
+    expect(t.map(x => x.tgl)).toEqual(['29/09/2024', '30/09/2024', '30/09/2024', '01/09/2024'])
+    expect(betulTanggal([tr('31/08/2024')], info)[0].tgl).toBe('30/09/2024')
     expect(t[1].tglTerbaca).toBe('30/08/2024')
     expect(betulTanggal([tr('29/09/2024'), tr('30/08/2024')], { dari: '01/09/2024', sampai: '31/10/2024' })[1].tgl).toBe('30/08/2024')
     // Deretan dua baris salah baca di tengah.
