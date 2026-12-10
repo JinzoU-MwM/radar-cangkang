@@ -669,7 +669,7 @@ function jangkauan(semua, satuan, batas) {
 // HPP per nama (agen/vendor) untuk versi 2: nama di transaksi menentukan jenisnya. Agen umroh (mis. Sugianto) memakai
 // harga HPP umroh, vendor hotel (mis. Tom Valasindo) harga hotel, maskapai/kategori tiket (mis. Garuda) harga tiket.
 // Jenis bawaan ditebak dari kategori/nama/keterangan; tim bisa menggantinya per nama di layar.
-export const JENIS_PAX = { umroh: 'Umroh', hotel: 'Hotel', tiket: 'Tiket', tikethotel: 'Tiket & Hotel', gabungan: 'Tiket + Hotel' }
+export const JENIS_PAX = { umroh: 'Umroh', hotel: 'Hotel', tiket: 'Tiket', gabungan: 'Tiket + Hotel' }
 // Rentang HPP per pax keberangkatan menurut jenis HPP-nya (null = aturan umroh). Pendapatan selalu aturan umroh.
 // "gabungan" = HPP dari satu vendor tiket ditambah satu vendor hotel: rentangnya jumlah keduanya.
 export function rentangHpp(jenis, aturan = {}) {
@@ -680,11 +680,13 @@ export function rentangHpp(jenis, aturan = {}) {
 const RX_TIKET = /\b(tiket|ticket|tkt|pesawat|lion|oman|flight|airlines?|airways|maskapai|aviasi|aviation|garuda|lion ?air|citilink|batik ?air|super ?air ?jet|sriwijaya|saudia|emirates|qatar|etihad|air ?asia|oman ?air|turkish|scoot|flynas)\b/i
 const RX_UMROH = /\b(umr[ao]h?|haji|travel|tour|wisata|tours)\b/i
 const RX_HOTEL = /\b(hotel|hotels|resort|penginapan|akomodasi|rooms?|hilton|marriott|movenpick|swissotel|pullman|novotel|sheraton|hyatt|fairmont|anjum|zamzam|elaf)\b/i
-export const kunciNamaPax = r => String(r?.nama || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\b(pt|cv)\b/g, ' ').replace(/\s+/g, ' ').trim() || '(tanpa nama)'
+export const jenisSimpan = v => v === 'tikethotel' ? 'umroh' : v // pilihan lama "Tiket & Hotel" (sudah dihapus)
+const kunciNamaPax = r => String(r?.nama || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\b(pt|cv)\b/g, ' ').replace(/\s+/g, ' ').trim() || '(tanpa nama)'
 export function tebakJenis(r) {
   const t = `${r?.kategori || ''} ${r?.nama || ''} ${r?.ket || ''}`
   const tk = RX_TIKET.test(t), ht = RX_HOTEL.test(t)
-  return tk && ht ? 'tikethotel' : tk ? 'tiket' : ht ? 'hotel' : 'umroh'
+  // Vendor yang menjual tiket dan hotel sekaligus = paket, diperlakukan seperti agen umroh.
+  return tk && ht ? 'umroh' : tk ? 'tiket' : ht ? 'hotel' : 'umroh'
 }
 // Daftar nama HPP: { kunci, nama, n, total, jenis, cek } urut dari total terbesar. namaJenis = pilihan tim { kunci: jenis }
 // ('abaikan' = tidak dipakai). cek = jenisnya hanya tebakan bawaan (tidak ada petunjuk tiket/hotel/umroh), perlu dicek
@@ -698,7 +700,7 @@ export function namaHpp(hpp, namaJenis = {}) {
     if (t !== 'umroh' || RX_UMROH.test(`${r.kategori || ''} ${r.nama || ''} ${r.ket || ''}`)) x.petunjuk = true
     g.set(k, x)
   }
-  return [...g.values()].map(({ tebak, petunjuk, ...x }) => ({ ...x, jenis: namaJenis[x.kunci] || Object.entries(tebak).sort((a, b) => b[1] - a[1])[0][0], cek: !namaJenis[x.kunci] && !petunjuk }))
+  return [...g.values()].map(({ tebak, petunjuk, ...x }) => ({ ...x, jenis: jenisSimpan(namaJenis[x.kunci]) || Object.entries(tebak).sort((a, b) => b[1] - a[1])[0][0], cek: !namaJenis[x.kunci] && !petunjuk }))
     .sort((a, b) => b.total - a.total)
 }
 // Aturan bawaan tiket dan hotel: batas minimal dari tim (tiket Rp15 juta, hotel Rp12 juta per pax); sisanya diisi di layar.
@@ -707,8 +709,6 @@ export function namaHpp(hpp, namaJenis = {}) {
 export const PAX_JENIS = {
   hotel: { hargaMin: 16_000_000, hargaMaks: 17_000_000, kelipatanHarga: 1_000_000, hppMin: 12_000_000, hppMaks: 15_000_000, kelipatanHpp: 50_000, selisih: 2_000_000 },
   tiket: { hargaMin: 17_000_000, hargaMaks: 18_000_000, kelipatanHarga: 1_000_000, hppMin: 15_000_000, hppMaks: 16_000_000, kelipatanHpp: 50_000, selisih: 2_000_000 },
-  // Tiket & hotel sekaligus (vendor yang menjual keduanya): batas bawaan = jumlah batas tiket dan hotel.
-  tikethotel: { hargaMin: 33_000_000, hargaMaks: 35_000_000, kelipatanHarga: 1_000_000, hppMin: 27_000_000, hppMaks: 31_000_000, kelipatanHpp: 50_000, selisih: 2_000_000 },
 }
 const angkaAturan = (dasar, isian = {}) => Object.fromEntries(Object.keys(dasar).map(k => [k, isian[k] === '' || isian[k] == null || Number.isNaN(Number(isian[k])) ? dasar[k] : Number(isian[k])]))
 
@@ -729,7 +729,7 @@ export function susunPax(pendapatan, hpp, opsi = {}) {
     // perNama: HPP satu keberangkatan dari satu nama, dengan aturan per pax sesuai jenis nama itu.
     const perNama = !!opsi.perNama
     const aturanJenis = { umroh: o, ...Object.fromEntries(Object.keys(PAX_JENIS).map(j => [j, { ...o, ...angkaAturan(PAX_JENIS[j], opsi.aturan?.[j]) }])) }
-    const jenisH = new Map(H.map(r => [r, perNama ? (opsi.namaJenis?.[kunciNamaPax(r)] || tebakJenis(r)) : 'umroh']))
+    const jenisH = new Map(H.map(r => [r, perNama ? (jenisSimpan(opsi.namaJenis?.[kunciNamaPax(r)]) || tebakJenis(r)) : 'umroh']))
     const dipakai = perNama ? [...new Set(jenisH.values())].filter(j => aturanJenis[j]) : ['umroh']
     // Pendapatan selalu paket umroh (aturan umroh); jenis hanya menentukan HPP per pax. Tiket dan hotel tidak berdiri
     // sendiri: satu vendor tiket dipasangkan dengan satu vendor hotel ("gabungan").
@@ -755,7 +755,7 @@ export function susunPax(pendapatan, hpp, opsi = {}) {
         const g = new Map()
         for (const r of semuaH) { const k = kunciNamaPax(r); const x = g.get(k) || { rows: [], jenis: jenisH.get(r), agen: String(r.nama || '').trim() || '(tanpa nama)', dana: 0 }; x.rows.push(r); x.dana += r.nominal; g.set(k, x) }
         const urut = j => [...g.values()].filter(x => x.jenis === j).sort((a, b) => b.dana - a.dana)
-        const sendiri = [...g.values()].filter(x => (x.jenis === 'umroh' || x.jenis === 'tikethotel') && x.dana >= o.paxMin * aturanJenis[x.jenis].hppMin)
+        const sendiri = [...g.values()].filter(x => x.jenis === 'umroh' && x.dana >= o.paxMin * aturanJenis[x.jenis].hppMin)
           .sort((a, b) => b.dana - a.dana).slice(0, 3)
         const tk = urut('tiket').filter(x => x.dana >= o.paxMin * aturanJenis.tiket.hppMin).slice(0, 2)
         const ht = urut('hotel').filter(x => x.dana >= o.paxMin * aturanJenis.hotel.hppMin).slice(0, 2)
@@ -930,7 +930,7 @@ export function lembarPax(hasil, pendapatan, hpp, opsi = {}) {
     [`Pendapatan per pax paling sedikit HPP per pax + ${rupiah(o.selisih)}; jumlah pax pendapatan dan HPP sama.`],
     [`Transaksi dibayar di bulan sebelum bulan keberangkatan; satu transaksi untuk satu keberangkatan; paling banyak ${o.perBulan || 1} keberangkatan per bulan, paling sedikit ${o.paxMin} pax.`],
     [`Target ${o.persen}% dari pendapatan dan HPP laporan keuangan.`]]
-  for (const j of ['tikethotel', 'gabungan']) {
+  for (const j of ['gabungan']) {
     if (!hasil.keberangkatan.some(k => k.jenis === j)) continue
     const a = rentangHpp(j, opsi.aturan)
     info.push([`HPP ${JENIS_PAX[j]}${j === 'gabungan' ? ' (satu vendor tiket ditambah satu vendor hotel)' : ''}: HPP per pax ${rupiah(a.hppMin)}–${rupiah(a.hppMaks)}, kelipatan ${rupiah(a.kelipatanHpp)}; pendapatan tetap aturan umroh.`])

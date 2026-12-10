@@ -108,7 +108,7 @@ describe('susunPax per nama (agen)', () => {
     expect(d.find(x => x.nama === 'Maskapai Contoh')).toMatchObject({ jenis: 'tiket', cek: false })
     expect(d.find(x => x.nama === 'Agen Contoh')).toMatchObject({ jenis: 'umroh', cek: true })
     expect(namaHpp(H, { 'agen contoh': 'umroh' }).find(x => x.nama === 'Agen Contoh').cek).toBe(false)
-    expect(namaHpp([t('09/02/2025', 50_000_000, 'Paket Tiket Hotel Contoh')])[0].jenis).toBe('tikethotel')
+    expect(namaHpp([t('09/02/2025', 50_000_000, 'Paket Tiket Hotel Contoh')])[0].jenis).toBe('umroh')
   })
   it('HPP yang sudah dikelompokkan per nama (baris Total) terbaca utuh', () => {
     const data = [['Tanggal', 'Remark', 'Debit', 'Kategori', 'Nama'], [new Date('2025-01-06'), 'a', 100, '', 'X'], ['', 'Total', 100, '', ''], [new Date('2025-01-07'), 'b', 200, '', 'Y'], ['TOTAL', '', 300]]

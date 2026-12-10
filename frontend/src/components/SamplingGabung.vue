@@ -328,7 +328,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
                 <td>{{ x.nama }} <span v-if="x.cek" class="tanda-cek small">perlu dicek</span></td>
                 <td class="rp">{{ x.n }}</td><td class="rp">{{ rupiah(x.total) }}</td>
                 <td><select :value="x.jenis" :aria-label="`Jenis ${x.nama}`" @change="namaJenis[x.kunci] = $event.target.value">
-                  <option value="umroh">Agen umroh</option><option value="hotel">Hotel</option><option value="tiket">Tiket</option><option value="tikethotel">Tiket &amp; Hotel</option><option value="abaikan">Tidak dipakai</option>
+                  <option value="umroh">Agen umroh</option><option value="hotel">Hotel</option><option value="tiket">Tiket</option><option value="abaikan">Tidak dipakai</option>
                 </select></td>
               </tr>
             </tbody>
