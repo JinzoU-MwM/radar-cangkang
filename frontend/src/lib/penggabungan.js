@@ -646,9 +646,15 @@ export const bulanKe = t => { const m = String(t || '').match(/^(\d{1,2})\/(\d{1
 export const namaBulan = i => `${BULAN[i % 12]} ${Math.floor(i / 12)}`
 
 // dari[s] = indeks transaksi terakhir yang membentuk jumlah s (dalam satuan), untuk dirunut balik.
-function jangkauan(rows, unit, batas) {
-  const pakai = rows.filter(r => Math.round(r.nominal) % unit === 0)
-  const w = pakai.map(r => Math.round(r.nominal) / unit)
+// Supaya cepat untuk data besar (ratusan transaksi, miliaran rupiah): satuan dipilih sebesar mungkin dari `satuan`
+// selama masih mencakup >= 85% transaksi, dan hanya JANGKAU_MAKS transaksi terbesar yang dipakai.
+const JANGKAU_MAKS = 60
+function jangkauan(semua, satuan, batas) {
+  const bulatRp = r => Math.round(r.nominal)
+  const unit = satuan.find(u => semua.filter(r => bulatRp(r) % u === 0).length >= semua.length * 0.85) || satuan[satuan.length - 1]
+  const pakai = semua.filter(r => bulatRp(r) % unit === 0 && r.nominal <= batas).sort((a, b) => b.nominal - a.nominal).slice(0, JANGKAU_MAKS)
+  const rows = pakai
+  const w = rows.map(r => Math.round(r.nominal) / unit)
   const cap = Math.max(0, Math.min(w.reduce((s, x) => s + x, 0), Math.floor(batas / unit)))
   const bisa = new Uint8Array(cap + 1), dari = new Int16Array(cap + 1).fill(-1)
   bisa[0] = 1
@@ -684,7 +690,7 @@ export function susunPax(pendapatan, hpp, opsi = {}) {
       const paxDikunci = Number(tetap[b]) > 0 ? Number(tetap[b]) : 0
       const batasP = paxDikunci ? paxDikunci * o.hargaMaks : Math.max(bagP, minP) * 2 + o.hargaMaks * o.paxMin
       const batasH = paxDikunci ? paxDikunci * o.hppMaks : Math.max(bagH, minH) * 2 + o.hppMaks * o.paxMin
-      const jp = jangkauan(poolP, 1000, batasP), jh = jangkauan(poolH, 10_000, batasH)
+      const jp = jangkauan(poolP, [1_000_000, 100_000, 10_000, 1000], batasP), jh = jangkauan(poolH, [50_000, 10_000], batasH)
       const daftar = []
       for (let n = paxDikunci || o.paxMin; paxDikunci ? n === paxDikunci : n * o.hargaMin <= batasP; n++) {
         const kList = []
@@ -717,7 +723,7 @@ export function susunPax(pendapatan, hpp, opsi = {}) {
     const maksNilai = bulanPakai.filter(b => Number(tetap[b]) > 0).length * 1e3 + 200 + bulanPakai.length
     let terbaik = [], nilaiTerbaik = -1, langkah = 0
     const cari = (i, susun, terpakai, sisaP, sisaH) => {
-      if (nilaiTerbaik >= maksNilai || langkah++ > 400) return
+      if (nilaiTerbaik >= maksNilai || langkah++ > 150) return
       if (i === bulanPakai.length) { const v = nilai(susun); if (v > nilaiTerbaik) { nilaiTerbaik = v; terbaik = susun } return }
       const b = bulanPakai[i]
       for (const x of pilihan(b, terpakai, sisaP, sisaH, bulanPakai.length - i)) {
