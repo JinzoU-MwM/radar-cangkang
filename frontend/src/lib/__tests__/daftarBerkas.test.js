@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { statusBerkas, perluPeriksa, hitungBerkas, kelompokBerkas, teksRingkas } from '../daftarBerkas.js'
+import { statusBerkas, perluPeriksa, hitungBerkas, kelompokBerkas, teksRingkas, teksCatatan } from '../daftarBerkas.js'
 
 // Data fiktif: bank dan nomor rekening contoh, bukan rekening sungguhan.
 const B = (bank, rekening, jumlah, status, galat = '') => ({ bank, rekening, jumlah, galat, periksa: status ? { status } : null })
@@ -25,7 +25,7 @@ describe('statusBerkas', () => {
 
 describe('hitungBerkas', () => {
   it('menjumlah transaksi dan status', () => {
-    expect(hitungBerkas(daftar)).toEqual({ berkas: 6, trx: 112, cocok: 2, periksa: 1, gagal: 1, takTeruji: 1, membaca: 1 })
+    expect(hitungBerkas(daftar)).toEqual({ berkas: 6, trx: 112, cocok: 2, periksa: 1, gagal: 1, takTeruji: 1, membaca: 1, catatan: 0 })
   })
 })
 
@@ -51,5 +51,16 @@ describe('teksRingkas', () => {
     expect(teksRingkas(daftar)).toBe('6 berkas · 1 dibaca · 2 PERIKSA')
     expect(teksRingkas([daftar[0], daftar[2]])).toBe('2 berkas · semua COCOK')
     expect(teksRingkas([daftar[0], daftar[4]])).toBe('2 berkas')
+  })
+})
+
+describe('berkas teks sebagai catatan', () => {
+  it('isi atau nama berkas jadi catatan; tidak dihitung PERIKSA', () => {
+    expect(teksCatatan('AGUSTUS TIDAK ADA KARENA 0.txt', '')).toBe('AGUSTUS TIDAK ADA KARENA 0')
+    expect(teksCatatan('catatan.txt', '  Rekening ditutup Juni.\n')).toBe('Rekening ditutup Juni.')
+    const daftar = [{ catatan: 'Agustus 0', galat: '' }, { bank: 'BSI', jumlah: 3, periksa: { status: 'cocok' } }]
+    expect(statusBerkas(daftar[0])).toBe('catatan')
+    expect(perluPeriksa(daftar[0])).toBe(false)
+    expect(teksRingkas(daftar)).toBe('2 berkas · semua COCOK')
   })
 })

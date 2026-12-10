@@ -1,8 +1,9 @@
 // Daftar berkas rekening koran (tab Sampling, langkah Rekening Koran): status tiap berkas, pengelompokan per bank +
 // nomor rekening dengan ringkasan, dan teks ringkas untuk tab. Berkas: { bank, rekening, jumlah, galat, periksa }.
 
-// Status satu berkas: 'gagal' (tidak terbaca), 'periksa' (saldo putus), 'cocok', 'tak-teruji', atau 'membaca'.
+// Status satu berkas: 'catatan' (berkas teks tanpa tabel mutasi, mis. "Agustus tidak ada karena saldo 0"), 'gagal' (tidak terbaca), 'periksa' (saldo putus), 'cocok', 'tak-teruji', atau 'membaca'.
 export function statusBerkas(b) {
+  if (b?.catatan) return 'catatan'
   if (b?.galat) return 'gagal'
   return b?.periksa?.status || 'membaca'
 }
@@ -11,7 +12,7 @@ export const perluPeriksa = b => ['gagal', 'periksa'].includes(statusBerkas(b))
 
 // Hitungan berkas: jumlah berkas, transaksi, dan per status.
 export function hitungBerkas(daftar = []) {
-  const r = { berkas: daftar.length, trx: 0, cocok: 0, periksa: 0, gagal: 0, takTeruji: 0, membaca: 0 }
+  const r = { berkas: daftar.length, trx: 0, cocok: 0, periksa: 0, gagal: 0, takTeruji: 0, membaca: 0, catatan: 0 }
   for (const b of daftar) {
     r.trx += b.jumlah || 0
     const s = statusBerkas(b)
@@ -45,6 +46,12 @@ export function teksRingkas(daftar = []) {
   if (h.membaca) bagian.push(`${h.membaca} dibaca`)
   const masalah = h.periksa + h.gagal
   if (masalah) bagian.push(`${masalah} PERIKSA`)
-  else if (!h.membaca && h.cocok === h.berkas) bagian.push('semua COCOK')
+  else if (!h.membaca && h.cocok && h.cocok + h.catatan === h.berkas) bagian.push('semua COCOK')
   return bagian.join(' · ')
+}
+
+// Berkas teks (.txt) tanpa tabel mutasi adalah catatan: isinya, atau nama berkasnya bila kosong.
+export function teksCatatan(nama, isi) {
+  const t = String(isi || '').trim()
+  return t ? t.slice(0, 1000) : String(nama || '').replace(/\.txt$/i, '').trim()
 }
