@@ -119,6 +119,15 @@ describe('koreksi rantai saldo: salah baca beruntun', () => {
     expect(p.status).toBe('cocok')
     expect(p.cek.find(c => c.k === 'kredit')).toMatchObject({ ragu: true })
   })
+  it('total kop salah baca 1-2 digit tanpa saldo akhir kop: dianggap salah baca; kop selaras tetap masalah', () => {
+    const trx = [t('02/05/2024', 'K', 116_789_953.23, 118_365_896.38), t('31/05/2024', 'D', 89_202_388.65, 29_163_507.73)]
+    // Kop terbaca: total kredit 116.789.854 (tercetak 116.789.953,23), saldo akhir tak terbaca.
+    const ragu = periksaRekening(trx, { saldoAwal: 1_575_943.15, totalK: 116_789_854, totalD: 89_202_388.65 })
+    expect(ragu.status).toBe('cocok')
+    // Kop selaras dengan dirinya sendiri tetapi beda dengan transaksi: tetap diperiksa.
+    const beda = periksaRekening(trx, { saldoAwal: 1_575_943.15, totalK: 119_289_953.23, totalD: 91_702_388.65 })
+    expect(beda.status).toBe('periksa')
+  })
 })
 
 describe('pembaca kolom: kasus OCR', () => {
