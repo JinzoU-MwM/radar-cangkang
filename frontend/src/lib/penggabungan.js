@@ -670,7 +670,7 @@ function jangkauan(semua, satuan, batas) {
 // harga HPP umroh, vendor hotel (mis. Tom Valasindo) harga hotel, maskapai/kategori tiket (mis. Garuda) harga tiket.
 // Jenis bawaan ditebak dari kategori/nama/keterangan; tim bisa menggantinya per nama di layar.
 export const JENIS_PAX = { umroh: 'Umroh', hotel: 'Hotel', tiket: 'Tiket', tikethotel: 'Tiket & Hotel' }
-const RX_TIKET = /\b(tiket|ticket|pesawat|flight|airlines?|airways|maskapai|aviasi|aviation|garuda|lion ?air|citilink|batik ?air|super ?air ?jet|sriwijaya|saudia|emirates|qatar|etihad|air ?asia|oman ?air|turkish|scoot|flynas)\b/i
+const RX_TIKET = /\b(tiket|ticket|tkt|pesawat|lion|oman|flight|airlines?|airways|maskapai|aviasi|aviation|garuda|lion ?air|citilink|batik ?air|super ?air ?jet|sriwijaya|saudia|emirates|qatar|etihad|air ?asia|oman ?air|turkish|scoot|flynas)\b/i
 const RX_UMROH = /\b(umr[ao]h?|haji|travel|tour|wisata|tours)\b/i
 const RX_HOTEL = /\b(hotel|hotels|resort|penginapan|akomodasi|rooms?|hilton|marriott|movenpick|swissotel|pullman|novotel|sheraton|hyatt|fairmont|anjum|zamzam|elaf)\b/i
 export const kunciNamaPax = r => String(r?.nama || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\b(pt|cv)\b/g, ' ').replace(/\s+/g, ' ').trim() || '(tanpa nama)'
