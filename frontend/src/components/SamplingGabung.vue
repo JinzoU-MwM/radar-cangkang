@@ -214,7 +214,12 @@ const lapkeu = computed(() => {
 })
 // Target sampel dari Excel (mis. 0,5 = 50%) mengisi isian sekali saat diunggah; sesudahnya isian yang dipakai.
 watch(() => lapkeu.value.persen, p => { if (p > 0) aturanPax.persen = p })
-const opsiPax = () => ({ ...aturanPax, totalPendapatan: lapkeu.value.pendapatan, totalHpp: lapkeu.value.hpp, paxTetap: { ...paxTetap },
+// Total laporan keuangan bisa diisi langsung di sini bila Excel/tab Rekening Koran tidak memuatnya (mis. PT Delta Cipta).
+const lkIsi = reactive({ pendapatan: '', hpp: '' })
+const angkaRp = v => Number(String(v ?? '').replace(/[^\d]/g, '')) || 0
+const lkPakai = computed(() => ({ pendapatan: angkaRp(lkIsi.pendapatan) || lapkeu.value.pendapatan, hpp: angkaRp(lkIsi.hpp) || lapkeu.value.hpp }))
+const opsiPax = () => ({ ...aturanPax, totalPendapatan: lkPakai.value.pendapatan, totalHpp: lkPakai.value.hpp, paxTetap: { ...paxTetap },
+  naikOtomatis: !Object.keys(paxTetap).length,
   perNama: perNama.value, hanyaHpp: hanyaHpp.value, namaJenis: { ...namaJenis }, aturan: JSON.parse(JSON.stringify(aturanLain)) })
 // Dihitung di Web Worker (lib/susunPax.worker.js) supaya halaman tetap bisa dipakai; baris hasil dipetakan kembali
 // ke transaksi asli lewat id. Tombol Batal menghentikannya.
@@ -231,6 +236,7 @@ function proses() {
     batalProses()
     if (!e.data.ok) { err.value = e.data.pesan; return }
     const h = e.data.hasil
+    if (h.perBulanDipakai) aturanPax.perBulan = h.perBulanDipakai
     for (const k of h.keberangkatan) { k.pendapatan = k.pendapatan.map(r => idP.get(r.id) || r); k.hpp = k.hpp.map(r => idH.get(r.id) || r) }
     hasilPax.value = h
   }
@@ -296,7 +302,12 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
     <div v-if="versi === 'pax'" class="kartu">
       <b>2. Susun keberangkatan per pax</b>
       <p class="small muted">Tanpa rekap keberangkatan. Dari {{ trx.length }} transaksi pendapatan dan {{ trxHpp.length }} transaksi HPP, disusun keberangkatan bulanan yang jumlahnya tepat pax × harga per pax: transaksi dibayar di bulan sebelum keberangkatan, paling banyak {{ aturanPax.perBulan || 1 }} keberangkatan per bulan (untuk agen dengan banyak mutasi, naikkan di Aturan), pax pendapatan dan HPP sama.</p>
-      <p class="small">Laporan keuangan (dari {{ lapkeu.asal }}): pendapatan <b>{{ lapkeu.pendapatan ? rupiah(lapkeu.pendapatan) : 'tidak ada' }}</b>, HPP <b>{{ lapkeu.hpp ? rupiah(lapkeu.hpp) : 'tidak ada' }}</b><template v-if="!lapkeu.pendapatan || !lapkeu.hpp"> (target tidak bisa dicek; isi total di tab Rekening Koran)</template>.</p>
+      <div class="baris small">
+        <span>Laporan keuangan<template v-if="lapkeu.pendapatan || lapkeu.hpp"> (dari {{ lapkeu.asal }})</template>:</span>
+        <label>Pendapatan <input v-model="lkIsi.pendapatan" inputmode="numeric" :placeholder="lapkeu.pendapatan ? lapkeu.pendapatan.toLocaleString('id-ID') : 'isi total pendapatan'"></label>
+        <label>HPP <input v-model="lkIsi.hpp" inputmode="numeric" :placeholder="lapkeu.hpp ? lapkeu.hpp.toLocaleString('id-ID') : 'isi total HPP'"></label>
+        <span v-if="!lkPakai.pendapatan || !lkPakai.hpp" class="err">isi total supaya target {{ aturanPax.persen }}% bisa dicek dan dikejar</span>
+      </div>
       <details class="small">
         <summary>Aturan (bawaan, tidak perlu diubah)</summary>
         <div class="kelompok-aturan">
@@ -350,6 +361,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
               <button type="button" class="kedua" @click="unduhPax">Unduh Excel</button>
             </span>
           </div>
+          <p v-if="hasilPax.perBulanDari" class="small muted">Supaya target tercapai, keberangkatan maksimal per bulan dinaikkan otomatis dari {{ hasilPax.perBulanDari }} menjadi {{ hasilPax.perBulanDipakai }}.</p>
           <p v-for="[j, nama] in (hasilPax.hanyaHpp ? [['hpp', 'HPP']] : [['pendapatan', 'Pendapatan'], ['hpp', 'HPP']])" :key="j" :class="['info', hasilPax.capai[j] === false ? 'lebih' : 'ok']">
             {{ nama }} sampel {{ rupiah(hasilPax.total[j]) }}<template v-if="hasilPax.target[j] > 0">, target {{ aturanPax.persen }}% {{ rupiah(hasilPax.target[j]) }}: {{ hasilPax.capai[j] ? 'tercapai' : `belum tercapai (kurang ${rupiah(hasilPax.target[j] - hasilPax.total[j])})` }}</template><template v-else> (isi total laporan keuangan untuk cek target)</template>.</p>
           <div class="tbl">
