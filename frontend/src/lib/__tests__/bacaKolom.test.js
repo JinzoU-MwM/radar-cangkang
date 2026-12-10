@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { tabelDariItems, trxDariKolom } from '../bacaKolom.js'
 import { kataDariBaris, kemiringan } from '../ocrKata.js'
-import { butirPeriksa, koreksiSaldo, periksaRekening, barisTerlewat, lengkapiTerlewat, saldoTahun, cocokLapkeu, bacaRekening, susunBaris } from '../rekeningKoran.js'
+import { betulTanggal, butirPeriksa, koreksiSaldo, periksaRekening, barisTerlewat, lengkapiTerlewat, saldoTahun, cocokLapkeu, bacaRekening, susunBaris } from '../rekeningKoran.js'
 import { trxDariPotongan } from '../bacaBerkas.js'
 
 // Potongan teks fiktif: kata { str, x, y (naik ke atas), w, h }, satu halaman.
@@ -280,5 +280,27 @@ describe('nomor urut tak terbaca', () => {
     const tr = (no, saldo) => ({ no, tgl: '10/03/2024', ket: 'uji', nominal: 100, arah: 'K', saldo })
     const p = periksaRekening([tr(1, 1100), tr(2, 1200), tr(undefined, 1300), tr(4, 1400), tr(5, 1500)], { saldoAwal: 1000 })
     expect(p.lompat).toEqual([])
+  })
+})
+
+describe('tanggal di luar periode kop', () => {
+  const tr = tgl => ({ tgl, ket: 'uji', nominal: 100, arah: 'K', saldo: 1000 })
+  const info = { dari: '01/09/2024', sampai: '30/09/2024' }
+  it('bulan salah baca di tengah rekening koran dipindah ke bulan periode; ujung sesudah periode dibiarkan', () => {
+    const t = betulTanggal([tr('29/09/2024'), tr('30/08/2024'), tr('30/09/2024'), tr('01/10/2024')], info)
+    expect(t.map(x => x.tgl)).toEqual(['29/09/2024', '30/09/2024', '30/09/2024', '01/10/2024'])
+    expect(t[1].tglTerbaca).toBe('30/08/2024')
+    expect(betulTanggal([tr('29/09/2024'), tr('30/08/2024')], { dari: '01/09/2024', sampai: '31/10/2024' })[1].tgl).toBe('30/08/2024')
+  })
+})
+
+describe('baris pertama halaman bertanggal rusak', () => {
+  const k = (page, y, sel) => sel.map(([x, str]) => ({ str, x, y, w: str.length * 4, h: 7, page }))
+  const hdr = p => k(p, 500, [[45, 'Tanggal'], [200, 'Keterangan'], [400, 'Debet'], [480, 'Kredit'], [560, 'Saldo']])
+  it('tetap jadi transaksi; bulan diambil dari transaksi sebelumnya', () => {
+    const items = [...hdr(1), ...k(1, 480, [[45, '29-05-2024'], [200, 'TRF A'], [395, '1,000,000.00-'], [550, '39,155,965.15']]),
+      ...hdr(2), ...k(2, 480, [[45, '30-85-2024'], [200, 'refund dp'], [395, '10,000,000.00-'], [550, '29,155,965.15']]),
+      ...k(2, 455, [[45, '30-05-2024'], [200, 'Biaya'], [395, '2,500.00-'], [550, '29,153,465.15']])]
+    expect(trxDariKolom(items, { tahun: 2024 }).map(r => [r.tgl, r.nominal])).toEqual([['29/05/2024', 1_000_000], ['30/05/2024', 10_000_000], ['30/05/2024', 2_500]])
   })
 })

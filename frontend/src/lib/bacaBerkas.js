@@ -5,7 +5,7 @@
 //   lib/bacaKolom.js) lalu dipilih yang saldonya paling banyak nyambung.
 // - Halaman tanpa teks dan gambar dibaca dengan OCR (lib/ocr.js), lalu angka yang salah baca dikoreksi dari rantai
 //   saldo (koreksiSaldo). Baris yang tetap tidak nyambung ditandai untuk diperiksa.
-import { susunBaris, bacaRekening, trxDariTabel, bacaCsv, deteksiBank, kopTeks, nomorRekening, tebakTahun, periksaRekening, koreksiSaldo, lengkapiTerlewat } from './rekeningKoran.js'
+import { susunBaris, bacaRekening, trxDariTabel, bacaCsv, deteksiBank, kopTeks, nomorRekening, tebakTahun, periksaRekening, koreksiSaldo, lengkapiTerlewat, betulTanggal } from './rekeningKoran.js'
 import { trxDariKolom } from './bacaKolom.js'
 
 export const JENIS_DITERIMA = /\.(pdf|csv|txt|xlsx|png|jpe?g|webp|bmp|gif|tiff?)$/i
@@ -30,7 +30,7 @@ export function trxDariPotongan(items, { ocr = false } = {}) {
   if (kolom?.length) calon.push(kolom)
   const siap = ocr ? calon.map(t => koreksiSaldo(t, info)) : calon
   const trx = siap.reduce((a, b) => (nilai(b, info) > nilai(a, info) ? b : a))
-  return { trx: ocr ? lengkapiTerlewat(trx, info) : trx, info, baris }
+  return { trx: ocr ? betulTanggal(lengkapiTerlewat(trx, info), info) : trx, info, baris }
 }
 
 // Halaman tabel berbingkai: hasil cepat dipakai dulu. Bila hasilnya belum COCOK, halaman berbingkai dibaca ulang

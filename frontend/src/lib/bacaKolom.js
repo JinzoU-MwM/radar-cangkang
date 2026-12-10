@@ -260,10 +260,20 @@ export function tabelDariItems(items, { tahun = null } = {}) {
       }
       rows.push(...jangkar.map(a => a.cells).filter(c => tanggalSel(c[iTgl], tahun)))
     } else {
-      let cur = null, yAkhir = null
+      let cur = null, yAkhir = null, awalHal = true
       for (const d of data) {
-        if (!d) { if (cur) rows.push(cur); cur = null; continue }
-        if (d.tgl) { if (cur) rows.push(cur); cur = [...d.teks]; yAkhir = d.y; continue }
+        if (!d) { if (cur) rows.push(cur); cur = null; awalHal = false; continue }
+        if (d.tgl) { if (cur) rows.push(cur); cur = [...d.teks]; yAkhir = d.y; awalHal = false; continue }
+        // Baris pertama halaman yang bersaldo tapi tanggalnya salah baca ("30-85-2024"): tetap transaksi; hari dan tahun
+        // dari teksnya, bulan dari transaksi sebelumnya (halaman lalu).
+        const lalu = rows.at(-1), tglLalu = Array.isArray(lalu) ? lalu[iTgl] : lalu?.tgl
+        if (!cur && awalHal && d.saldo && tglLalu) {
+          cur = [...d.teks]; yAkhir = d.y; awalHal = false
+          const t = /^(\d{1,2})[-/.]\d{1,2}[-/.](\d{4})/.exec(String(d.teks[iTgl]).trim()), b = /^\d{1,2}([-/.]\d{1,2}[-/.])\d{4}/.exec(String(tglLalu).trim())
+          cur[iTgl] = t && b && +t[1] >= 1 && +t[1] <= 31 ? `${t[1]}${b[1]}${t[2]}` : tglLalu
+          continue
+        }
+        awalHal = false
         // Lanjutan sel bertumpuk: hanya baris yang rapat di bawah baris sebelumnya.
         // Baris bersaldo sendiri padahal transaksi ini sudah bersaldo: transaksi baru yang tanggalnya tak terbaca (OCR),
         // tanggalnya ikut baris sebelumnya.
