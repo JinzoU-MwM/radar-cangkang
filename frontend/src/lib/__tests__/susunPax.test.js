@@ -64,3 +64,21 @@ describe('invoiceDariKotak', () => {
     expect(inv[0].bayar.map(b => b.nominal)).toEqual(['200000000', '120000000'])
   })
 })
+
+describe('invoiceDariKotak: variasi lembar kerja', () => {
+  const kotak = (kepala, baris) => [{ sheet: 'Pendapatan BSI 1234', data: [['Tanggal', 'Remark', 'Credit', '', '', ...kepala], ...baris.map(b => ['', '', '', '', '', ...b])] }]
+  it('tanggal keberangkatan pasti dan label Tanggal/Jumlah', () => {
+    const inv = invoiceDariKotak(kotak(['Tanggal', 'Jumlah', 'Keberangkatan'], [['05/01/2026', 150_000_000, '20/02/2026'], ['10/01/2026', 140_000_000, ''], ['Total', 290_000_000], ['Per pax', 29_000_000, 10]]))
+    expect(inv[0]).toMatchObject({ tanggal: '2026-02-20', pax: 10, harga: '29000000', uraian: 'Paket Umrah 20 Februari 2026' })
+    expect(inv[0].bayar[0].ket).toBe('BSI')
+  })
+  it('bulan singkat, tanpa baris pembagian: pax dari teks, harga = total / pax', () => {
+    const inv = invoiceDariKotak(kotak(['tanggal transaksi', 'nominal', 'tanggal keberangkatan'], [[46030, 330_000_000, 'Mar 2026'], ['', '', '10 pax'], ['total', 330_000_000]]))
+    expect(inv[0]).toMatchObject({ tanggal: '2026-03-01', pax: 10, harga: '33000000' })
+  })
+  it('dua kotak berurutan tanpa baris total', () => {
+    const inv = invoiceDariKotak(kotak(['tanggal transaksi', 'nominal', 'tanggal keberangkatan'], [[46030, 300_000_000, '04/2026'], ['', '', '10 pax'],
+      ['tanggal transaksi', 'nominal', 'tanggal keberangkatan'], [46040, 320_000_000, 'Mei 2026'], ['', '', '10 pax']]))
+    expect(inv.map(i => [i.tanggal, i.harga])).toEqual([['2026-04-01', '30000000'], ['2026-05-01', '32000000']])
+  })
+})

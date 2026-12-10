@@ -865,38 +865,73 @@ export function lapkeuDariExcel(sheets) {
 }
 
 // Invoice dari lembar kerja tim / Excel versi 2 tanpa sheet "Data invoice": kotak per keberangkatan di sheet
-// Pendapatan (kepala "tanggal transaksi | nominal | tanggal keberangkatan", baris transaksi, "total", lalu baris
-// "pembagian ..." berisi harga per pax dan pax). Keberangkatan ditulis "Oktober 2025" → tanggal 1 bulan itu.
+// Pendapatan. Variasi yang diterima:
+// - kepala: sel berisi "keberangkatan" dengan sel "tanggal (transaksi/bayar)" di kirinya; kolom nominal di antaranya
+//   (atau tepat di kanan kolom tanggal);
+// - keberangkatan: tanggal pasti (dd/mm/yyyy, tanggal Excel), "20 Oktober 2025", "Oktober 2025", "Okt 2025",
+//   "10/2025"; hanya bulan → tanggal 1 bulan itu;
+// - baris "total", lalu baris harga per pax dan pax: berlabel "pembagian…", "per pax…", "harga…", atau baris pertama
+//   sesudah total yang berisi dua angka (harga per pax dan pax); bila tidak ada, pax dari kolom keberangkatan
+//   baris mana pun yang berisi "pax" dan harga = total / pax.
 export function invoiceDariKotak(sheets) {
   const nilai = c => (c && typeof c === 'object' && !(c instanceof Date) ? c.v : c)
   const teks = c => String(nilai(c) ?? '').trim()
-  const bulanTeks = t => { const m = String(t).match(/^([A-Za-z]+)\s+(\d{4})$/); const b = m && BULAN.findIndex(x => x.toLowerCase() === m[1].toLowerCase()); return m && b >= 0 ? `01/${String(b + 1).padStart(2, '0')}/${m[2]}` : tglSel(t) }
+  const angka = c => { const v = nilai(c); return typeof v === 'number' ? v : parseAngka(String(v ?? '')) || 0 }
+  const bulanDari = nama => BULAN.findIndex(x => x.toLowerCase().startsWith(String(nama).toLowerCase().slice(0, 3)) && String(nama).length >= 3)
+  const berangkatDari = c => {
+    const v = nilai(c)
+    const sel = tglSel(v)
+    if (sel) return sel
+    const t = String(v ?? '').trim()
+    let m = t.match(/^(\d{1,2})\s+([A-Za-z]+)\.?\s+(\d{4})$/)
+    if (m && bulanDari(m[2]) >= 0) return `${m[1].padStart(2, '0')}/${String(bulanDari(m[2]) + 1).padStart(2, '0')}/${m[3]}`
+    m = t.match(/^([A-Za-z]+)\.?\s+(\d{4})$/)
+    if (m && bulanDari(m[1]) >= 0) return `01/${String(bulanDari(m[1]) + 1).padStart(2, '0')}/${m[2]}`
+    m = t.match(/^(\d{1,2})[/.-](\d{4})$/)
+    return m ? `01/${m[1].padStart(2, '0')}/${m[2]}` : ''
+  }
   const ks = []
   for (const s of sheets || []) {
     if (!JENIS.pendapatan.sheet.test(s.sheet || '')) continue
     const bank = namaBank(String(s.sheet).replace(JENIS.pendapatan.sheet, '').trim() || 'Bank')
     const data = s.data || []
     for (let i = 0; i < data.length; i++) {
-      const c = (data[i] || []).findIndex(v => /^tanggal transaksi$/i.test(teks(v)))
-      if (c < 0) continue
-      const k = { tgl: '', pax: 0, harga: 0, bank, bayar: [] }
-      for (let j = i + 1; j < data.length; j++) {
-        const r = data[j] || [], label = teks(r[c])
-        if (/^total$/i.test(label)) {
-          const p = data[j + 1] || []
-          if (/^pembagian/i.test(teks(p[c]))) { k.harga = Math.round(Number(nilai(p[c + 1])) || 0); k.pax = Math.round(Number(nilai(p[c + 2])) || 0) }
-          i = j + 1
-          break
-        }
-        const tgl = tglSel(nilai(r[c])), nominal = Math.round(Number(nilai(r[c + 1])) || 0)
-        if (!k.tgl && teks(r[c + 2])) k.tgl = bulanTeks(teks(r[c + 2]))
+      const r0 = data[i] || []
+      const cK = r0.findIndex(v => /keberangkatan/i.test(teks(v)))
+      if (cK < 0) continue
+      let cT = -1
+      for (let c = cK - 1; c >= 0; c--) if (/^tanggal(\s+(transaksi|bayar|pembayaran))?$/i.test(teks(r0[c]))) { cT = c; break }
+      if (cT < 0) continue
+      const cN = r0.slice(cT + 1, cK).findIndex(v => /nominal|jumlah|credit|kredit/i.test(teks(v)))
+      const kN = cN >= 0 ? cT + 1 + cN : cT + 1
+      const k = { tgl: '', pax: 0, harga: 0, bank, bayar: [], total: 0 }
+      let j = i + 1
+      for (; j < data.length; j++) {
+        const r = data[j] || [], label = teks(r[cT])
+        if (/^(sub)?total$/i.test(label)) { k.total = angka(r[kN]); break }
+        if (/keberangkatan/i.test(teks(r[cK]))) { j--; break }   // kotak berikutnya tanpa baris total
+        if (!k.tgl && teks(r[cK])) k.tgl = berangkatDari(r[cK])
+        const pax = teks(r[cK]).match(/(\d+)\s*pax/i)
+        if (pax) k.pax = +pax[1]
+        const tgl = tglSel(nilai(r[cT])), nominal = Math.round(angka(r[kN]))
         if (tgl && nominal > 0) k.bayar.push({ tgl, nominal })
       }
+      // Baris harga per pax dan pax sesudah total.
+      for (let x = j + 1; x <= j + 2 && x < data.length; x++) {
+        const p = data[x] || [], label = teks(p[cT]), a = angka(p[kN]), b = angka(p[kN + 1])
+        if (/keberangkatan/i.test(teks(p[cK]))) break
+        if (/pembagian|per\s*pax|harga/i.test(label) || (a > 0 && b > 0 && b < 10_000)) { if (a > 0) k.harga = Math.round(a); if (b > 0 && b < 10_000) k.pax = Math.round(b); break }
+      }
+      const total = k.total || k.bayar.reduce((t, b) => t + b.nominal, 0)
+      if (!k.harga && k.pax > 0) k.harga = Math.round(total / k.pax)
+      if (!k.pax && k.harga > 0) k.pax = Math.round(total / k.harga)
       if (k.tgl && k.pax > 0 && k.bayar.length) ks.push(k)
+      i = j
     }
   }
   if (!ks.length) return null
   const grup = namaGrup(ks.map(k => ({ tgl: k.tgl, status: 'cocok' })))
-  return ks.sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl)).map(k => ({ kepada: grup.get(k.tgl) || '', tanggal: isoTgl(k.tgl), uraian: `Paket Umrah ${tanggalNama(k.tgl).replace(/^1 /, '')}`,
+  return ks.sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl)).map(k => ({ kepada: grup.get(k.tgl) || '', tanggal: isoTgl(k.tgl),
+    uraian: `Paket Umrah ${k.tgl.startsWith('01/') ? tanggalNama(k.tgl).replace(/^1 /, '') : tanggalNama(k.tgl)}`,
     pax: k.pax, harga: String(k.harga), diskon: '', bayar: k.bayar.sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl)).map(b => ({ tanggal: isoTgl(b.tgl), ket: k.bank, nominal: String(b.nominal) })) }))
 }
