@@ -257,7 +257,11 @@ export function bacaRekening(baris, { tahun = null } = {}) {
     if (!t.arah) t.arah = arahDariKet(t.ket)
   }
   for (const b of baris || []) {
-    const text = typeof b === 'string' ? b : b.text
+    // OCR membaca 0 sebagai kurung di tengah angka ("1,5(0,000.00"); kurung di tepi (angka negatif) dibiarkan.
+    // Sampah OCR: titik/tanda di awal baris (". 31/12/2024 …", "8  2024-01-31 …"), spasi sebelum kelompok ribuan ("381 ,121,206.30"),
+    // titik dua/tanda seru/kutip di tengah angka ("9,679,16:1.50").
+    const text = String(typeof b === 'string' ? b : b.text).replace(/(\d[\d,.]*)[()](?=\d)/g, '$10')
+      .replace(/^[\s.,'"`|:;_~]+(?=\d)/, '').replace(/^\S{1,2}\s+(?=\d{4}-\d{2}-\d{2}\s)/, '').replace(/(\d) +,(?=\d{3}\b)/g, '$1,').replace(/(,\d{1,3}|\d)[:!"'](?=,\d{3}|(?<=,\d{1,3}[:!"'])[\d.])/g, '$1')
     const page = typeof b === 'string' ? 0 : b.page
     const tg = bacaTanggal(text, tahun)
     if (!tg) {
@@ -310,15 +314,31 @@ export function bacaRekening(baris, { tahun = null } = {}) {
       if (db.v > 0 && !(cr.v > 0)) { t.nominal = db.v; t.arah = 'D' }
       else if (cr.v > 0 && !(db.v > 0)) { t.nominal = cr.v; t.arah = 'K' }
       else t.nominal = Math.max(db.v, cr.v)
+    } else if (a.length === 2 && (a[0].v === 0 || a[1].v === 0) && a[0].v !== a[1].v &&
+      /\d[\d,.]*\d/.test(String(teks).slice(a[1].i + a[1].len))) {
+      // Debit dan kredit, saldo sesudahnya rusak OCR ("61,525518.49"): 0.00 menandai kolom yang kosong.
+      if (a[0].v === 0) { t.nominal = a[1].v; t.arah = 'K' } else { t.nominal = a[0].v; t.arah = 'D' }
+    } else if (a.length === 2 && a[0].v === 0 && /(?:^|\s)(\d{1,3}(?:,?\d{3})*\.\d{2})\s*$/.test(String(teks).slice(0, a[0].i))) {
+      // Debit tanpa koma ribuan ("4142.97 0.00 4,486,690.35"): angka sebelum 0.00 debit, angka terakhir saldo.
+      t.nominal = parseAngka(/(\d{1,3}(?:,?\d{3})*\.\d{2})\s*$/.exec(String(teks).slice(0, a[0].i))[1].replace(/,/g, ''))
+      t.arah = 'D'; t.saldo = a[1].v
     } else if (a.length === 2) {
       t.nominal = a[0].v; t.saldo = a[1].v
+      // Kolom berawalan Rp (BSI): "-Rp 25,000.00 Rp - Rp saldo" debit; "Rp - Rp 50,000.00 Rp saldo" kredit.
+      const depan = String(teks).slice(0, a[0].i)
+      if (/Rp\.?\s*-\s*Rp\.?\s*$/i.test(depan)) t.arah = 'K'
+      else if (/-\s*Rp\.?\s*$/i.test(depan)) t.arah = 'D'
     } else t.nominal = a[0].v
     if (!t.arah && t.saldo != null && saldo != null && t.nominal != null) {
       if (Math.abs(saldo - t.nominal - t.saldo) < 1) t.arah = 'D'
       else if (Math.abs(saldo + t.nominal - t.saldo) < 1) t.arah = 'K'
     }
     if (t.saldo != null) saldo = t.saldo
-    else if (saldo != null && t.arah && t.nominal != null) saldo += t.arah === 'K' ? t.nominal : -t.nominal
+    else if (saldo != null && t.arah && t.nominal != null) {
+      // Saldo tak terbaca (rusak OCR): dihitung dari rantai; baris berikutnya yang bersaldo tetap menguji hasilnya.
+      saldo = Math.round((saldo + (t.arah === 'K' ? t.nominal : -t.nominal)) * 100) / 100
+      t.saldo = saldo; t.saldoHitung = true
+    }
   }
   return { trx: out.filter(t => t.nominal > 0), info }
 }

@@ -314,3 +314,30 @@ describe('baris pertama halaman bertanggal rusak', () => {
     expect(trxDariKolom(items, { tahun: 2024 }).map(r => [r.tgl, r.nominal])).toEqual([['29/05/2024', 1_000_000], ['30/05/2024', 10_000_000], ['30/05/2024', 2_500]])
   })
 })
+
+describe('angka OCR berkurung', () => {
+  it('kurung di tengah angka dibaca 0', () => {
+    const r = bacaRekening([
+      'Saldo Awal Rp 1,000,000.00',
+      '2024-11-26 11:22 Pemindahbukuan\\dana umroh Rp - Rp 1,5(0,000.00 Rp 2,500,000.00',
+    ], { tahun: 2024 })
+    expect(r.trx.map(t => [t.nominal, t.saldo])).toEqual([[1_500_000, 2_500_000]])
+  })
+})
+
+describe('sampah OCR di baris mutasi', () => {
+  it('saldo bertitik dua, spasi ribuan, titik di awal baris, kolom 0.00 dan -Rp', () => {
+    const r = bacaRekening([
+      'Saldo Pembukaan 9,077,912.50',
+      '02/12/2024 14:01:26 TRF MASUK - 0.00 601,250.00 9,679,16:1.50',
+      '. 19/12/2024 07:22:34 BAYAR - 801,000.00 0.00 8,878,161.50',
+      '31/12/2024 23:59:00 - 1:,500.00 0.00 8,876,661.50',
+      '31/12/2024 23:59:30 - 0.00 1,000.00 8,877661.50',
+      '31/12/2024 23:59:40 - 4142.97 0.00 8,873,518.53',
+      '2024-12-22 15:22 Transfer ke rek bsi Rp - Rp 50,000.00 Rp 8,923  ,518.53',
+      '4  2024-12-31 20:33 Biaya Administrasi -Rp 25,000.00 Rp - Rp 8,898,518.53',
+    ], { tahun: 2024 })
+    expect(r.trx.map(t => [t.nominal, t.arah, t.saldo])).toEqual([
+      [601_250, 'K', 9_679_161.5], [801_000, 'D', 8_878_161.5], [1_500, 'D', 8_876_661.5], [1_000, 'K', 8_877_661.5], [4_142.97, 'D', 8_873_518.53], [50_000, 'K', 8_923_518.53], [25_000, 'D', 8_898_518.53]])
+  })
+})

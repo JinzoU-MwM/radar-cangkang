@@ -14,7 +14,10 @@ const GAMBAR = /\.(png|jpe?g|webp|bmp|gif|tiff?)$/i
 
 const nilai = (trx, info) => {
   const p = periksaRekening(trx, info)
-  return p.cocok * 3 + trx.filter(t => t.arah).length - p.putus.length
+  // Saldo akhir yang tidak cocok dengan kop (mis. angka tergabung nomor resi jadi miliaran) kalah dari hasil lain
+  // walau barisnya lebih banyak.
+  const meleset = p.cek.filter(c => c.k === 'akhir' && !c.ok).length
+  return p.cocok * 3 + trx.filter(t => t.arah).length - p.putus.length - meleset * (trx.length * 2 + 50)
 }
 
 // Potongan teks (PDF atau OCR) → { trx, info } terbaik dari dua cara baca.
