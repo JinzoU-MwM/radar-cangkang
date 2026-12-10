@@ -5,7 +5,11 @@
 // rincian, note pembayaran, sub total, diskon, total pembayaran, lalu Hormat kami.
 // Dibuat di browser dengan jsPDF; tidak ada data yang dikirim ke server.
 import { isiTemplat } from './invoiceTemplat.js'
-const W = 210, H = 297, KIRI = 18, KANAN = W - 18, LEBAR = KANAN - KIRI
+const W = 210, H = 297
+// Tepi kiri/kanan isi; kop halaman berbingkai mempersempitnya ke dalam bingkai (lihat invoicePdf). Posisi kolom tetap
+// (PAX, HARGA SATUAN) ditulis untuk tepi bawaan 18–192 mm dan digeser sebanding lewat X().
+let KIRI = 18, KANAN = W - 18, LEBAR = KANAN - KIRI
+const X = v => KIRI + (v - 18) * LEBAR / 174
 // Batas bawah tulisan terakhir (nama di bawah Hormat kami).
 const BAWAH = H - 14
 const TINTA = [15, 27, 45], ABU = [90, 104, 124], GARIS = [205, 214, 227], PUTIH = [255, 255, 255]
@@ -65,6 +69,9 @@ export function invoicePdf(daftar, { isian = {} } = {}, jsPDF) {
     return doc
   }
   const atas = Math.min(150, Math.max(10, Number(isian.ruangAtas) || 40))
+  // Kop halaman berbingkai: isi di dalam bingkai (kiri/kanan mm dari bacaKop).
+  const bingkai = isian.kop?.mode === 'halaman' && isian.kop.kiri > 0 && isian.kop.kanan > isian.kop.kiri + 120
+  KIRI = bingkai ? isian.kop.kiri : 18; KANAN = bingkai ? isian.kop.kanan : W - 18; LEBAR = KANAN - KIRI
   daftar.forEach((inv, i) => {
     if (i) doc.addPage()
     kopSurat(doc, isian.kop, atas)
@@ -141,16 +148,46 @@ function mutasiTemplat(doc, inv, a) {
   teks(doc, angkaRp(total), xt + k.xAngka, y, { size: atur.huruf, bold: true, align: 'right' })
 }
 
+// Kertas berkop berbingkai (garis kotak di bawah kop sampai di atas footer, sering dengan watermark): tanda tinta
+// biasa ada di semua baris, jadi dibaca dari piksel gelap (jumlah per baris/kolom). Garis datar = baris gelap >= 40%
+// lebar; bingkai atas = garis terbawah di 45% atas, bingkai bawah = garis teratas di 30% bawah. Garis tegak = kolom
+// gelap >= 50% tinggi bingkai. Teks footer di dalam bingkai (blok tinta gelap tepat di atas garis bawah) ikut
+// dihindari. Hasil piksel { atas, bawah, kiri, kanan } atau null bila tidak berbingkai.
+export function bacaBingkai(gb, gk, w, h) {
+  const garis = []
+  for (let y = 0; y < h; y++) if (gb[y] >= 0.4 * w) { const g = garis[garis.length - 1]; if (g && y - g[1] <= 2) g[1] = y; else garis.push([y, y]) }
+  const atas = garis.filter(g => g[1] < h * 0.45).pop(), bawah = garis.find(g => g[0] > h * 0.7)
+  if (!atas || !bawah) return null
+  const tinggi = bawah[0] - atas[1]
+  const tegak = []
+  for (let x = 0; x < w; x++) if (gk[x] >= 0.5 * tinggi) tegak.push(x)
+  const kiri = tegak.filter(x => x < w * 0.25), kanan = tegak.filter(x => x > w * 0.75)
+  if (!kiri.length || !kanan.length) return null
+  // Footer di dalam bingkai: baris dengan tinta gelap selain garis tegak, mulai dari atas garis bawah.
+  const batas = kiri.length + kanan.length + Math.max(4, Math.round(w * 0.003)), celah = Math.round(h * 0.02)
+  let y = bawah[0] - 1, ujung = bawah[0]
+  while (y > atas[1] && gb[y] >= 0.4 * w) y--
+  let kosong = 0, ada = false
+  for (; y > Math.max(atas[1], bawah[0] - h * 0.15); y--) {
+    if (gb[y] > batas) { ada = true; ujung = y; kosong = 0 } else if (ada && ++kosong > celah) break
+  }
+  return { atas: atas[1], bawah: ada ? ujung : bawah[0], kiri: kiri[kiri.length - 1], kanan: kanan[0] }
+}
+
 // Membaca gambar kop surat dari tanda tinta per baris dan per kolom piksel (true = ada tulisan/gambar).
 // - Kop satu halaman (rasio tinggi:lebar 1,25 sampai 1,6, mis. kertas berkop A4 atau Letter): dipasang penuh satu halaman
 //   A4. atas = bawah blok kop atas + 5 mm, bawah = atas footer - 5 mm (footer: blok tinta di 25% terbawah), dalam mm A4.
 // - Kop pita (spanduk di atas): tepi kosong dipotong (potong: kotak piksel) supaya gambarnya pas selebar area isi.
-export function bacaKop(baris, kolom) {
+export function bacaKop(baris, kolom, gelap = null) {
   const h = baris.length, w = kolom.length
   const pertama = a => a.indexOf(true), terakhir = a => a.lastIndexOf(true)
   if (pertama(baris) < 0) return null
   const rasio = h / w
   if (rasio >= 1.25 && rasio <= 1.6) {
+    const mm = px => (px / h) * H
+    const bingkai = gelap && bacaBingkai(gelap.baris, gelap.kolom, w, h)
+    if (bingkai) return { mode: 'halaman', atas: Math.min(150, Math.max(15, Math.ceil(mm(bingkai.atas) + 5))),
+      bawah: Math.max(150, Math.floor(mm(bingkai.bawah) - 5)), kiri: Math.ceil(bingkai.kiri / w * W + 4), kanan: Math.floor(bingkai.kanan / w * W - 4) }
     const celah = Math.max(2, Math.round(h * 0.05))
     // Ujung blok tinta yang dimulai di y (berhenti di celah putih setinggi `celah`, 5% tinggi halaman; jarak lebih kecil dianggap satu kop).
     const ujung = (y, arah) => { let kosong = 0, akhir = y
@@ -160,9 +197,11 @@ export function bacaKop(baris, kolom) {
     const atasPx = y0 < h * 0.4 ? ujung(y0, 1) : -1
     const yb = terakhir(baris)
     const bawahPx = yb > h * 0.75 ? ujung(yb, -1) : -1
-    const mm = px => (px / h) * H
-    return { mode: 'halaman', atas: atasPx < 0 ? 40 : Math.min(150, Math.max(15, Math.ceil(mm(atasPx) + 5))),
-      bawah: bawahPx < 0 ? BAWAH : Math.max(150, Math.floor(mm(bawahPx) - 5)) }
+    const atas = atasPx < 0 ? 40 : Math.min(150, Math.max(15, Math.ceil(mm(atasPx) + 5)))
+    const bawah = bawahPx < 0 ? BAWAH : Math.max(150, Math.floor(mm(bawahPx) - 5))
+    // Ruang isi terlalu sempit (mis. watermark membuat kop terbaca sampai tengah halaman): pakai tepi bawaan supaya
+    // invoice tetap terbaca.
+    return bawah - atas < 120 ? { mode: 'halaman', atas: 40, bawah: BAWAH } : { mode: 'halaman', atas, bawah }
   }
   const pad = Math.round(Math.max(w, h) * 0.01)
   const x0 = Math.max(0, pertama(kolom) - pad), x1 = Math.min(w, terakhir(kolom) + 1 + pad)
@@ -308,8 +347,8 @@ function halaman(doc, inv, isian, y0, t, L, bawah = BAWAH) {
   let y = kepalaInvoice(doc, inv, (isian.judul || 'INVOICE').toUpperCase(), y0, t, L)
 
   // Rincian: NO, KETERANGAN, PAX, HARGA SATUAN, TOTAL.
-  const kol = [{ t: 'NO', x: KIRI + 2, a: 'left' }, { t: 'KETERANGAN', x: KIRI + 12, a: 'left' }, { t: 'PAX', x: 120, a: 'center' },
-    { t: 'HARGA SATUAN', x: 158, a: 'right' }, { t: 'TOTAL', x: KANAN - 2, a: 'right' }]
+  const kol = [{ t: 'NO', x: KIRI + 2, a: 'left' }, { t: 'KETERANGAN', x: KIRI + 12, a: 'left' }, { t: 'PAX', x: X(120), a: 'center' },
+    { t: 'HARGA SATUAN', x: Math.min(X(158), KANAN - 34), a: 'right' }, { t: 'TOTAL', x: KANAN - 2, a: 'right' }]
   if (L.kepala === 'blok') {
     doc.setFillColor(...AKSEN)
     doc.rect(KIRI, y - 5, LEBAR, 8, 'F')
@@ -320,14 +359,14 @@ function halaman(doc, inv, isian, y0, t, L, bawah = BAWAH) {
     doc.setLineWidth(0.6)
     doc.line(KIRI, y + 2.5, KANAN, y + 2.5)
   }
-  const ket = doc.setFontSize(10).splitTextToSize(String(inv.uraian || ''), 120 - 12 - KIRI - 14).slice(0, 3)
+  const ket = doc.setFontSize(10).splitTextToSize(String(inv.uraian || ''), X(120) - 12 - KIRI - 14).slice(0, 3)
   const tinggi = Math.max(1, ket.length) * 5 + 4
   y += 8.5
   teks(doc, '1', KIRI + 2, y)
   doc.setFont('helvetica', 'normal')
   doc.text(ket, KIRI + 12, y)
-  teks(doc, String(inv.pax), 120, y, { align: 'center' })
-  teks(doc, rp(inv.harga), 158, y, { align: 'right' })
+  teks(doc, String(inv.pax), X(120), y, { align: 'center' })
+  teks(doc, rp(inv.harga), Math.min(X(158), KANAN - 34), y, { align: 'right' })
   teks(doc, rp(inv.subtotal), KANAN - 2, y, { align: 'right' })
   y += tinggi - 3
   doc.setDrawColor(...GARIS)

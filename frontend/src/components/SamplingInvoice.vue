@@ -60,12 +60,17 @@ async function unggahKop(e) {
     const c = await kanvasKop(file)
     // Tanda tinta per baris/kolom: piksel yang tidak hampir putih.
     const { data } = c.getContext('2d').getImageData(0, 0, c.width, c.height)
+    // Piksel gelap (jumlah per baris/kolom) untuk membaca bingkai kertas berkop yang bergaris dan berwatermark.
     const baris = new Array(c.height).fill(false), kolom = new Array(c.width).fill(false)
+    const gelapBaris = new Array(c.height).fill(0), gelapKolom = new Array(c.width).fill(0)
     for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) {
       const p = (y * c.width + x) * 4
-      if (data[p + 3] > 20 && Math.min(data[p], data[p + 1], data[p + 2]) < 225) { baris[y] = true; kolom[x] = true }
+      if (data[p + 3] <= 20) continue
+      const m = Math.min(data[p], data[p + 1], data[p + 2])
+      if (m < 225) { baris[y] = true; kolom[x] = true }
+      if (m < 110) { gelapBaris[y]++; gelapKolom[x]++ }
     }
-    const hasil = bacaKop(baris, kolom)
+    const hasil = bacaKop(baris, kolom, { baris: gelapBaris, kolom: gelapKolom })
     if (!hasil) throw new Error('Kop surat kosong (tidak ada tulisan atau gambar).')
     let kanvas = c
     if (hasil.mode === 'pita') {
@@ -74,7 +79,7 @@ async function unggahKop(e) {
       kanvas.width = w; kanvas.height = h
       kanvas.getContext('2d').drawImage(c, x, y, w, h, 0, 0, w, h)
     }
-    const kop = { data: kanvas.toDataURL('image/jpeg', 0.92), w: kanvas.width, h: kanvas.height, nama: file.name, mode: hasil.mode, bawah: hasil.bawah }
+    const kop = { data: kanvas.toDataURL('image/jpeg', 0.92), w: kanvas.width, h: kanvas.height, nama: file.name, mode: hasil.mode, bawah: hasil.bawah, kiri: hasil.kiri, kanan: hasil.kanan }
     isian.kop = kop
     isian.ruangAtas = hasil.mode === 'halaman' ? hasil.atas : ruangUntukKop(kop)
   } catch (x) { kopErr.value = x.message || String(x) } finally { kopProses.value = false }
