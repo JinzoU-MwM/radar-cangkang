@@ -10,7 +10,7 @@ import { rupiah, remarkSingkat } from '../lib/rekeningKoran.js'
 import { susunInvoice, invoiceManual, kunciTrx, namaBawaan, tanggalPendek, keIso } from '../lib/invoice.js'
 import { TEMA, temaUntuk, TATA, tataUntuk, bacaKop, ruangUntukKop } from '../lib/invoicePdf.js'
 import { petaTemplat, blokBawah, areaMutasi, tepiKanan } from '../lib/invoiceTemplat.js'
-import { invoiceDariExcel, invoiceDariExcelWarna, cekInvoiceRekening, trxDariHasil } from '../lib/penggabungan.js'
+import { invoiceDariExcel, invoiceDariKotak, invoiceDariExcelWarna, cekInvoiceRekening, trxDariHasil } from '../lib/penggabungan.js'
 
 const props = defineProps({ hasil: { type: Object, default: null }, kiriman: { type: Object, default: null }, dariGabung: { type: Array, default: () => [] }, mutasi: { type: Array, default: () => [] } })
 const BAGIAN = [{ k: 'pendapatan', nama: 'Pendapatan' }, { k: 'hpp', nama: 'HPP' }, { k: 'beban', nama: 'Beban usaha' }]
@@ -261,13 +261,15 @@ async function unggahExcelPendapatan(e) {
   excelErr.value = ''; excelInfo.value = `Membaca ${file.name}…`
   try {
     const { default: bacaSemua } = await import('read-excel-file/browser')
-    let list = invoiceDariExcel(await bacaSemua(file))
+    const sheets = await bacaSemua(file)
+    // Urutan: sheet "Data invoice", lalu kotak per keberangkatan di sheet Pendapatan (lembar kerja tim / versi 2).
+    let list = invoiceDariExcel(sheets) || invoiceDariKotak(sheets)
     // Excel versi lama (tanpa sheet "Data invoice"): transaksi tiap keberangkatan dibaca dari warna selnya.
     if (!list) {
       const { bacaXlsxBerwarna } = await import('../lib/excelWarna.js')
       list = invoiceDariExcelWarna(bacaXlsxBerwarna(new Uint8Array(await file.arrayBuffer())))
     }
-    if (!list) throw new Error('Bukan Excel hasil tab Pendapatan & HPP (sheet Data invoice, atau Rekap dan sheet bank, tidak ditemukan). Rekening koran asli (PDF, scan, foto, Excel bank) diunggah di tab Rekening Koran atau Pendapatan & HPP.')
+    if (!list) throw new Error('Bukan Excel hasil tab Pendapatan & HPP (sheet Data invoice, kotak keberangkatan di sheet Pendapatan, atau Rekap dan sheet bank tidak ditemukan). Rekening koran asli (PDF, scan, foto, Excel bank) diunggah di tab Rekening Koran atau Pendapatan & HPP.')
     if (!list.length) throw new Error('Sheet "Data invoice" kosong: belum ada keberangkatan yang cocok.')
     muatGabung(list)
     berkasUnggah = file

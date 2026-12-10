@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { susunPax, lembarPax, bulanKe, lapkeuDariExcel } from '../penggabungan.js'
+import { susunPax, lembarPax, bulanKe, lapkeuDariExcel, invoiceDariKotak } from '../penggabungan.js'
 
 // Data fiktif: tiga bulan pembayaran, keberangkatan disusun di bulan sesudahnya.
 const P = [['10/01/2026', 150_000_000], ['20/01/2026', 170_000_000], ['05/02/2026', 200_000_000], ['18/02/2026', 130_000_000], ['03/03/2026', 12_345_678]]
@@ -46,5 +46,39 @@ describe('lapkeuDariExcel', () => {
       { sheet: 'HPP', data: [['Tanggal', 'Remark', 'Debit', '', '', 'HPP laporan keuangan 2025', 900_000_000]] },
     ]
     expect(lapkeuDariExcel(sheets)).toEqual({ pendapatan: 1_000_000_000, hpp: 900_000_000, persen: 50 })
+  })
+})
+
+describe('invoiceDariKotak', () => {
+  it('membaca kotak keberangkatan lembar kerja tim tanpa sheet Data invoice', () => {
+    const data = [
+      ['Tanggal', 'Remark', 'Credit', 'Kategori', 'Nama', 'tanggal transaksi', 'nominal', 'tanggal keberangkatan'],
+      ['', '', '', '', '', 46032, 200_000_000, 'Februari 2026'],
+      ['', '', '', '', '', 46040, 120_000_000, ''],
+      ['', '', '', '', '', 'total', 320_000_000],
+      ['', '', '', '', '', 'pembagian minimal 29 juta', 32_000_000, 10, 'OK'],
+    ]
+    const inv = invoiceDariKotak([{ sheet: 'Pendapatan', data }])
+    expect(inv).toHaveLength(1)
+    expect(inv[0]).toMatchObject({ tanggal: '2026-02-01', uraian: 'Paket Umrah Februari 2026', pax: 10, harga: '32000000' })
+    expect(inv[0].bayar.map(b => b.nominal)).toEqual(['200000000', '120000000'])
+  })
+})
+
+describe('invoiceDariKotak: variasi lembar kerja', () => {
+  const kotak = (kepala, baris) => [{ sheet: 'Pendapatan BSI 1234', data: [['Tanggal', 'Remark', 'Credit', '', '', ...kepala], ...baris.map(b => ['', '', '', '', '', ...b])] }]
+  it('tanggal keberangkatan pasti dan label Tanggal/Jumlah', () => {
+    const inv = invoiceDariKotak(kotak(['Tanggal', 'Jumlah', 'Keberangkatan'], [['05/01/2026', 150_000_000, '20/02/2026'], ['10/01/2026', 140_000_000, ''], ['Total', 290_000_000], ['Per pax', 29_000_000, 10]]))
+    expect(inv[0]).toMatchObject({ tanggal: '2026-02-20', pax: 10, harga: '29000000', uraian: 'Paket Umrah 20 Februari 2026' })
+    expect(inv[0].bayar[0].ket).toBe('BSI')
+  })
+  it('bulan singkat, tanpa baris pembagian: pax dari teks, harga = total / pax', () => {
+    const inv = invoiceDariKotak(kotak(['tanggal transaksi', 'nominal', 'tanggal keberangkatan'], [[46030, 330_000_000, 'Mar 2026'], ['', '', '10 pax'], ['total', 330_000_000]]))
+    expect(inv[0]).toMatchObject({ tanggal: '2026-03-01', pax: 10, harga: '33000000' })
+  })
+  it('dua kotak berurutan tanpa baris total', () => {
+    const inv = invoiceDariKotak(kotak(['tanggal transaksi', 'nominal', 'tanggal keberangkatan'], [[46030, 300_000_000, '04/2026'], ['', '', '10 pax'],
+      ['tanggal transaksi', 'nominal', 'tanggal keberangkatan'], [46040, 320_000_000, 'Mei 2026'], ['', '', '10 pax']]))
+    expect(inv.map(i => [i.tanggal, i.harga])).toEqual([['2026-04-01', '30000000'], ['2026-05-01', '32000000']])
   })
 })
