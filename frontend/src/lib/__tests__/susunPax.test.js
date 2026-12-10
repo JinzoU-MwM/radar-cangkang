@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { susunPax, lembarPax, bulanKe, lapkeuDariExcel, invoiceDariKotak } from '../penggabungan.js'
+import { susunPax, lembarPax, bulanKe, lapkeuDariExcel, invoiceDariKotak, namaHpp, trxDariExcel, PAX, PAX_JENIS } from '../penggabungan.js'
 
 // Data fiktif: tiga bulan pembayaran, keberangkatan disusun di bulan sesudahnya.
 const P = [['10/01/2026', 150_000_000], ['20/01/2026', 170_000_000], ['05/02/2026', 200_000_000], ['18/02/2026', 130_000_000], ['03/03/2026', 12_345_678]]
@@ -80,5 +80,33 @@ describe('invoiceDariKotak: variasi lembar kerja', () => {
     const inv = invoiceDariKotak(kotak(['tanggal transaksi', 'nominal', 'tanggal keberangkatan'], [[46030, 300_000_000, '04/2026'], ['', '', '10 pax'],
       ['tanggal transaksi', 'nominal', 'tanggal keberangkatan'], [46040, 320_000_000, 'Mei 2026'], ['', '', '10 pax']]))
     expect(inv.map(i => [i.tanggal, i.harga])).toEqual([['2026-04-01', '30000000'], ['2026-05-01', '32000000']])
+  })
+})
+
+describe('susunPax per nama (agen)', () => {
+  const t = (tgl, nominal, nama, kategori = '') => ({ tgl, nominal, ket: '', nama, kategori })
+  // Fiktif: agen umroh "Agen Contoh" dan vendor hotel "Hotel Contoh", keberangkatan Maret.
+  const P = [t('05/02/2025', 300_000_000, 'Jamaah A'), t('10/02/2025', 300_000_000, 'Jamaah B'), t('12/02/2025', 200_000_000, 'Jamaah C'), t('03/03/2025', 1_000_000, 'Jamaah D')]
+  const H = [t('06/02/2025', 140_000_000, 'Agen Contoh'), t('07/02/2025', 140_000_000, 'Agen Contoh'), t('08/02/2025', 120_000_000, 'Hotel Contoh Pt', 'vendor')]
+  it('HPP satu keberangkatan dari satu nama, harga sesuai jenis nama', () => {
+    const r = susunPax(P, H, { perNama: true, perBulan: 2, namaJenis: { 'hotel contoh': 'hotel' } })
+    expect(r.keberangkatan.length).toBeGreaterThan(0)
+    for (const k of r.keberangkatan) {
+      expect(new Set(k.hpp.map(x => x.nama)).size).toBe(1)
+      const a = k.jenis === 'hotel' ? PAX_JENIS.hotel : PAX
+      expect(k.hppPax).toBeGreaterThanOrEqual(a.hppMin); expect(k.hppPax).toBeLessThanOrEqual(a.hppMaks)
+      expect(k.harga - k.hppPax).toBeGreaterThanOrEqual(a.selisih)
+    }
+    expect(r.keberangkatan.some(k => k.jenis === 'hotel' && k.agen === 'Hotel Contoh Pt')).toBe(true)
+  })
+  it('daftar nama: jenis ditebak, nama tanpa petunjuk ditandai perlu dicek', () => {
+    const d = namaHpp([...H, t('09/02/2025', 50_000_000, 'Maskapai Contoh', 'tiket')])
+    expect(d.find(x => x.nama === 'Maskapai Contoh')).toMatchObject({ jenis: 'tiket', cek: false })
+    expect(d.find(x => x.nama === 'Agen Contoh')).toMatchObject({ jenis: 'umroh', cek: true })
+    expect(namaHpp(H, { 'agen contoh': 'umroh' }).find(x => x.nama === 'Agen Contoh').cek).toBe(false)
+  })
+  it('HPP yang sudah dikelompokkan per nama (baris Total) terbaca utuh', () => {
+    const data = [['Tanggal', 'Remark', 'Debit', 'Kategori', 'Nama'], [new Date('2025-01-06'), 'a', 100, '', 'X'], ['', 'Total', 100, '', ''], [new Date('2025-01-07'), 'b', 200, '', 'Y'], ['TOTAL', '', 300]]
+    expect(trxDariExcel([{ sheet: 'HPP BRI 1234', data }], 'hpp').map(r => r.nominal)).toEqual([100, 200])
   })
 })

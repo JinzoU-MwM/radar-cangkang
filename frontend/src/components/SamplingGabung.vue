@@ -6,7 +6,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { AKSEN_TERIMA } from '../lib/bacaBerkas.js'
 import { rupiah, xlsxDariLembar, WARNA_XL, bacaCsv, parseAngka, SAMPLING, POLA_BULAT } from '../lib/rekeningKoran.js'
-import { GABUNG, invoiceGabung, namaGrup, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, bacaRekap, totalRekap, teksDariTabel, teksDariPdf, trxDariExcel, trxDariHasil, JENIS, PAX, susunPax, lembarPax, invoicePax, lapkeuDariExcel, daftarBank, gabungKeberangkatan, lembarGabung, warnaKeberangkatan, keteranganStatus, tanggalNama, STATUS, kelompokKurang, cobaPilih } from '../lib/penggabungan.js'
+import { GABUNG, invoiceGabung, namaGrup, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, bacaRekap, totalRekap, teksDariTabel, teksDariPdf, trxDariExcel, trxDariHasil, JENIS, PAX, PAX_JENIS, JENIS_PAX, namaHpp, susunPax, lembarPax, invoicePax, lapkeuDariExcel, daftarBank, gabungKeberangkatan, lembarGabung, warnaKeberangkatan, keteranganStatus, tanggalNama, STATUS, kelompokKurang, cobaPilih } from '../lib/penggabungan.js'
 
 // nama: nama tab (Pendapatan atau HPP), dipakai untuk nama berkas unduhan.
 const props = defineProps({ hasil: { type: Object, default: null }, nama: { type: String, default: 'Pendapatan' } })
@@ -179,11 +179,18 @@ const buka = ref(null)
 const versi = ref('rekap')
 const trxHpp = computed(() => sumber.value === 'tab' ? trxDariHasil(props.hasil, 'hpp') : sumber.value === 'excel' ? trxExcelHpp.value : [])
 const aturanPax = reactive({ ...PAX }), paxTetap = reactive({}), hasilPax = ref(null), prosesPax = ref('')
+// Agen: HPP dikelompokkan per nama di transaksi; tiap keberangkatan dari satu nama dengan harga sesuai jenisnya
+// (agen umroh, hotel, tiket). Jenis per nama ditebak lalu bisa diganti; aturan hotel/tiket punya isian sendiri.
+const perNama = ref(false), namaJenis = reactive({})
+const aturanLain = reactive({ hotel: { ...PAX_JENIS.hotel }, tiket: { ...PAX_JENIS.tiket } })
+const daftarNama = computed(() => namaHpp(trxHpp.value, namaJenis))
+const ATURAN_LAIN = [['hargaMin', 'Pendapatan per pax terendah'], ['hargaMaks', 'Pendapatan per pax tertinggi'], ['kelipatanHarga', 'Kelipatan pendapatan'],
+  ['hppMin', 'HPP per pax terendah'], ['hppMaks', 'HPP per pax tertinggi'], ['kelipatanHpp', 'Kelipatan HPP'], ['selisih', 'Selisih minimal']]
 // Aturan versi 2 dikelompokkan seperti PENGATURAN lembar kerja tim: Pendapatan, HPP, dan Umroh (keberangkatan).
 const ATURAN_PAX = [
   { judul: 'Pendapatan', isi: [['hargaMin', 'Per pax terendah'], ['hargaMaks', 'Per pax tertinggi'], ['kelipatanHarga', 'Kelipatan (bulat)'], ['selisih', 'Selisih minimal dari HPP per pax']] },
   { judul: 'HPP', isi: [['hppMin', 'Per pax terendah'], ['hppMaks', 'Per pax tertinggi'], ['kelipatanHpp', 'Kelipatan (bulat)']] },
-  { judul: 'Umroh', isi: [['paxMin', 'Pax minimal per keberangkatan'], ['persen', 'Target sampel (%)']] },
+  { judul: 'Umroh', isi: [['paxMin', 'Pax minimal per keberangkatan'], ['perBulan', 'Keberangkatan maksimal per bulan'], ['persen', 'Target sampel (%)']] },
 ]
 // Total laporan keuangan tanpa isian: dari tab Rekening Koran (total yang diisi di sana) atau dari Excel yang diunggah
 // (kotak PENGATURAN). Persen target dari Excel bila ada, selain itu bawaan 50%.
@@ -193,7 +200,8 @@ const lapkeu = computed(() => {
 })
 // Target sampel dari Excel (mis. 0,5 = 50%) mengisi isian sekali saat diunggah; sesudahnya isian yang dipakai.
 watch(() => lapkeu.value.persen, p => { if (p > 0) aturanPax.persen = p })
-const opsiPax = () => ({ ...aturanPax, totalPendapatan: lapkeu.value.pendapatan, totalHpp: lapkeu.value.hpp, paxTetap: { ...paxTetap } })
+const opsiPax = () => ({ ...aturanPax, totalPendapatan: lapkeu.value.pendapatan, totalHpp: lapkeu.value.hpp, paxTetap: { ...paxTetap },
+  perNama: perNama.value, namaJenis: { ...namaJenis }, aturan: JSON.parse(JSON.stringify(aturanLain)) })
 // Dihitung di Web Worker (lib/susunPax.worker.js) supaya halaman tetap bisa dipakai; baris hasil dipetakan kembali
 // ke transaksi asli lewat id. Tombol Batal menghentikannya.
 let pekerja = null
@@ -273,7 +281,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
 
     <div v-if="versi === 'pax'" class="kartu">
       <b>2. Susun keberangkatan per pax</b>
-      <p class="small muted">Tanpa rekap keberangkatan. Dari {{ trx.length }} transaksi pendapatan dan {{ trxHpp.length }} transaksi HPP, disusun keberangkatan bulanan yang jumlahnya tepat pax × harga per pax: transaksi dibayar di bulan sebelum keberangkatan, paling banyak satu keberangkatan per bulan, pax pendapatan dan HPP sama.</p>
+      <p class="small muted">Tanpa rekap keberangkatan. Dari {{ trx.length }} transaksi pendapatan dan {{ trxHpp.length }} transaksi HPP, disusun keberangkatan bulanan yang jumlahnya tepat pax × harga per pax: transaksi dibayar di bulan sebelum keberangkatan, paling banyak {{ aturanPax.perBulan || 1 }} keberangkatan per bulan (untuk agen dengan banyak mutasi, naikkan di Aturan), pax pendapatan dan HPP sama.</p>
       <p class="small">Laporan keuangan (dari {{ lapkeu.asal }}): pendapatan <b>{{ lapkeu.pendapatan ? rupiah(lapkeu.pendapatan) : 'tidak ada' }}</b>, HPP <b>{{ lapkeu.hpp ? rupiah(lapkeu.hpp) : 'tidak ada' }}</b><template v-if="!lapkeu.pendapatan || !lapkeu.hpp"> (target tidak bisa dicek; isi total di tab Rekening Koran)</template>.</p>
       <details class="small">
         <summary>Aturan (bawaan, tidak perlu diubah)</summary>
@@ -284,6 +292,33 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
           </fieldset>
         </div>
       </details>
+      <label class="small"><input v-model="perNama" type="checkbox"> HPP dikelompokkan per nama di transaksi (agen): tiap keberangkatan dari satu nama, harga per pax sesuai jenisnya</label>
+      <template v-if="perNama && daftarNama.length">
+        <div class="tbl">
+          <table>
+            <thead><tr><th>Nama HPP</th><th class="rp">Transaksi</th><th class="rp">Total</th><th>Jenis</th></tr></thead>
+            <tbody>
+              <tr v-for="x in daftarNama" :key="x.kunci">
+                <td>{{ x.nama }} <span v-if="x.cek" class="tanda-cek small">perlu dicek</span></td>
+                <td class="rp">{{ x.n }}</td><td class="rp">{{ rupiah(x.total) }}</td>
+                <td><select :value="x.jenis" :aria-label="`Jenis ${x.nama}`" @change="namaJenis[x.kunci] = $event.target.value">
+                  <option value="umroh">Agen umroh</option><option value="hotel">Hotel</option><option value="tiket">Tiket</option><option value="abaikan">Tidak dipakai</option>
+                </select></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="small muted">Jenis ditebak dari kategori, nama, dan keterangan. Nama bertanda "perlu dicek" belum ada petunjuknya: cek dulu PT/nama itu untuk apa, lalu pilih jenisnya (atau Tidak dipakai).</p>
+        <details class="small">
+          <summary>Aturan hotel dan tiket</summary>
+          <div class="kelompok-aturan">
+            <fieldset v-for="j in ['hotel', 'tiket']" :key="j" class="isian kolom">
+              <legend class="small"><b>{{ JENIS_PAX[j] }}</b></legend>
+              <label v-for="[k, nama] in ATURAN_LAIN" :key="k">{{ nama }} <input v-model.number="aturanLain[j][k]" type="number" min="0" :step="1"></label>
+            </fieldset>
+          </div>
+        </details>
+      </template>
       <div class="baris">
         <button type="button" class="utama" :disabled="!trx.length || !trxHpp.length || !!prosesPax" @click="proses">Proses</button>
         <span v-if="prosesPax" class="small muted">{{ prosesPax }} <button type="button" class="link" @click="batalProses">Batal</button></span>
@@ -305,15 +340,15 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
             <table>
               <thead><tr><th></th><th>Keberangkatan</th><th class="rp">Pax</th><th class="rp">Pendapatan</th><th class="rp">Per pax</th><th class="rp">HPP</th><th class="rp">HPP per pax</th><th class="rp">Selisih</th></tr></thead>
               <tbody>
-                <template v-for="(k, i) in hasilPax.keberangkatan" :key="k.bulan">
+                <template v-for="(k, i) in hasilPax.keberangkatan" :key="k.kunci ?? k.bulan">
                   <tr>
                     <td><span class="warna" :style="warnaPax(i)" aria-hidden="true"></span></td>
-                    <td class="nw"><button type="button" class="link" @click="bukaPax = bukaPax === k.bulan ? null : k.bulan">{{ k.nama }}</button></td>
-                    <td class="rp"><input :value="paxTetap[k.bulan] ?? k.pax" type="number" min="0" class="kecil" :aria-label="`Pax ${k.nama}`" @change="kunciPax(k.bulan, $event.target.value)"></td>
+                    <td class="nw"><button type="button" class="link" @click="bukaPax = bukaPax === (k.kunci ?? k.bulan) ? null : (k.kunci ?? k.bulan)">{{ k.nama }}</button><span v-if="k.agen" class="small muted"> · {{ k.agen }} ({{ JENIS_PAX[k.jenis] }})</span></td>
+                    <td class="rp"><input :value="paxTetap[k.kunci ?? k.bulan] ?? k.pax" type="number" min="0" class="kecil" :aria-label="`Pax ${k.nama}`" @change="kunciPax(k.kunci ?? k.bulan, $event.target.value)"></td>
                     <td class="rp">{{ rupiah(k.totalPendapatan) }}</td><td class="rp">{{ rupiah(k.harga) }}</td>
                     <td class="rp">{{ rupiah(k.totalHpp) }}</td><td class="rp">{{ rupiah(k.hppPax) }}</td><td class="rp">{{ rupiah(k.harga - k.hppPax) }}</td>
                   </tr>
-                  <tr v-if="bukaPax === k.bulan" class="rinci">
+                  <tr v-if="bukaPax === (k.kunci ?? k.bulan)" class="rinci">
                     <td></td>
                     <td colspan="7">
                       <table>
@@ -493,6 +528,7 @@ tr.ragu input.kecil{border-color:var(--strong)}
 input.angka{text-align:right;font-family:var(--f-data)}
 .isian{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;border:1px solid var(--rule);border-radius:8px;padding:10px 12px;margin:0}
 .isian legend{padding:0 4px;color:var(--ink-2)}
+.tanda-cek{color:var(--warn);background:var(--warn-bg);border-radius:4px;padding:0 4px;margin-left:4px}
 .kelompok-aturan{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin-top:8px}
 .isian.kolom{display:grid;gap:8px;align-content:start}
 .isian.kolom label{display:grid;gap:3px}
