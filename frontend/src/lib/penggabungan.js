@@ -935,7 +935,7 @@ export function invoicePax(hasil) {
   const ks = (hasil?.keberangkatan || []).map(k => { const n = (ke.get(k.bulan) || 0) + 1; ke.set(k.bulan, n)
     return { ...k, tgl: `${String(n).padStart(2, '0')}/${String(k.bulan % 12 + 1).padStart(2, '0')}/${Math.floor(k.bulan / 12)}` } })
   const grup = namaGrup(ks.map(k => ({ tgl: k.tgl, status: 'cocok' })))
-  return ks.map(k => ({ kepada: grup.get(k.tgl) || '', tanggal: isoTgl(k.tgl), uraian: `${{ hotel: 'Hotel', tiket: 'Tiket Pesawat', tikethotel: 'Tiket Pesawat & Hotel' }[k.jenis] || 'Paket Umrah'} ${namaBulan(k.bulan)}`, pax: k.pax, harga: String(k.harga), diskon: '',
+  return ks.map(k => ({ kepada: grup.get(k.tgl) || '', tanggal: isoTgl(k.tgl), uraian: `Paket Umrah ${namaBulan(k.bulan)}` /* pendapatan selalu paket umroh, walau HPP-nya tiket/hotel */, pax: k.pax, harga: String(k.harga), diskon: '',
     bayar: k.pendapatan.map(r => ({ tanggal: isoTgl(r.tgl), ket: namaBank(r.bank || ''), nominal: String(r.nominal) })) }))
 }
 
