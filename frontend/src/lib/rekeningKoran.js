@@ -899,6 +899,12 @@ export function periksaRekening(trx, info = {}) {
     if (jalan != null && t.saldo != null && t.arah) {
       diuji++
       const harap = jalan + (t.arah === 'K' ? t.nominal : -t.nominal)
+      // Saldo tercetak salah baca OCR: baris sesudahnya (atau saldo akhir kop) nyambung dari saldo yang diharapkan,
+      // jadi nominal baris ini benar dan saldonya dibetulkan dari rantai saldo.
+      const lanjut = rows[i + 1], aman = Math.abs(harap - t.saldo) >= 1 && (lanjut
+        ? lanjut.saldo != null && lanjut.arah && Math.abs(harap + (lanjut.arah === 'K' ? lanjut.nominal : -lanjut.nominal) - lanjut.saldo) < 1
+        : info?.saldoAkhir != null && Math.abs(harap - info.saldoAkhir) < 1)
+      if (aman) { t.saldoTerbaca ??= t.saldo; t.saldo = Math.round(harap * 100) / 100; t.saldoHitung = true }
       if (Math.abs(harap - t.saldo) < 1) cocok++
       else putus.push({ ...t, harap, selisih: t.saldo - harap, asal: t })
     }
@@ -946,7 +952,8 @@ export function periksaRekening(trx, info = {}) {
   // Baris yang ditambahkan dari selisih saldo tidak ada di scan: angkanya cocok, tapi dokumennya tidak lengkap.
   const ditambah = rows.filter(t => t.ditambah && !t.manual)
   const masalah = putus.length || tanpaArah.length || cek.some(c => !c.ok) || lompat.some(l => !l.salahBaca) || ditambah.length
-  return { status: masalah ? 'periksa' : diuji || cek.length ? 'cocok' : 'tak-teruji', diuji, cocok, putus, tanpaArah, cek, lompat, ditambah, totalK: K, totalD: D }
+  return { status: masalah ? 'periksa' : diuji || cek.length ? 'cocok' : 'tak-teruji', diuji, cocok, putus, tanpaArah, cek, lompat, ditambah, totalK: K, totalD: D,
+    salahBaca: rows.filter(t => t.saldoTerbaca != null).length }
 }
 
 // Jarak edit antar-digit dua angka (dalam sen): salah baca OCR biasanya satu-dua digit (2↔8, 5↔6, 9↔0) atau satu
@@ -1109,6 +1116,7 @@ export function butirPeriksa(p) {
   if (!p) return []
   const out = []
   if (p.diuji) out.push({ teks: `Saldo nyambung ${p.cocok}/${p.diuji} baris`, ok: p.cocok === p.diuji })
+  if (p.salahBaca) out.push({ teks: `${p.salahBaca} saldo tercetak salah baca, dibetulkan dari baris sesudahnya`, ok: true })
   for (const c of p.cek) {
     const nama = NAMA_CEK[c.k][0].toUpperCase() + NAMA_CEK[c.k].slice(1)
     const teks = c.ragu === 'mirip' ? `cocok dengan rantai saldo ${rupiah(c.hitung)} (angka kop terbaca ${rupiah(c.tertulis)}, kemungkinan salah baca)`
