@@ -669,14 +669,15 @@ function jangkauan(semua, satuan, batas) {
 // HPP per nama (agen/vendor) untuk versi 2: nama di transaksi menentukan jenisnya. Agen umroh (mis. Sugianto) memakai
 // harga HPP umroh, vendor hotel (mis. Tom Valasindo) harga hotel, maskapai/kategori tiket (mis. Garuda) harga tiket.
 // Jenis bawaan ditebak dari kategori/nama/keterangan; tim bisa menggantinya per nama di layar.
-export const JENIS_PAX = { umroh: 'Umroh', hotel: 'Hotel', tiket: 'Tiket' }
+export const JENIS_PAX = { umroh: 'Umroh', hotel: 'Hotel', tiket: 'Tiket', tikethotel: 'Tiket & Hotel' }
 const RX_TIKET = /\b(tiket|ticket|pesawat|flight|airlines?|airways|maskapai|aviasi|aviation|garuda|lion ?air|citilink|batik ?air|super ?air ?jet|sriwijaya|saudia|emirates|qatar|etihad|air ?asia|oman ?air|turkish|scoot|flynas)\b/i
 const RX_UMROH = /\b(umr[ao]h?|haji|travel|tour|wisata|tours)\b/i
 const RX_HOTEL = /\b(hotel|hotels|resort|penginapan|akomodasi|rooms?|hilton|marriott|movenpick|swissotel|pullman|novotel|sheraton|hyatt|fairmont|anjum|zamzam|elaf)\b/i
 export const kunciNamaPax = r => String(r?.nama || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\b(pt|cv)\b/g, ' ').replace(/\s+/g, ' ').trim() || '(tanpa nama)'
 export function tebakJenis(r) {
   const t = `${r?.kategori || ''} ${r?.nama || ''} ${r?.ket || ''}`
-  return RX_TIKET.test(t) ? 'tiket' : RX_HOTEL.test(t) ? 'hotel' : 'umroh'
+  const tk = RX_TIKET.test(t), ht = RX_HOTEL.test(t)
+  return tk && ht ? 'tikethotel' : tk ? 'tiket' : ht ? 'hotel' : 'umroh'
 }
 // Daftar nama HPP: { kunci, nama, n, total, jenis, cek } urut dari total terbesar. namaJenis = pilihan tim { kunci: jenis }
 // ('abaikan' = tidak dipakai). cek = jenisnya hanya tebakan bawaan (tidak ada petunjuk tiket/hotel/umroh), perlu dicek
@@ -697,6 +698,8 @@ export function namaHpp(hpp, namaJenis = {}) {
 export const PAX_JENIS = {
   hotel: { hargaMin: 12_000_000, hargaMaks: 20_000_000, kelipatanHarga: 1_000_000, hppMin: 10_000_000, hppMaks: 18_000_000, kelipatanHpp: 50_000, selisih: 2_000_000 },
   tiket: { hargaMin: 15_000_000, hargaMaks: 25_000_000, kelipatanHarga: 1_000_000, hppMin: 13_000_000, hppMaks: 23_000_000, kelipatanHpp: 50_000, selisih: 2_000_000 },
+  // Tiket & hotel sekaligus (vendor yang menjual keduanya): batas bawaan = jumlah batas tiket dan hotel.
+  tikethotel: { hargaMin: 27_000_000, hargaMaks: 45_000_000, kelipatanHarga: 1_000_000, hppMin: 23_000_000, hppMaks: 41_000_000, kelipatanHpp: 50_000, selisih: 2_000_000 },
 }
 const angkaAturan = (dasar, isian = {}) => Object.fromEntries(Object.keys(dasar).map(k => [k, isian[k] === '' || isian[k] == null || Number.isNaN(Number(isian[k])) ? dasar[k] : Number(isian[k])]))
 
@@ -716,7 +719,7 @@ export function susunPax(pendapatan, hpp, opsi = {}) {
     const awal = Math.min(...semua), akhir = Math.max(...semua)
     // perNama: HPP satu keberangkatan dari satu nama, dengan aturan per pax sesuai jenis nama itu.
     const perNama = !!opsi.perNama
-    const aturanJenis = { umroh: o, hotel: { ...o, ...angkaAturan(PAX_JENIS.hotel, opsi.aturan?.hotel) }, tiket: { ...o, ...angkaAturan(PAX_JENIS.tiket, opsi.aturan?.tiket) } }
+    const aturanJenis = { umroh: o, ...Object.fromEntries(Object.keys(PAX_JENIS).map(j => [j, { ...o, ...angkaAturan(PAX_JENIS[j], opsi.aturan?.[j]) }])) }
     const jenisH = new Map(H.map(r => [r, perNama ? (opsi.namaJenis?.[kunciNamaPax(r)] || tebakJenis(r)) : 'umroh']))
     const dipakai = perNama ? [...new Set(jenisH.values())].filter(j => aturanJenis[j]) : ['umroh']
     const minP = Math.min(...dipakai.map(j => aturanJenis[j].hargaMin)) * o.paxMin, minH = Math.min(...dipakai.map(j => aturanJenis[j].hppMin)) * o.paxMin
@@ -895,7 +898,7 @@ export function lembarPax(hasil, pendapatan, hpp, opsi = {}) {
     [`Pendapatan per pax paling sedikit HPP per pax + ${rupiah(o.selisih)}; jumlah pax pendapatan dan HPP sama.`],
     [`Transaksi dibayar di bulan sebelum bulan keberangkatan; satu transaksi untuk satu keberangkatan; paling banyak ${o.perBulan || 1} keberangkatan per bulan, paling sedikit ${o.paxMin} pax.`],
     [`Target ${o.persen}% dari pendapatan dan HPP laporan keuangan.`]]
-  for (const j of ['hotel', 'tiket']) {
+  for (const j of Object.keys(PAX_JENIS)) {
     if (!hasil.keberangkatan.some(k => k.jenis === j)) continue
     const a = angkaAturan(PAX_JENIS[j], opsi.aturan?.[j])
     info.push([`${JENIS_PAX[j]} (HPP satu nama per keberangkatan): pendapatan per pax ${rupiah(a.hargaMin)}–${rupiah(a.hargaMaks)}, kelipatan ${rupiah(a.kelipatanHarga)}; HPP per pax ${rupiah(a.hppMin)}–${rupiah(a.hppMaks)}, kelipatan ${rupiah(a.kelipatanHpp)}; selisih ${rupiah(a.selisih)}.`])
@@ -925,7 +928,7 @@ export function invoicePax(hasil) {
   const ks = (hasil?.keberangkatan || []).map(k => { const n = (ke.get(k.bulan) || 0) + 1; ke.set(k.bulan, n)
     return { ...k, tgl: `${String(n).padStart(2, '0')}/${String(k.bulan % 12 + 1).padStart(2, '0')}/${Math.floor(k.bulan / 12)}` } })
   const grup = namaGrup(ks.map(k => ({ tgl: k.tgl, status: 'cocok' })))
-  return ks.map(k => ({ kepada: grup.get(k.tgl) || '', tanggal: isoTgl(k.tgl), uraian: `${{ hotel: 'Hotel', tiket: 'Tiket Pesawat' }[k.jenis] || 'Paket Umrah'} ${namaBulan(k.bulan)}`, pax: k.pax, harga: String(k.harga), diskon: '',
+  return ks.map(k => ({ kepada: grup.get(k.tgl) || '', tanggal: isoTgl(k.tgl), uraian: `${{ hotel: 'Hotel', tiket: 'Tiket Pesawat', tikethotel: 'Tiket Pesawat & Hotel' }[k.jenis] || 'Paket Umrah'} ${namaBulan(k.bulan)}`, pax: k.pax, harga: String(k.harga), diskon: '',
     bayar: k.pendapatan.map(r => ({ tanggal: isoTgl(r.tgl), ket: namaBank(r.bank || ''), nominal: String(r.nominal) })) }))
 }
 

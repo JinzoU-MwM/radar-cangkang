@@ -182,7 +182,7 @@ const aturanPax = reactive({ ...PAX }), paxTetap = reactive({}), hasilPax = ref(
 // Agen: HPP dikelompokkan per nama di transaksi; tiap keberangkatan dari satu nama dengan harga sesuai jenisnya
 // (agen umroh, hotel, tiket). Jenis per nama ditebak lalu bisa diganti; aturan hotel/tiket punya isian sendiri.
 const perNama = ref(false), namaJenis = reactive({}), hanyaHpp = ref(false)
-const aturanLain = reactive({ hotel: { ...PAX_JENIS.hotel }, tiket: { ...PAX_JENIS.tiket } })
+const aturanLain = reactive(Object.fromEntries(Object.entries(PAX_JENIS).map(([j, a]) => [j, { ...a }])))
 const daftarNama = computed(() => namaHpp(trxHpp.value, namaJenis))
 const ATURAN_LAIN = [['hargaMin', 'Pendapatan per pax terendah'], ['hargaMaks', 'Pendapatan per pax tertinggi'], ['kelipatanHarga', 'Kelipatan pendapatan'],
   ['hppMin', 'HPP per pax terendah'], ['hppMaks', 'HPP per pax tertinggi'], ['kelipatanHpp', 'Kelipatan HPP'], ['selisih', 'Selisih minimal']]
@@ -303,7 +303,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
                 <td>{{ x.nama }} <span v-if="x.cek" class="tanda-cek small">perlu dicek</span></td>
                 <td class="rp">{{ x.n }}</td><td class="rp">{{ rupiah(x.total) }}</td>
                 <td><select :value="x.jenis" :aria-label="`Jenis ${x.nama}`" @change="namaJenis[x.kunci] = $event.target.value">
-                  <option value="umroh">Agen umroh</option><option value="hotel">Hotel</option><option value="tiket">Tiket</option><option value="abaikan">Tidak dipakai</option>
+                  <option value="umroh">Agen umroh</option><option value="hotel">Hotel</option><option value="tiket">Tiket</option><option value="tikethotel">Tiket &amp; Hotel</option><option value="abaikan">Tidak dipakai</option>
                 </select></td>
               </tr>
             </tbody>
@@ -311,9 +311,9 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
         </div>
         <p class="small muted">Jenis ditebak dari kategori, nama, dan keterangan. Nama bertanda "perlu dicek" belum ada petunjuknya: cek dulu PT/nama itu untuk apa, lalu pilih jenisnya (atau Tidak dipakai).</p>
         <details class="small">
-          <summary>Aturan hotel dan tiket</summary>
+          <summary>Aturan hotel, tiket, serta tiket &amp; hotel</summary>
           <div class="kelompok-aturan">
-            <fieldset v-for="j in ['hotel', 'tiket']" :key="j" class="isian kolom">
+            <fieldset v-for="j in Object.keys(PAX_JENIS)" :key="j" class="isian kolom">
               <legend class="small"><b>{{ JENIS_PAX[j] }}</b></legend>
               <label v-for="[k, nama] in ATURAN_LAIN" :key="k">{{ nama }} <input v-model.number="aturanLain[j][k]" type="number" min="0" :step="1"></label>
             </fieldset>
