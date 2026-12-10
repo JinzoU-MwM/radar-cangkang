@@ -45,8 +45,11 @@ const PENUTUP_RX = /^(TOTAL|JUMLAH|SALDO\s*(AKHIR|PENUTUP)|CLOSING|HALAMAN|PAGE\
 const kataAngka = s => {
   const t = String(s).trim()
   if (!/^[+-]?[\d.,]+(?:[-~]|DB|CR|DR|KR|D|K)?$/i.test(t)) return false
-  // Nominal berpemisah ("5,372,000.00", "2.500,00") atau angka panjang; nomor pendek di keterangan ("451") bukan nominal.
-  return /\d[.,]\d/.test(t) || (t.match(/\d/g) || []).length >= 5
+  // Nominal berpemisah ("5,372,000.00", "2.500,00") atau angka 5–8 digit; nomor pendek di keterangan ("451") dan nomor
+  // referensi panjang tanpa pemisah ("9382402750") bukan nominal.
+  if (/\d[.,]\d/.test(t)) return true
+  const n = (t.match(/\d/g) || []).length
+  return n >= 5 && n <= 8
 }
 
 // Tanggal di kolom tanggal. Jam ("17.08", "04:37") tidak dianggap tanggal: tanpa tahun, pemisahnya harus / atau -.
@@ -129,6 +132,9 @@ function cekJudul(parts, h, satuBaris = true) {
     const cells = sel(parts, h, true)
     const kunci = cells.map(c => kunciJudul(c.teks))
     const ada = new Set(kunci.filter(Boolean))
+    // Judul tabel tersebar mendatar; kata "Debet / Kredit / Saldo" yang bertumpuk di kop (ringkasan) bukan judul.
+    const xKunci = cells.filter((c, j) => kunci[j]).map(c => c.x0)
+    if (xKunci.length && Math.max(...xKunci) - Math.min(...xKunci) < h * 20) return null
     // Judul tanggal kadang tidak terbaca OCR: cukup judul nominal + saldo, kolom tanggal dicari dari isinya.
     if ((ada.has('db') || ada.has('cr') || ada.has('mutasi')) && (ada.has('tgl') ? ada.size >= 3 : satuBaris && ada.has('saldo') && ada.size >= 3 && Math.max(...cells.map(c => c.x0)) - Math.min(...cells.map(c => c.x0)) > h * 30)) {
       const pakai = new Set()
@@ -221,6 +227,7 @@ export function tabelDariItems(items, { tahun = null } = {}) {
       kolom = batas(acuan.kolom.map(k => ({ ...k, x0: k.x0 + dx, x1: k.x1 + dx })))
     }
     if (!kolom) continue
+    const awal = rows.length
     const iTgl = kolom.findIndex(k => k.kunci === 'tgl'), iSaldo = kolom.findIndex(k => k.kunci === 'saldo')
     // Baris data halaman ini (judul terulang dan baris penutup dilewati).
     const data = []
@@ -229,7 +236,8 @@ export function tabelDariItems(items, { tahun = null } = {}) {
       if (cekJudul(b.parts, h)) continue
       if (PENUTUP_RX.test(b.parts.map(p => p.str).join(' ').trim())) { data.push(null); continue }
       const isi = kolom.map(() => [])
-      for (const p of gabungPecahan(b.parts, h)) { const k = kolomKata(p, kolom, h); if (k >= 0) isi[k].push(String(p.str).trim()) }
+      // Garis tabel yang terbaca OCR sebagai "|", "!", "~" dibuang supaya tidak menempel di depan tanggal.
+      for (const p of gabungPecahan(b.parts, h)) { if (!/[A-Za-z0-9]/.test(p.str)) continue; const k = kolomKata(p, kolom, h); if (k >= 0) isi[k].push(String(p.str).trim()) }
       const teks = isi.map(a => a.join(' '))
       data.push({ y: b.y, teks, tgl: !!tanggalSel(teks[iTgl], tahun), saldo: iSaldo >= 0 && /\d/.test(teks[iSaldo]) })
     }
@@ -253,23 +261,29 @@ export function tabelDariItems(items, { tahun = null } = {}) {
         if (!d) { if (cur) rows.push(cur); cur = null; continue }
         if (d.tgl) { if (cur) rows.push(cur); cur = [...d.teks]; yAkhir = d.y; continue }
         // Lanjutan sel bertumpuk: hanya baris yang rapat di bawah baris sebelumnya.
-        if (cur && yAkhir - d.y < h * 3.2) { gabung(cur, d.teks); yAkhir = d.y } else if (cur) { rows.push(cur); cur = null }
+        // Baris bersaldo sendiri padahal transaksi ini sudah bersaldo: transaksi baru yang tanggalnya tak terbaca (OCR),
+        // tanggalnya ikut baris sebelumnya.
+        if (cur && d.saldo && /\d/.test(cur[iSaldo]) && yAkhir - d.y < h * 6) { rows.push(cur); cur = [...d.teks]; cur[iTgl] = rows.at(-1)[iTgl]; yAkhir = d.y }
+        else if (cur && yAkhir - d.y < h * 3.2) { gabung(cur, d.teks); yAkhir = d.y } else if (cur) { rows.push(cur); cur = null }
       }
       if (cur) rows.push(cur)
+    }
+    // Sel halaman ini → per kunci kolom (tiap halaman bisa punya susunan kolom berbeda); kolom teks lain (nama
+    // pengirim/penerima, bank, referensi) dikumpulkan untuk Keterangan bila tidak ada kolom keterangan.
+    for (let r = awal; r < rows.length; r++) {
+      const sel = rows[r], o = { _lain: [] }
+      kolom.forEach((c, i) => { if (c.kunci) o[c.kunci] = sel[i]; else if (sel[i]) o._lain.push(sel[i]) })
+      rows[r] = o
     }
   }
   if (!kolom || !rows.length) return null
   // Tabel baku: kolom dikenali + kolom teks lain (nama pengirim/penerima, bank, referensi) digabung ke Keterangan bila
   // tidak ada kolom keterangan.
-  const kunci = ['tgl', 'ket', 'db', 'cr', 'mutasi', 'tanda', 'saldo'].filter(k => kolom.some(c => c.kunci === k))
-  const adaKet = kunci.includes('ket')
-  if (!adaKet) kunci.splice(1, 0, 'ket')
-  const idx = Object.fromEntries(kolom.map((c, i) => [c.kunci, i]).filter(([k]) => k))
-  const lain = kolom.map((c, i) => (!c.kunci ? i : -1)).filter(i => i >= 0)
+  const kunci = ['tgl', 'ket', 'db', 'cr', 'mutasi', 'tanda', 'saldo'].filter(k => k === 'ket' || rows.some(r => k in r))
   const angkaSel = s => String(s || '').replace(/(\d)\s+(?=[\d.,])/g, '$1')   // "343 565,040.77" (OCR memisah angka)
   const baku = rows.map(r => kunci.map(k => {
-    if (k === 'ket') return adaKet ? r[idx.ket] : lain.map(i => r[i]).filter(Boolean).join(' ')
-    return ANGKA.has(k) ? angkaSel(r[idx[k]]) : r[idx[k]]
+    if (k === 'ket') return 'ket' in r ? r.ket : r._lain.join(' ')
+    return ANGKA.has(k) ? angkaSel(r[k] ?? '') : r[k] ?? ''
   }))
   return { rows: [kunci.map(k => NAMA_KOLOM[k]), ...baku], kolom }
 }

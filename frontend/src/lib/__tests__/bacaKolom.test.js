@@ -91,3 +91,55 @@ describe('pilih cara baca terbaik', () => {
     expect(susunBaris(items).length).toBe(3)
   })
 })
+
+describe('koreksi rantai saldo: salah baca beruntun', () => {
+  const t = (tgl, arah, nominal, saldo) => ({ tgl, arah, nominal, saldo, ket: 'x' })
+  it('saldo salah baca dua baris berturut-turut, lalu saldo dan nominal salah sekaligus', () => {
+    const trx = [
+      t('01/08/2024', 'D', 2_500, 151_549_656.93),
+      t('02/08/2024', 'D', 10_000, 151_639_656.93),     // tercetak 151.539.656,93
+      t('03/08/2024', 'D', 10_000, 151_520_656.93),     // tercetak 151.529.656,93
+      t('04/08/2024', 'K', 18_800_000, 1_704_289_656.93), // tercetak 18.900.000 dan 170.429.656,93
+      t('04/08/2024', 'K', 3_300_000, 173_729_656.93),
+    ]
+    const k = koreksiSaldo(trx, { saldoAwal: 151_552_156.93 })
+    expect(k.map(x => x.saldo)).toEqual([151_549_656.93, 151_539_656.93, 151_529_656.93, 170_429_656.93, 173_729_656.93])
+    expect(k[3]).toMatchObject({ nominal: 18_900_000, arah: 'K' })
+    expect(periksaRekening(k, { saldoAwal: 151_552_156.93 }).putus).toHaveLength(0)
+  })
+  it('pemisah desimal salah baca ("2,500.00" → 260.000); baris terlewat tetap ditandai', () => {
+    const k = koreksiSaldo([t('26/08/2024', 'D', 1_970_450, 208_865_606.93), t('26/08/2024', 'D', 260_000, 208_863_106.93),
+      t('27/08/2024', 'K', 250_000, 209_113_106.93), t('28/08/2024', 'D', 5_000, 150_000_000)])
+    expect(k[1].nominal).toBe(2_500)
+    expect(k[3].koreksi).toBeUndefined()
+  })
+  it('total kop yang tidak selaras dengan saldo kop tidak dianggap masalah bila saldo akhir cocok', () => {
+    const info = { saldoAwal: 100, saldoAkhir: 150, totalK: 80, totalD: 0 }
+    const p = periksaRekening([t('01/07/2024', 'K', 50, 150)], info)
+    expect(p.status).toBe('cocok')
+    expect(p.cek.find(c => c.k === 'kredit')).toMatchObject({ ragu: true })
+  })
+})
+
+describe('pembaca kolom: kasus OCR', () => {
+  const hdr = baris(500, [[45, 'Tanggal'], [200, 'Keterangan'], [400, 'Debet'], [480, 'Kredit'], [560, 'Saldo']])
+  it('garis tabel "|" di depan tanggal dibuang; nomor referensi panjang bukan nominal', () => {
+    const items = [...hdr,
+      ...baris(480, [[30, '|'], [45, '02/01/2024'], [200, 'Kiriman WU'], [330, '9382402750'], [470, '27,800,000.00'], [550, '28,000,000.00']]),
+    ]
+    expect(trxDariKolom(items, { tahun: 2024 }).map(r => [r.tgl, r.arah, r.nominal])).toEqual([['02/01/2024', 'K', 27_800_000]])
+  })
+  it('baris bersaldo tanpa tanggal terbaca menjadi transaksi baru bertanggal baris sebelumnya', () => {
+    const items = [...hdr,
+      ...baris(480, [[45, '31/05/2024'], [200, 'Bagi Hasil'], [470, '12,553.23'], [550, '29,166,018.38']]),
+      ...baris(468, [[200, 'Pajak'], [395, '2,510.65'], [550, '29,163,507.73']]),
+    ]
+    expect(trxDariKolom(items, { tahun: 2024 }).map(r => [r.tgl, r.arah, r.nominal, r.saldo]))
+      .toEqual([['31/05/2024', 'K', 12_553.23, 29_166_018.38], ['31/05/2024', 'D', 2_510.65, 29_163_507.73]])
+  })
+  it('OCR: simbol salah baca di angka ("§0,000,000.00") dibetulkan', () => {
+    const w = (text, x0) => ({ text, bbox: { x0, x1: x0 + 60, y0: 80, y1: 100 } })
+    const k = kataDariBaris([{ baseline: { x0: 0, y0: 100, x1: 1000, y1: 100 }, words: [w('§0,000,000.00', 0), w('Syasiah', 100)] }], { tinggi: 1000 })
+    expect(k.map(x => x.str)).toEqual(['50,000,000.00', 'Syasiah'])
+  })
+})

@@ -885,42 +885,112 @@ export function periksaRekening(trx, info = {}) {
     const harap = info.saldoAwal + K - D
     cek.push({ k: 'akhir', ok: Math.abs(harap - info.saldoAkhir) < 1, hitung: harap, tertulis: info.saldoAkhir })
   }
-  if (info?.totalK != null) cek.push({ k: 'kredit', ok: Math.abs(K - info.totalK) < 1, hitung: K, tertulis: info.totalK })
-  if (info?.totalD != null) cek.push({ k: 'debit', ok: Math.abs(D - info.totalD) < 1, hitung: D, tertulis: info.totalD })
+  // Total di kop yang tidak selaras dengan saldo awal/akhir kop sendiri berarti angka kop salah baca (OCR): bila saldo
+  // akhir cocok, cek total diabaikan (ditandai ragu) supaya tidak dianggap masalah.
+  const kopRagu = [info?.saldoAwal, info?.saldoAkhir, info?.totalK, info?.totalD].every(v => v != null) &&
+    Math.abs(info.saldoAwal + info.totalK - info.totalD - info.saldoAkhir) >= 1 && cek[0]?.ok
+  for (const [k, hitung, tertulis] of [['kredit', K, info?.totalK], ['debit', D, info?.totalD]]) {
+    if (tertulis == null) continue
+    const ok = Math.abs(hitung - tertulis) < 1
+    cek.push({ k, ok: ok || kopRagu, ragu: !ok && kopRagu, hitung, tertulis })
+  }
   const masalah = putus.length || tanpaArah.length || cek.some(c => !c.ok)
   return { status: masalah ? 'periksa' : diuji || cek.length ? 'cocok' : 'tak-teruji', diuji, cocok, putus, tanpaArah, cek, totalK: K, totalD: D }
 }
 
-// Rantai saldo untuk hasil OCR (PDF scan, foto): angka yang salah baca dikoreksi dari saldo tetangganya. Bila saldo
-// baris ini nyambung ke baris berikutnya (atau ke saldo akhir), nominalnya = selisih saldo dengan baris sebelumnya
-// (arahnya ikut); bila saldo baris ini yang salah baca, saldo dihitung dari baris sebelumnya ± nominal asalkan
-// nyambung ke baris berikutnya. Baris yang dikoreksi diberi `koreksi` (teks singkat); yang tetap putus dibiarkan untuk
-// diperiksa (periksaRekening).
+// Jarak edit antar-digit dua angka (dalam sen): salah baca OCR biasanya satu-dua digit (2↔8, 5↔6, 9↔0) atau satu
+// digit lebih/kurang.
+const digitSen = n => String(Math.round(Math.abs(n) * 100))
+function bedaDigit(a, b) { return bedaTeks(digitSen(a), digitSen(b)) }
+function bedaTeks(x, y) {
+  if (Math.abs(x.length - y.length) > 1) return 99
+  let d = Array.from({ length: y.length + 1 }, (_, j) => j)
+  for (let i = 1; i <= x.length; i++) {
+    const e = [i]
+    for (let j = 1; j <= y.length; j++) e[j] = Math.min(d[j] + 1, e[j - 1] + 1, d[j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1))
+    d = e
+  }
+  return d[y.length]
+}
+// Pemisah desimal yang salah baca ("2,500.00" → "260,000") menggeser digit: dibandingkan juga tanpa nol di belakang,
+// dengan tambahan biaya 1.
+const bedaAngka = (a, b) => {
+  const lepas = n => digitSen(n).replace(/0+$/, '')
+  return Math.min(bedaDigit(a, b), lepas(a) && lepas(b) ? bedaTeks(lepas(a), lepas(b)) + 1 : 99)
+}
+
+// Koreksi angka salah baca (terutama hasil OCR) memakai rantai saldo: saldo baris = saldo sebelumnya ± nominal.
+// Seluruh rantai ditelusuri sekaligus (pemrograman dinamis): untuk tiap baris dicoba beberapa calon saldo (saldo
+// terbaca, hasil hitung dari baris sebelumnya, dan hasil hitung mundur dari baris berikutnya) yang mirip saldo terbaca,
+// lalu dipilih susunan dengan jumlah digit diubah paling sedikit. Nominal hanya diganti bila mirip nominal terbaca.
+// Sambungan yang tidak bisa dijelaskan salah baca (baris terlewat, saldo rusak) dibiarkan putus untuk diperiksa
+// (periksaRekening). Baris yang dikoreksi diberi `koreksi` (teks singkat).
 export function koreksiSaldo(trx, info = {}) {
   const t = (trx || []).map(x => ({ ...x }))
   if (t.length > 1 && tglKunci(t[0].tgl) > tglKunci(t.at(-1).tgl)) t.reverse()
-  const nyambung = (p, x) => p != null && x.saldo != null && x.nominal != null && (x.arah === 'K'
-    ? Math.abs(p + x.nominal - x.saldo) < 1 : x.arah === 'D' ? Math.abs(p - x.nominal - x.saldo) < 1 : Math.abs(Math.abs(x.saldo - p) - x.nominal) < 1)
   const bulat = n => Math.round(n * 100) / 100
-  // Koreksi hanya bila angka baru mirip angka terbaca (jumlah digit sama, beda paling banyak 2 digit): salah baca OCR
-  // biasanya satu-dua angka (2↔8, 6↔5). Beda jauh berarti ada yang lain salah (baris terlewat), dibiarkan untuk diperiksa.
-  const digit = n => String(Math.round(Math.abs(n) * 100))
-  const mirip = (a, b) => { const x = digit(a), y = digit(b); return x.length === y.length && [...x].filter((c, i) => c !== y[i]).length <= 2 }
-  // Dua putaran: salah baca yang berurutan (saldo baris ini dan baris berikutnya) baru bisa dikoreksi setelah
-  // tetangganya benar.
-  for (let putaran = 0; putaran < 2; putaran++) for (let i = 0; i < t.length; i++) {
-    const x = t[i], p = i ? t[i - 1].saldo : info?.saldoAwal ?? null, n = t[i + 1]
-    if (p == null || x.saldo == null || nyambung(p, x)) continue
-    const saldoBenar = n ? nyambung(x.saldo, n) : info?.saldoAkhir != null && Math.abs(info.saldoAkhir - x.saldo) < 1
-    if (saldoBenar) {
-      const d = bulat(x.saldo - p)
-      if (Math.abs(d) < 1 || (x.nominal != null && !mirip(x.nominal, d))) continue
-      x.koreksi = x.koreksi || `nominal terbaca ${rupiah(x.nominal ?? 0)}, dari selisih saldo ${rupiah(Math.abs(d))}`
-      x.nominal = Math.abs(d); x.arah = d > 0 ? 'K' : 'D'
-    } else if (x.arah && x.nominal != null) {
-      const s = bulat(p + (x.arah === 'K' ? x.nominal : -x.nominal))
-      if (mirip(s, x.saldo) && (n ? nyambung(s, n) : true)) { x.koreksi = x.koreksi || `saldo terbaca ${rupiah(x.saldo)}, dihitung ${rupiah(s)}`; x.saldo = s }
+  const MAKS = 2, PUTUS = 5
+  const idx = t.map((x, i) => i).filter(i => t[i].saldo != null)
+  if (!idx.length) return t
+  const arahDari = x => (x.arah ? [x.arah] : ['K', 'D'])
+  const geser = (s, x, a, maju) => bulat(s + ((a === 'K') === maju ? x.nominal : -x.nominal))
+  // Biaya sambungan p → s untuk baris x: 0 tepat, beda digit nominal bila mirip, PUTUS bila tidak.
+  const sambung = (p, s, x, antara = 0) => {
+    if (p == null) return { c: 0 }
+    p = bulat(p + antara)
+    const d = bulat(s - p)
+    if (x.nominal == null) return { c: 1, nominal: Math.abs(d), arah: d > 0 ? 'K' : 'D' }
+    if (arahDari(x).some(a => Math.abs(geser(p, x, a, true) - s) < 1)) return { c: 0 }
+    const b = Math.abs(d) >= 1 ? bedaAngka(x.nominal, d) : 99
+    // Nominal sedikit lebih mahal diubah daripada saldo: saldo lebih panjang sehingga lebih sering salah baca.
+    return b <= MAKS ? { c: b + 0.5, nominal: Math.abs(d), arah: d > 0 ? 'K' : 'D' } : { c: PUTUS }
+  }
+  let lapis = [{ s: info?.saldoAwal ?? null, c: 0, dari: null }]
+  const jejak = []
+  for (let k = 0; k < idx.length; k++) {
+    const x = t[idx[k]], n = t[idx[k + 1]]
+    // Baris tanpa saldo di antara (saldonya tak terbaca) ikut dihitung lewat nominalnya.
+    let antara = 0
+    for (let i = k ? idx[k - 1] + 1 : 0; i < idx[k]; i++) { const y = t[i]; if (y.nominal != null && y.arah) antara += y.arah === 'K' ? y.nominal : -y.nominal }
+    const calon = new Map([[x.saldo, 0]])
+    const tambah = s => { if (s == null || calon.has(s)) return; const b = bedaDigit(s, x.saldo); if (b <= MAKS) calon.set(s, b) }
+    const maju = x.nominal == null ? [] : lapis.filter(p => p.s != null).flatMap(p => arahDari(x).map(a => geser(p.s + antara, x, a, true)))
+    const mundur = n?.nominal != null ? arahDari(n).map(a => geser(n.saldo, n, a, false)) : !n && info?.saldoAkhir != null ? [info.saldoAkhir] : []
+    maju.forEach(tambah); mundur.forEach(tambah)
+    // Saldo terbaca rusak (digit lebih/kurang banyak, pemisah desimal salah): dipakai hasil hitung bila hitung maju
+    // dari baris sebelumnya dan hitung mundur dari baris berikutnya sama persis.
+    for (const s of maju) if (!calon.has(s) && mundur.some(m => Math.abs(m - s) < 1)) calon.set(s, 3)
+    const baru = []
+    for (const [s, bs] of calon) {
+      let terbaik = null
+      for (let j = 0; j < lapis.length; j++) {
+        const p = lapis[j], sb = sambung(p.s, s, x, antara), c = p.c + bs + sb.c
+        if (!terbaik || c < terbaik.c) terbaik = { s, c, dari: j, sb, bs }
+      }
+      baru.push(terbaik)
     }
+    baru.sort((a, b) => a.c - b.c)
+    lapis = baru.slice(0, 12)
+    jejak.push(lapis)
+  }
+  // Saldo akhir di kop ikut jadi patokan baris terakhir.
+  const akhir = info?.saldoAkhir
+  let j = lapis.reduce((m, p, i) => {
+    const c = p.c + (akhir == null || Math.abs(p.s - akhir) < 1 ? 0 : 1)
+    return c < m.c ? { c, i } : m
+  }, { c: Infinity, i: 0 }).i
+  for (let k = idx.length - 1; k >= 0; k--) {
+    const p = jejak[k][j], x = t[idx[k]]
+    if (p.bs) { x.koreksi = `saldo terbaca ${rupiah(x.saldo)}, dihitung ${rupiah(p.s)}`; x.saldo = p.s }
+    if (p.sb.nominal != null && p.sb.c > 0 && p.sb.c < PUTUS) {
+      const teks = `nominal terbaca ${rupiah(x.nominal ?? 0)}, dari selisih saldo ${rupiah(p.sb.nominal)}`
+      x.koreksi = x.koreksi ? `${x.koreksi}; ${teks}` : teks
+      x.nominal = p.sb.nominal; x.arah = p.sb.arah
+    } else if (!x.arah && p.sb.c === 0 && k > 0) {
+      const q = jejak[k - 1][p.dari].s
+      if (q != null && x.nominal != null) x.arah = Math.abs(q + x.nominal - p.s) < 1 ? 'K' : 'D' // (baris tanpa saldo di antara jarang)
+    }
+    j = p.dari
   }
   return t
 }
@@ -931,7 +1001,7 @@ export function ringkasPeriksa(p) {
   if (!p) return ''
   const bagian = []
   if (p.diuji) bagian.push(`saldo nyambung ${p.cocok}/${p.diuji} baris`)
-  for (const c of p.cek) bagian.push(`${NAMA_CEK[c.k]} ${c.ok ? 'cocok' : `TIDAK cocok (terbaca ${rupiah(c.hitung)}, tercetak ${rupiah(c.tertulis)})`}`)
+  for (const c of p.cek) bagian.push(`${NAMA_CEK[c.k]} ${c.ragu ? `tidak dicek (angka kop ${rupiah(c.tertulis)} tidak selaras dengan saldo kop, kemungkinan salah baca)` : c.ok ? 'cocok' : `TIDAK cocok (terbaca ${rupiah(c.hitung)}, tercetak ${rupiah(c.tertulis)})`}`)
   if (p.tanpaArah.length) bagian.push(`${p.tanpaArah.length} transaksi arah tak terbaca`)
   if (!bagian.length) return 'saldo per baris tidak tercetak, kesinambungan tidak bisa diperiksa'
   return (p.status === 'cocok' ? 'COCOK: ' : 'PERIKSA: ') + bagian.join('; ')
