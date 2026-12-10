@@ -263,7 +263,7 @@ export function bacaRekening(baris, { tahun = null } = {}) {
     if (!tg) {
       // Periode kop ("Periode : 01/01/2024 s/d 30/01/2024"): total dan saldo akhir kop hanya berlaku sampai tanggal itu.
       const per = /PERIODE[^\d]{0,20}(\d{1,2}[/-]\d{1,2}[/-]\d{4})\s*(?:S\s*\/?\s*D|SD|SAMPAI|HINGGA|-|TO)\s*(\d{1,2}[/-]\d{1,2}[/-]\d{4})/i.exec(text)
-      if (per && !info.sampai) info.sampai = bacaTanggal(per[2])?.tgl || null
+      if (per && !info.sampai) { info.sampai = bacaTanggal(per[2])?.tgl || null; info.dari = bacaTanggal(per[1])?.tgl || null }
       for (const m of text.matchAll(TOTAL_RX)) {
         const v = parseAngka(m[2])
         if (v == null) continue
@@ -1145,6 +1145,19 @@ export function barisTerlewat(trx, info, p) {
 }
 // Baris putus ditambahkan otomatis bila hasilnya sama dengan saldo akhir kop (dan rantai saldo jadi nyambung);
 // bila tidak, transaksi dikembalikan apa adanya supaya tetap ditandai PERIKSA.
+// Tanggal salah baca OCR satu digit bulan (30-09 terbaca 30/08): transaksi di tengah rekening koran satu bulan yang
+// tanggalnya di luar periode kop, padahal baris sebelum dan sesudahnya di dalam periode, dipindah ke bulan periode.
+// Transaksi di ujung (dicetak sesudah periode) dibiarkan.
+export function betulTanggal(trx, info) {
+  const dari = info?.dari, sampai = info?.sampai
+  if (!dari || !sampai || dari.slice(3) !== sampai.slice(3)) return trx
+  const a = tglKunci(dari), z = tglKunci(sampai), masuk = t => t?.tgl && tglKunci(t.tgl) >= a && tglKunci(t.tgl) <= z
+  return trx.map((t, i) => {
+    if (!t.tgl || masuk(t) || !masuk(trx[i - 1]) || !masuk(trx[i + 1])) return t
+    const baru = `${t.tgl.slice(0, 3)}${sampai.slice(3)}`
+    return masuk({ tgl: baru }) ? { ...t, tgl: baru, tglTerbaca: t.tgl } : t
+  })
+}
 export function lengkapiTerlewat(trx, info) {
   if (info?.saldoAwal == null || info?.saldoAkhir == null) return trx
   let t = trx
