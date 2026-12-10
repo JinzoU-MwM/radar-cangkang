@@ -189,6 +189,12 @@ watch(namaJenis, v => { try { localStorage.setItem(SIMPAN_JENIS, JSON.stringify(
 function lupakanJenis() { for (const k of Object.keys(namaJenis)) delete namaJenis[k] }
 const aturanLain = reactive(Object.fromEntries(Object.entries(PAX_JENIS).map(([j, a]) => [j, { ...a }])))
 const daftarNama = computed(() => namaHpp(trxHpp.value, namaJenis))
+// Nama kecil (total di bawah Rp100 juta) disembunyikan dari daftar kecuali dicentang. Sendirian nama sekecil itu
+// tidak cukup untuk satu keberangkatan (minimal pax x HPP per pax), jadi tidak ikut disusun per nama.
+const BATAS_NAMA_KECIL = 100_000_000
+const tampilKecil = ref(false)
+const namaTampil = computed(() => tampilKecil.value ? daftarNama.value : daftarNama.value.filter(x => x.total >= BATAS_NAMA_KECIL))
+const jumlahKecil = computed(() => daftarNama.value.filter(x => x.total < BATAS_NAMA_KECIL).length)
 // Centang per nama menyala sendiri setiap data HPP berganti bila ada nama berjenis hotel/tiket (mis. PT Delta Cipta),
 // dan mati bila semuanya agen umroh (mis. PT Bin Umar Haromain). Sesudahnya tetap bisa diubah manual.
 watch(trxHpp, () => { perNama.value = daftarNama.value.some(x => x.jenis !== 'umroh' && x.jenis !== 'abaikan') })
@@ -307,7 +313,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
           <table>
             <thead><tr><th>Nama HPP</th><th class="rp">Transaksi</th><th class="rp">Total</th><th>Jenis</th></tr></thead>
             <tbody>
-              <tr v-for="x in daftarNama" :key="x.kunci">
+              <tr v-for="x in namaTampil" :key="x.kunci">
                 <td>{{ x.nama }} <span v-if="x.cek" class="tanda-cek small">perlu dicek</span></td>
                 <td class="rp">{{ x.n }}</td><td class="rp">{{ rupiah(x.total) }}</td>
                 <td><select :value="x.jenis" :aria-label="`Jenis ${x.nama}`" @change="namaJenis[x.kunci] = $event.target.value">
@@ -317,6 +323,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
             </tbody>
           </table>
         </div>
+        <label v-if="jumlahKecil" class="small"><input v-model="tampilKecil" type="checkbox"> Tampilkan {{ jumlahKecil }} nama kecil (total di bawah {{ rupiah(BATAS_NAMA_KECIL) }}); sendirian tidak cukup untuk satu keberangkatan, jadi tidak ikut disusun</label>
         <p class="small muted">Jenis ditebak dari kategori, nama, dan keterangan. Nama bertanda "perlu dicek" belum ada petunjuknya: cek dulu PT/nama itu untuk apa, lalu pilih jenisnya (atau Tidak dipakai). Pilihan jenis disimpan di browser ini dan dipakai lagi untuk unggahan berikutnya<template v-if="Object.keys(namaJenis).length"> ({{ Object.keys(namaJenis).length }} nama tersimpan, <button type="button" class="link" @click="lupakanJenis">hapus pilihan tersimpan</button>)</template>.</p>
         <details class="small">
           <summary>Aturan hotel, tiket, serta tiket &amp; hotel</summary>
