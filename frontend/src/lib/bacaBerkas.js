@@ -137,6 +137,8 @@ export async function bacaBerkasRekening(file, { sandi = '', lapor, kemajuan } =
   }
   const kop = kopTeks(r.baris)
   const namaBerkas = file.name.toUpperCase().replace(/[_.-]/g, ' ')
-  return { bank: deteksiBank(kop) || deteksiBank(namaBerkas), rekening: nomorRekening(kop) || nomorRekening(file.name),
+  // Kopra by Mandiri tidak menyebut bank di kop, hanya di kaki halaman ("koprabymandiri.com").
+  const kopra = (r.baris || []).some(x => /KOPRA\s*BY\s*MANDIRI/i.test(typeof x === 'string' ? x : x.text)) ? 'MANDIRI' : ''
+  return { bank: deteksiBank(kop) || kopra || deteksiBank(namaBerkas), rekening: nomorRekening(kop) || nomorRekening(file.name),
     trx: r.trx, info: r.info, ocr: r.ocr || 0, koreksi: r.trx.filter(t => t.koreksi).length }
 }

@@ -81,4 +81,12 @@ describe('unggah folder', () => {
     lengkapiDariFolder(daftar, bank)
     expect(daftar.map(b => [b.bank, b.rekening])).toEqual([['BSI', '7200003305'], ['BSI', '7200003305'], ['BSI', '3507'], ['BCA', '123']])
   })
+  it('folder bank di atas subfolder; nomor dokumen di subfolder dipertahankan', () => {
+    const daftar = [
+      { jalur: '2025/BANK MANDIRI 0111/SUB/1.pdf', bank: '', rekening: '1660000000001' },
+      { jalur: '2025/BANK MANDIRI 0111/SUB/2.pdf', bank: '', rekening: '' },
+    ]
+    lengkapiDariFolder(daftar, bank)
+    expect(daftar.map(b => [b.bank, b.rekening])).toEqual([['MANDIRI', '1660000000001'], ['MANDIRI', '0111']])
+  })
 })
