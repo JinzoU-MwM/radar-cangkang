@@ -72,10 +72,13 @@ export function dariFolder(folder, deteksiBank) {
   return { bank, rekening: bank && angka ? angka.at(-1) : '' }
 }
 export function lengkapiDariFolder(daftar, deteksiBank) {
-  const perFolder = new Map()
+  const perFolder = new Map(), diSubfolder = new Set()
   for (const b of daftar) {
-    const folder = folderBerkas(b.jalur)
+    // Folder terdekat yang menyebut bank (berkas bisa ada di subfolder, mis. "BANK MANDIRI 0111/EDUYYY/1. JANUARI.pdf").
+    const bagian = String(b.jalur || '').split(/[\/]/).filter(Boolean).slice(0, -1).reverse()
+    const folder = bagian.find(f => dariFolder(f, deteksiBank).bank)
     if (folder) perFolder.set(folder, [...(perFolder.get(folder) || []), b])
+    if (folder && folder !== bagian[0]) diSubfolder.add(b)
   }
   for (const [folder, isi] of perFolder) {
     const f = dariFolder(folder, deteksiBank)
@@ -85,6 +88,8 @@ export function lengkapiDariFolder(daftar, deteksiBank) {
     for (const b of isi) {
       b.bank = f.bank
       if (!f.rekening) continue
+      // Di subfolder (rekening lain milik pihak terkait): nomor dari dokumen sendiri dipertahankan.
+      if (diSubfolder.has(b) && b.rekening) continue
       if (!b.rekening || !cocok(b.rekening)) b.rekening = lengkap || f.rekening
     }
   }
