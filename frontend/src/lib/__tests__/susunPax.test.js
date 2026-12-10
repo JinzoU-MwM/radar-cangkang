@@ -88,16 +88,20 @@ describe('susunPax per nama (agen)', () => {
   // Fiktif: agen umroh "Agen Contoh" dan vendor hotel "Hotel Contoh", keberangkatan Maret.
   const P = [t('05/02/2025', 300_000_000, 'Jamaah A'), t('10/02/2025', 300_000_000, 'Jamaah B'), t('12/02/2025', 200_000_000, 'Jamaah C'), t('14/02/2025', 160_000_000, 'Jamaah E'), t('03/03/2025', 1_000_000, 'Jamaah D')]
   const H = [t('06/02/2025', 140_000_000, 'Agen Contoh'), t('07/02/2025', 140_000_000, 'Agen Contoh'), t('08/02/2025', 120_000_000, 'Hotel Contoh Pt', 'vendor')]
-  it('HPP satu keberangkatan dari satu nama, harga sesuai jenis nama', () => {
-    const r = susunPax(P, H, { perNama: true, perBulan: 2, namaJenis: { 'hotel contoh': 'hotel' } })
-    expect(r.keberangkatan.length).toBeGreaterThan(0)
+  it('pendapatan selalu umroh; HPP dari satu agen, atau satu vendor tiket + satu vendor hotel', () => {
+    const P2 = [t('05/02/2025', 300_000_000, 'Jamaah A'), t('10/02/2025', 300_000_000, 'Jamaah B'), t('03/03/2025', 1_000_000, 'Jamaah D')]
+    const H2 = [...H, t('09/02/2025', 150_000_000, 'Maskapai Contoh', 'tiket')]
+    const r = susunPax(P2, H2, { perNama: true, perBulan: 2, namaJenis: { 'hotel contoh': 'hotel' } })
+    expect(r.keberangkatan.length).toBe(2)
     for (const k of r.keberangkatan) {
-      expect(new Set(k.hpp.map(x => x.nama)).size).toBe(1)
-      const a = k.jenis === 'hotel' ? PAX_JENIS.hotel : PAX
-      expect(k.hppPax).toBeGreaterThanOrEqual(a.hppMin); expect(k.hppPax).toBeLessThanOrEqual(a.hppMaks)
-      expect(k.harga - k.hppPax).toBeGreaterThanOrEqual(a.selisih)
+      expect(k.harga).toBeGreaterThanOrEqual(PAX.hargaMin); expect(k.harga).toBeLessThanOrEqual(PAX.hargaMaks)
+      expect(k.harga - k.hppPax).toBeGreaterThanOrEqual(PAX.selisih)
     }
-    expect(r.keberangkatan.some(k => k.jenis === 'hotel' && k.agen === 'Hotel Contoh Pt')).toBe(true)
+    const g = r.keberangkatan.find(k => k.jenis === 'gabungan')
+    expect(new Set(g.hpp.map(x => x.nama))).toEqual(new Set(['Maskapai Contoh', 'Hotel Contoh Pt']))
+    expect(g.hppPax).toBeGreaterThanOrEqual(PAX_JENIS.tiket.hppMin + PAX_JENIS.hotel.hppMin)
+    const u = r.keberangkatan.find(k => k.jenis === 'umroh')
+    expect(new Set(u.hpp.map(x => x.nama))).toEqual(new Set(['Agen Contoh']))
   })
   it('daftar nama: jenis ditebak, nama tanpa petunjuk ditandai perlu dicek', () => {
     const d = namaHpp([...H, t('09/02/2025', 50_000_000, 'Maskapai Contoh', 'tiket')])
