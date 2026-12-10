@@ -695,11 +695,13 @@ export function namaHpp(hpp, namaJenis = {}) {
     .sort((a, b) => b.total - a.total)
 }
 // Aturan bawaan tiket dan hotel: batas minimal dari tim (tiket Rp15 juta, hotel Rp12 juta per pax); sisanya diisi di layar.
+// Aturan bawaan per jenis (permintaan tim 10 Des 2026): HPP tiket mulai Rp15 jt, hotel mulai Rp12 jt; pendapatan
+// tiket Rp17-18 jt, hotel Rp16-17 jt per pax. HPP tertinggi = pendapatan tertinggi dikurangi selisih minimal.
 export const PAX_JENIS = {
-  hotel: { hargaMin: 12_000_000, hargaMaks: 20_000_000, kelipatanHarga: 1_000_000, hppMin: 10_000_000, hppMaks: 18_000_000, kelipatanHpp: 50_000, selisih: 2_000_000 },
-  tiket: { hargaMin: 15_000_000, hargaMaks: 25_000_000, kelipatanHarga: 1_000_000, hppMin: 13_000_000, hppMaks: 23_000_000, kelipatanHpp: 50_000, selisih: 2_000_000 },
+  hotel: { hargaMin: 16_000_000, hargaMaks: 17_000_000, kelipatanHarga: 1_000_000, hppMin: 12_000_000, hppMaks: 15_000_000, kelipatanHpp: 50_000, selisih: 2_000_000 },
+  tiket: { hargaMin: 17_000_000, hargaMaks: 18_000_000, kelipatanHarga: 1_000_000, hppMin: 15_000_000, hppMaks: 16_000_000, kelipatanHpp: 50_000, selisih: 2_000_000 },
   // Tiket & hotel sekaligus (vendor yang menjual keduanya): batas bawaan = jumlah batas tiket dan hotel.
-  tikethotel: { hargaMin: 27_000_000, hargaMaks: 45_000_000, kelipatanHarga: 1_000_000, hppMin: 23_000_000, hppMaks: 41_000_000, kelipatanHpp: 50_000, selisih: 2_000_000 },
+  tikethotel: { hargaMin: 33_000_000, hargaMaks: 35_000_000, kelipatanHarga: 1_000_000, hppMin: 27_000_000, hppMaks: 31_000_000, kelipatanHpp: 50_000, selisih: 2_000_000 },
 }
 const angkaAturan = (dasar, isian = {}) => Object.fromEntries(Object.keys(dasar).map(k => [k, isian[k] === '' || isian[k] == null || Number.isNaN(Number(isian[k])) ? dasar[k] : Number(isian[k])]))
 

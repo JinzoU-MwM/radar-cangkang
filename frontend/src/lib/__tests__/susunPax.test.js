@@ -86,7 +86,7 @@ describe('invoiceDariKotak: variasi lembar kerja', () => {
 describe('susunPax per nama (agen)', () => {
   const t = (tgl, nominal, nama, kategori = '') => ({ tgl, nominal, ket: '', nama, kategori })
   // Fiktif: agen umroh "Agen Contoh" dan vendor hotel "Hotel Contoh", keberangkatan Maret.
-  const P = [t('05/02/2025', 300_000_000, 'Jamaah A'), t('10/02/2025', 300_000_000, 'Jamaah B'), t('12/02/2025', 200_000_000, 'Jamaah C'), t('03/03/2025', 1_000_000, 'Jamaah D')]
+  const P = [t('05/02/2025', 300_000_000, 'Jamaah A'), t('10/02/2025', 300_000_000, 'Jamaah B'), t('12/02/2025', 200_000_000, 'Jamaah C'), t('14/02/2025', 160_000_000, 'Jamaah E'), t('03/03/2025', 1_000_000, 'Jamaah D')]
   const H = [t('06/02/2025', 140_000_000, 'Agen Contoh'), t('07/02/2025', 140_000_000, 'Agen Contoh'), t('08/02/2025', 120_000_000, 'Hotel Contoh Pt', 'vendor')]
   it('HPP satu keberangkatan dari satu nama, harga sesuai jenis nama', () => {
     const r = susunPax(P, H, { perNama: true, perBulan: 2, namaJenis: { 'hotel contoh': 'hotel' } })
