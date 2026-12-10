@@ -750,7 +750,7 @@ export function barisExcel(bagian, { berkas = [], dibuat = new Date(), opsi = {}
       const baris = [...judul, [{ v: 'Tanggal', s: 1 }, { v: 'Remark', s: 1 }, { v: kol, s: 1 }, { v: 'Kategori', s: 1 }, { v: 'Nama', s: 1 }]]
       for (const r of rows) {
         const serial = serialExcel(r.tgl)
-        baris.push([serial != null ? { v: serial, s: 2 } : r.tgl, remarkSingkat(r.ket), r.nominal, [r.kategori, r.alasan === 'umroh' ? 'umroh' : ''].filter(Boolean).join(', '), r.kelompok ?? namaPihak(r.ket)])
+        baris.push([serial != null ? { v: serial, s: 2 } : r.tgl, remarkSingkat(r.ket), r.nominal, [r.kategori, r.alasan === 'umroh' || r.alasan === 'satu nama' ? r.alasan : ''].filter(Boolean).join(', '), r.kelompok ?? namaPihak(r.ket)])
       }
       baris.push([{ v: 'TOTAL', s: 1 }, { v: `${rows.length} transaksi`, s: 1 }, rows.length ? { rumus: `SUM(C${a}:C${rows.length + a - 1})`, v: rows.reduce((x, r) => x + r.nominal, 0), s: 4 } : { v: 0, s: 4 }, '', ''])
       const lr = Math.min(100, Math.max(12, ...rows.map(r => remarkSingkat(r.ket).length)))
@@ -906,7 +906,7 @@ function tabelNotepad(L, g, kol) {
   L.push(['TOTAL'.padEnd(10), `${g.length} transaksi`.padEnd(lr), rupiah(jumlah).padStart(lc)].join(' | '))
   L.push('='.repeat(kepala.length))
 }
-const remarkDari = r => remarkSingkat(r.ket) + (r.kategori && (r.bagian === 'beban' || (r.prioritas ?? r.bagian !== 'pendapatan')) ? ` [${r.kategori}]` : '') + (r.alasan === 'umroh' ? ' [umroh]' : '')
+const remarkDari = r => remarkSingkat(r.ket) + (r.kategori && (r.bagian === 'beban' || (r.prioritas ?? r.bagian !== 'pendapatan')) ? ` [${r.kategori}]` : '') + (r.alasan === 'umroh' || r.alasan === 'satu nama' ? ` [${r.alasan}]` : '')
 
 // Pemeriksaan kelengkapan dan ketepatan baca satu berkas:
 // - kesinambungan saldo: saldo baris sebelumnya ± nominal harus sama dengan saldo yang tercetak di baris ini; bila tidak,
@@ -1274,4 +1274,46 @@ export function susunKopra(items) {
     }
   }
   return out
+}
+
+// Kelompok nama untuk sampling: nama sama, terpotong (awalan >= 6 huruf), atau kata-katanya termuat di nama lain
+// (minimal dua kata, mis. "SUTIAWATI UMROH" di "SUTIAWATI DP UMROH") dianggap satu pihak. Transaksi tanpa nama
+// berdiri sendiri. Hasil: Map baris → { kunci, nama } (nama tampil = bentuk terpanjang).
+export function kelompokPihak(rows) {
+  const kunciDari = r => { const n = namaPihak(r.ket); return n === '(tanpa nama)' ? null : { n, k: kunciNama(n) } }
+  const induk = new Map(), tampil = new Map()
+  const akar = k => { while (induk.get(k) !== k) k = induk.get(k); return k }
+  const satukan = (a, b) => { const x = akar(a), y = akar(b); if (x !== y) induk.set(y, x) }
+  const per = rows.map(r => kunciDari(r))
+  for (const p of per) if (p) {
+    if (!induk.has(p.k)) induk.set(p.k, p.k)
+    if (!tampil.has(p.k) || p.n.length > tampil.get(p.k).length) tampil.set(p.k, p.n)
+  }
+  const kunci = [...induk.keys()], kata = new Map(kunci.map(k => [k, new Set(k.split(' '))]))
+  for (const a of kunci) for (const b of kunci) {
+    if (a === b || a.length > b.length) continue
+    const awalan = a.length >= 6 && b.startsWith(a)
+    const termuat = kata.get(a).size >= 2 && [...kata.get(a)].every(w => kata.get(b).has(w))
+    if (awalan || termuat) satukan(b, a)
+  }
+  const namaAkar = new Map()
+  for (const k of kunci) { const r = akar(k), n = tampil.get(k); if (!namaAkar.has(r) || n.length > namaAkar.get(r).length) namaAkar.set(r, n) }
+  const out = new Map()
+  rows.forEach((r, i) => { const p = per[i]; out.set(r, p ? { kunci: akar(p.k), nama: namaAkar.get(akar(p.k)) } : { kunci: null, nama: '(tanpa nama)' }) })
+  return out
+}
+
+// Sampel per nama (permintaan tim, 10 Des 2026): sampel dipilih seperti biasa sampai target, lalu untuk setiap nama
+// yang terpilih, mutasinya yang lain di bawah nominal minimal ikut (`tambahan`, sudah dibatasi BATAS_SATU_NAMA dan
+// aturan bulat), ditandai alasan 'satu nama', supaya satu nama tidak terpotong di sampel. Kolom kelompok = nama
+// tampil kelompoknya (nama mirip/terpotong disatukan).
+export const BATAS_SATU_NAMA = 10_000_000
+export function pilihPerNama(layak, tambahan, target) {
+  const ekstra = tambahan.map(t => ({ ...t, alasan: 'satu nama' }))
+  const grup = kelompokPihak([...layak, ...ekstra])
+  const pilih = pilihTarget(layak, target)
+  const kunciDipilih = new Set(pilih.map(r => grup.get(r)?.kunci).filter(Boolean))
+  const ikut = ekstra.filter(r => kunciDipilih.has(grup.get(r).kunci))
+  return [...pilih, ...ikut].map(r => ({ ...r, kelompok: grup.get(r).nama }))
+    .sort((x, y) => tglKunci(x.tgl).localeCompare(tglKunci(y.tgl)))
 }
