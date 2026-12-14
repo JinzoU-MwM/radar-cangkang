@@ -38,7 +38,8 @@ export const rpDiskon = v => (Math.round(Number(v) || 0) ? `(${rp(v)})` : 'Rp -'
 // Susunan note pembayaran supaya n baris muat di tinggi ruang (mm): jumlah kolom, tinggi baris, ukuran huruf.
 // Paling banyak 2 kolom: satu kolom memanjang ke bawah lebih dulu (huruf dikecilkan seperlunya), baru 2 kolom; bila
 // semua tidak muat, 2 kolom dengan baris dirapatkan seperlunya.
-const SUSUNAN = [[1, 6, 9.5], [1, 5, 9], [1, 4.4, 8.2], [2, 5, 8.5], [2, 4.4, 8], [2, 3.8, 7.2], [2, 3.3, 6.4], [2, 2.9, 5.8]]
+// Satu kolom diutamakan (permintaan tim 14 Des 2026): huruf dikecilkan sampai 5,2 pt dulu sebelum dibagi 2 kolom.
+const SUSUNAN = [[1, 6, 9.5], [1, 5, 9], [1, 4.4, 8.2], [1, 3.8, 7.2], [1, 3.3, 6.4], [1, 2.9, 5.8], [1, 2.6, 5.2], [2, 5, 8.5], [2, 4.4, 8], [2, 3.8, 7.2], [2, 3.3, 6.4], [2, 2.9, 5.8]]
 export function aturNote(n, ruang) {
   const perlu = (c, r) => 5 + Math.ceil(n / c) * r + r + 2
   for (const [kolom, baris, huruf] of SUSUNAN) if (perlu(kolom, baris) <= ruang) return { kolom, baris, huruf }
