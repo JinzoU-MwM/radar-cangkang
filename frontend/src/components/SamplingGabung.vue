@@ -157,8 +157,9 @@ const belumPax = computed(() => rekap.value.filter(k => !(Number(k.pax) > 0)).le
 const aturan = reactive({ ...GABUNG })
 // Harga per pax acak per keberangkatan (bawaan aktif): berbeda antar keberangkatan dan dalam sebulan. Nomor acak
 // tetap selama tidak diacak ulang, jadi hasil tidak berubah saat isian lain diubah.
-const pakaiAcak = ref(true), nomorAcak = ref(1), satuNama = ref(true)
-const aturanPakai = computed(() => ({ ...aturan, acak: pakaiAcak.value ? nomorAcak.value : 0, satuNama: satuNama.value ? 1 : 0 }))
+const pakaiAcak = ref(true), nomorAcak = ref(1)
+// Nama yang sama selalu satu keberangkatan, berapa pun totalnya (permintaan tim 14 Des 2026; batas total dihapus).
+const aturanPakai = computed(() => ({ ...aturan, acak: pakaiAcak.value ? nomorAcak.value : 0, satuNama: 1, batasNama: 0 }))
 const ATURAN = [['hargaAwal', 'Harga tertinggi per pax'], ['langkah', 'Turun harga per langkah'], ['hargaMin', 'Harga terendah per pax'],
   ['hariSebelum', 'Paling lambat (hari sebelum berangkat)'], ['rentangHari', 'Mundur paling jauh (hari)'], ['diskonPax', 'Diskon per pax (Rp)']]
 
@@ -167,6 +168,11 @@ const ATURAN = [['hargaAwal', 'Harga tertinggi per pax'], ['langkah', 'Turun har
 const totalPendapatan = ref(''), pakaiSampel = ref(true), persenSampel = ref(SAMPLING.persen)
 const pakaiMinimal = ref(true), minimalTeks = ref(SAMPLING.besar.toLocaleString('id-ID'))
 const pakaiBulat = ref(true), kelipatan = ref(SAMPLING.bulatK || 1_000)
+// Aturan HPP, sama seperti tab Rekening Koran: total laporan keuangan, sampel persen, nominal minimal, dan bulat.
+// Minimal dan bulat menyaring transaksi HPP yang dipakai (versi 2 dan Buat dari mutasi); total mengisi target versi 2.
+const totalHppTeks = ref(''), pakaiSampelH = ref(true), persenSampelH = ref(SAMPLING.persen)
+const pakaiMinimalH = ref(true), minimalHTeks = ref(SAMPLING.besar.toLocaleString('id-ID'))
+const pakaiBulatH = ref(false), kelipatanH = ref(1_000)
 const POLA_WAJIB = POLA_BULAT.filter(([v]) => v > 0)
 const trxPakai = computed(() => saringTrx(trx.value, { minimal: pakaiMinimal.value ? parseAngka(minimalTeks.value) || 0 : 0, kelipatan: pakaiBulat.value ? kelipatan.value : 0 }))
 const hasilGabung = computed(() => trxPakai.value.length && rekap.value.length ? gabungKeberangkatan(trxPakai.value, rekap.value.filter(k => k.tgl && Number(k.pax) > 0), aturanPakai.value) : [])
@@ -189,7 +195,8 @@ const buka = ref(null)
 // Dua versi: 'rekap' (rekap keberangkatan dicocokkan dengan mutasi, cara lama) dan 'pax' (tanpa rekap: unggah,
 // isi total laporan keuangan, klik Proses; keberangkatan disusun per pax dari pendapatan dan HPP, lihat susunPax).
 const versi = ref('rekap')
-const trxHpp = computed(() => sumber.value === 'tab' ? trxDariHasil(props.hasil, 'hpp') : sumber.value === 'excel' ? trxExcelHpp.value : [])
+const trxHppSemua = computed(() => sumber.value === 'tab' ? trxDariHasil(props.hasil, 'hpp') : sumber.value === 'excel' ? trxExcelHpp.value : [])
+const trxHpp = computed(() => saringTrx(trxHppSemua.value, { minimal: pakaiMinimalH.value ? parseAngka(minimalHTeks.value) || 0 : 0, kelipatan: pakaiBulatH.value ? kelipatanH.value : 0 }))
 const aturanPax = reactive({ ...PAX }), paxTetap = reactive({}), hasilPax = ref(null), prosesPax = ref('')
 // Agen: HPP dikelompokkan per nama di transaksi; tiap keberangkatan dari satu nama dengan harga sesuai jenisnya
 // (agen umroh, hotel, tiket). Jenis per nama ditebak lalu bisa diganti; aturan hotel/tiket punya isian sendiri.
@@ -232,7 +239,7 @@ watch(() => lapkeu.value.persen, p => { if (p > 0) aturanPax.persen = p })
 // Total laporan keuangan bisa diisi langsung di sini bila Excel/tab Rekening Koran tidak memuatnya (mis. PT Delta Cipta).
 const lkIsi = reactive({ pendapatan: '', hpp: '' })
 const angkaRp = v => Number(String(v ?? '').replace(/[^\d]/g, '')) || 0
-const lkPakai = computed(() => ({ pendapatan: angkaRp(lkIsi.pendapatan) || lapkeu.value.pendapatan, hpp: angkaRp(lkIsi.hpp) || lapkeu.value.hpp }))
+const lkPakai = computed(() => ({ pendapatan: angkaRp(lkIsi.pendapatan) || angkaRp(totalPendapatan.value) || lapkeu.value.pendapatan, hpp: angkaRp(lkIsi.hpp) || angkaRp(totalHppTeks.value) || lapkeu.value.hpp }))
 const opsiPax = () => ({ ...aturanPax, totalPendapatan: lkPakai.value.pendapatan, totalHpp: lkPakai.value.hpp, paxTetap: { ...paxTetap },
   naikOtomatis: !Object.keys(paxTetap).length,
   perNama: perNama.value, hanyaHpp: hanyaHpp.value, dariHpp: dariHpp.value, jumlahKeberangkatan: jumlahBerangkat.value, namaJenis: { ...namaJenis }, aturan: JSON.parse(JSON.stringify(aturanLain)) })
@@ -463,26 +470,29 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
         <input v-model="minimalTeks" class="field angka" :disabled="!pakaiMinimal" inputmode="numeric" placeholder="5.000.000" :aria-label="`Nominal minimal ${J.kecil}`">
         <label class="cek small"><input v-model="pakaiBulat" type="checkbox" :aria-label="`Wajib bulat ${J.kecil}`"> Bulat</label>
         <select v-model.number="kelipatan" class="field pilih" :disabled="!pakaiBulat" :aria-label="`Pola bulat ${J.kecil}`"><option v-for="[v, l] in POLA_WAJIB" :key="v" :value="v">{{ l }}</option></select>
+        <span class="pisah-baris" aria-hidden="true"></span>
+        <label class="cek small">Total HPP <input v-model="totalHppTeks" class="field angka" :class="{ wajib: !(parseAngka(totalHppTeks) > 0) }" inputmode="numeric" placeholder="22.800.930.196" aria-label="Total HPP laporan keuangan"></label>
+        <label class="cek small"><input v-model="pakaiSampelH" type="checkbox" aria-label="Pakai sampel persen HPP"> Sampel</label>
+        <span class="cek small"><input v-model.number="persenSampelH" type="number" min="1" max="100" class="field pct" :disabled="!pakaiSampelH" aria-label="Persen sampel HPP"> %</span>
+        <label class="cek small"><input v-model="pakaiMinimalH" type="checkbox" aria-label="Pakai nominal minimal HPP"> Minimal Rp</label>
+        <input v-model="minimalHTeks" class="field angka" :disabled="!pakaiMinimalH" inputmode="numeric" placeholder="5.000.000" aria-label="Nominal minimal HPP">
+        <label class="cek small"><input v-model="pakaiBulatH" type="checkbox" aria-label="Wajib bulat HPP"> Bulat</label>
+        <select v-model.number="kelipatanH" class="field pilih" :disabled="!pakaiBulatH" aria-label="Pola bulat HPP"><option v-for="[v, l] in POLA_WAJIB" :key="v" :value="v">{{ l }}</option></select>
       </fieldset>
-      <p class="small muted">Total {{ J.kecil }} dan sampel hanya untuk info (hasil tetap tampil semua). Minimal dan bulat menyaring transaksi yang boleh dipakai: {{ trxPakai.length }} dari {{ trx.length }} transaksi.</p>
+      <p class="small muted">Total {{ J.kecil }} dan sampel hanya untuk info (hasil tetap tampil semua). Minimal dan bulat menyaring transaksi yang boleh dipakai: {{ J.kecil }} {{ trxPakai.length }} dari {{ trx.length }}, HPP {{ trxHpp.length }} dari {{ trxHppSemua.length }} transaksi.</p>
       <div class="grid">
         <label v-for="[k, nama] in ATURAN" :key="k">{{ nama }} <input v-model.number="aturan[k]" type="number" min="0" :step="1"></label>
       </div>
       <div class="baris">
         <label class="cek small"><input v-model="pakaiAcak" type="checkbox"> Harga per pax acak (berbeda tiap keberangkatan)</label>
         <button type="button" class="kedua" :disabled="!pakaiAcak" @click="nomorAcak++">Acak ulang</button>
-        <label class="cek small"><input v-model="satuNama" type="checkbox"> Satu nama satu keberangkatan bila total ≤ Rp</label>
-        <input v-model.number="aturan.batasNama" type="number" min="0" step="1000000" class="field angka" :disabled="!satuNama" aria-label="Batas total satu nama">
       </div>
       <p class="small muted">{{ pakaiAcak
         ? 'Tiap keberangkatan mulai dari harga acak antara harga terendah dan tertinggi, berbeda dari keberangkatan sebelumnya dan dari keberangkatan lain di bulan yang sama.'
         : 'Semua keberangkatan mulai dari harga tertinggi.' }}
         Diskon = pax × diskon per pax (mis. Rp50.000 × 25 pax = Rp1.250.000), ditambah sisa yang tidak tertutup transaksi. Bila dana belum cukup (sisa melebihi diskon dasar), harga diturunkan sebesar "turun harga per langkah" (mis. 35 jt → 34 jt → 33 jt) sampai harga terendah. Bila di harga terendah tetap kurang, keberangkatan ditandai TIDAK CUKUP.</p>
       <p class="small muted">Transaksi hanya diambil mundur: sisa periode sebelumnya boleh dipakai keberangkatan berikutnya, tetapi keberangkatan tidak mengambil transaksi sesudah batasnya. Satu transaksi hanya untuk satu keberangkatan. Yang tidak cukup tetap dicatat (TIDAK CUKUP) dan transaksinya ikut dipakai.</p>
-      <p class="small muted">{{ satuNama
-        ? `Satu nama satu keberangkatan: pengirim yang sama (sapaan dan keterangan seperti IBU, AN, PELUNASAN diabaikan, nama terpotong ikut nama lengkapnya) dengan total sampai ${rupiah(aturan.batasNama || 0)} (mis. 3 pax × Rp35 jt) dianggap jamaah sendiri atau keluarga (paling banyak 3 orang), jadi masuk ke satu keberangkatan dan satu warna; di atas itu kemungkinan agen travel dan boleh terpecah ke beberapa keberangkatan. Transaksi lain nama itu tidak dipakai keberangkatan lain, jadi keberangkatan yang cocok bisa lebih sedikit.`
-        : 'Nama yang sama diutamakan satu keberangkatan, tetapi boleh terpecah bila perlu supaya lebih banyak keberangkatan cocok.' }}
-        Dalam satu keberangkatan, baris dikelompokkan per nama.</p>
+      <p class="small muted">Nama yang sama (sapaan dan keterangan seperti IBU, AN, PELUNASAN diabaikan, nama terpotong ikut nama lengkapnya) selalu masuk satu keberangkatan dan satu warna, berapa pun totalnya. Dalam satu keberangkatan, baris dikelompokkan per nama.</p>
     </div>
 
     <div v-if="versi === 'rekap' && hasilGabung.length" class="kartu">
@@ -605,4 +615,5 @@ tr.rinci > td{background:var(--sheet-2)}
 .small{font-size:12px}
 .muted{color:var(--ink-2)}
 .err{color:var(--strong)}
+.pisah-baris{flex-basis:100%;height:0}
 </style>
