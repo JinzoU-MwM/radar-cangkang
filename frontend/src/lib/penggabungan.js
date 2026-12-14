@@ -1122,6 +1122,13 @@ export function tanggalBerangkat(b) {
   return tglDariDate(hariKerjaMundur(new Date(Date.UTC(th, bl === 11 ? 11 : bl + 1, bl === 11 ? 20 : 0))))
 }
 // Desember: seminggu sesudah transaksi terakhir, paling lambat tanggal 20; hari kerja, dan tetap sesudah transaksi itu.
+// Tanggal keberangkatan pasti untuk keterangan invoice bila yang ada hanya bulannya: hari kerja terakhir bulan itu,
+// Desember seminggu sesudah pembayaran terakhir (paling lambat tanggal 20).
+export function tanggalPasti(b, tglTerakhir) {
+  return b % 12 === 11 && tglTerakhir ? tanggalDesember(Math.floor(b / 12), tglTerakhir) : tanggalBerangkat(b)
+}
+const terakhir = rows => rows.reduce((m, r) => (!m || hariKe(r.tgl) > hariKe(m) ? r.tgl : m), '')
+
 export function tanggalDesember(th, tglTerakhir) {
   const batas = hariKerjaMundur(new Date(Date.UTC(th, 11, 20)))
   const akhir = hariKe(tglTerakhir) * 864e5
@@ -1211,7 +1218,7 @@ export function invoicePax(hasil) {
     const akhirBln = [...k.pendapatan, ...k.hpp].some(r => bulanKe(r.tgl) === k.bulan)
     return { ...k, tgl: `${String(akhirBln ? 24 + n : n).padStart(2, '0')}/${String(k.bulan % 12 + 1).padStart(2, '0')}/${Math.floor(k.bulan / 12)}` } })
   const grup = namaGrup(ks.map(k => ({ tgl: k.tgl, status: 'cocok' })))
-  return ks.map(k => ({ kepada: grup.get(k.tgl) || '', tanggal: isoTgl(k.tgl), uraian: `Paket Umrah ${namaBulan(k.bulan)}` /* pendapatan selalu paket umroh, walau HPP-nya tiket/hotel */, pax: k.pax, harga: String(k.harga), diskon: '',
+  return ks.map(k => ({ kepada: grup.get(k.tgl) || '', tanggal: isoTgl(k.tgl), uraian: `Paket Umrah ${tanggalNama(k.tanggal || tanggalPasti(k.bulan, terakhir(k.pendapatan)))}` /* pendapatan selalu paket umroh, walau HPP-nya tiket/hotel */, pax: k.pax, harga: String(k.harga), diskon: '',
     bayar: k.pendapatan.map(r => ({ tanggal: isoTgl(r.tgl), ket: namaBank(r.bank || ''), nominal: String(r.nominal) })) }))
 }
 
@@ -1302,6 +1309,6 @@ export function invoiceDariKotak(sheets) {
   if (!ks.length) return null
   const grup = namaGrup(ks.map(k => ({ tgl: k.tgl, status: 'cocok' })))
   return ks.sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl)).map(k => ({ kepada: grup.get(k.tgl) || '', tanggal: isoTgl(k.tgl),
-    uraian: `Paket Umrah ${k.tgl.startsWith('01/') ? tanggalNama(k.tgl).replace(/^1 /, '') : tanggalNama(k.tgl)}`,
+    uraian: `Paket Umrah ${tanggalNama(k.tgl.startsWith('01/') ? tanggalPasti(bulanKe(k.tgl), terakhir(k.bayar)) : k.tgl)}`,
     pax: k.pax, harga: String(k.harga), diskon: '', bayar: k.bayar.sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl)).map(b => ({ tanggal: isoTgl(b.tgl), ket: k.bank, nominal: String(b.nominal) })) }))
 }
