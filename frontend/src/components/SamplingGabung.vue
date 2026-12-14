@@ -54,6 +54,18 @@ function bacaTeks() {
   rekap.value = bacaRekap(teksRekap.value).map(k => ({ ...k, pakai: lama[k.tgl]?.pakai ?? true }))
 }
 const tambahBaris = () => rekap.value.push({ tgl: '', pax: '', pakai: true })
+// Tanpa dokumen rekap: keberangkatan disusun dari mutasi (cara versi 2), lalu tanggal dan jamaahnya mengisi tabel rekap
+// supaya bisa dicek dan diubah sebelum dihitung.
+function rekapDariMutasi() {
+  proses(h => {
+    const inv = invoicePax(h)
+    if (!inv.length) { errRekap.value = 'Belum ada keberangkatan yang bisa disusun dari mutasi ini.'; return }
+    errRekap.value = ''
+    rekap.value = inv.map(v => ({ tgl: v.tanggal.split('-').reverse().join('/'), pax: v.pax, pakai: true }))
+    teksRekap.value = rekap.value.map((k, i) => `${i + 1}  ${k.tgl}  ${k.pax}`).join('\n')
+    namaRekap.value = 'Disusun dari mutasi'
+  })
+}
 // Unggah rekap (PDF, gambar, Excel, CSV, TXT): isinya diubah jadi teks di kotak tempel, lalu tabel terisi otomatis
 // (tanggal keberangkatan dan jumlah jamaah). Gambar dan PDF tanpa teks (hasil scan / tangkapan layar) dibaca dengan
 // OCR di browser (lib/ocr.js: tesseract.js, berkasnya dari server sendiri); gambarnya tidak dikirim ke mana pun.
@@ -226,7 +238,7 @@ const opsiPax = () => ({ ...aturanPax, totalPendapatan: lkPakai.value.pendapatan
 let pekerja = null
 const polos = v => JSON.parse(JSON.stringify(v))
 function batalProses() { pekerja?.terminate(); pekerja = null; prosesPax.value = '' }
-function proses() {
+function proses(lalu) {
   batalProses()
   prosesPax.value = 'Menyusun keberangkatan…'
   const P = trx.value, H = trxHpp.value
@@ -238,7 +250,7 @@ function proses() {
     const h = e.data.hasil
     if (h.perBulanDipakai) aturanPax.perBulan = h.perBulanDipakai
     for (const k of h.keberangkatan) { k.pendapatan = k.pendapatan.map(r => idP.get(r.id) || r); k.hpp = k.hpp.map(r => idH.get(r.id) || r) }
-    hasilPax.value = h
+    if (lalu) lalu(h); else hasilPax.value = h
   }
   pekerja.onerror = e => { batalProses(); err.value = e.message || 'Penyusunan gagal.' }
   pekerja.postMessage({ P: polos(P), H: polos(H), opsi: polos(opsiPax()) })
@@ -402,6 +414,8 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
         <label class="unggah">Unggah rekap keberangkatan (PDF, gambar, Excel, CSV, TXT)
           <input type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.xlsx,.csv,.txt,application/pdf,image/*,text/csv,text/plain" @change="unggahRekap">
         </label>
+        <button type="button" :disabled="!trx.length || !!prosesPax" title="Tanpa dokumen rekap: tanggal dan jamaah disusun dari mutasi pendapatan dan HPP" @click="rekapDariMutasi">Buat dari mutasi</button>
+        <span v-if="prosesPax" class="small muted">{{ prosesPax }} <button type="button" class="link" @click="batalProses">Batal</button></span>
         <span v-if="prosesRekap" class="small muted">{{ prosesRekap }}</span>
         <span v-else-if="namaRekap" class="small muted">{{ namaRekap }}: {{ rekap.length }} keberangkatan terbaca</span>
       </div>
