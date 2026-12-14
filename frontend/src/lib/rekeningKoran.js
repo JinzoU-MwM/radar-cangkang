@@ -475,9 +475,25 @@ const BUKAN_NAMA = new Set(('TRSF TRF TRANSFER TRANSFR E-BANKING EBANKING E-BANK
   'ATM CDM TARIKAN TARIK DEBET DEBIT KREDIT CREDIT MUTASI TRANSAKSI TRX REF NO IDR RP BIAYA ADM FEE BERITA PEMBAYARAN ' +
   'PAYMENT BYR BAYAR INCOMING OUTGOING IN OUT FT FTSCY FTFVA TGL TANGGAL').split(' '))
 // Nama pengirim/penerima dari keterangan: buang kode (token berangka/bergaris miring), nama bank, dan kata kanal.
+// Kata satu huruf (mis. "H" untuk Haji di "ROHLY H") tetap ikut supaya nama tidak terpotong.
+// Keterangan BCA: berita transfer diketik nasabah (sering huruf kecil), lalu nama pengirim/penerima dari bank dalam
+// huruf besar di ujung ("biaya umroh syaich ona MAHFUDZ MB", "lunas kasab jaya H MUDAKIR"). Bila ada kata berhuruf
+// kecil, rangkaian kata huruf besar di ujung dipakai utuh sebagai nama, termasuk kata satu huruf ("H") dan kata yang
+// biasanya kode ("MB"), supaya nama tidak terpotong.
+const BESAR = w => /[A-Z]/.test(w) && !/[a-z]/.test(w) && !/\d/.test(w) && !w.includes('/')
+function namaUjungBesar(ket) {
+  const w = String(ket || '').split(/\s+/).filter(Boolean)
+  if (!w.some(x => /[a-z]/.test(x))) return ''
+  let i = w.length
+  while (i > 0 && BESAR(w[i - 1])) i--
+  const run = w.slice(i)
+  return i > 0 && !BESAR(w[i - 1]) && run.some(x => x.replace(/[^A-Z]/g, '').length >= 2) ? run.join(' ') : ''
+}
 export function namaDariKet(ket) {
+  const ujung = namaUjungBesar(ket)
+  if (ujung) return ujung
   const t = String(ket || '').toUpperCase().replace(BANK_RX, ' ').replace(/[|:;,()]/g, ' ')
-  const kata = t.split(/\s+/).filter(w => w && !/\d/.test(w) && !w.includes('/') && !BUKAN_NAMA.has(w.replace(/[.\-]+$/, '')) && w.length > 1)
+  const kata = t.split(/\s+/).filter(w => w && !/\d/.test(w) && !w.includes('/') && !BUKAN_NAMA.has(w.replace(/[.\-]+$/, '')) && (w.length > 1 || /^[A-Z]$/.test(w)))
   return kata.join(' ').trim() || String(ket || '').trim()
 }
 
