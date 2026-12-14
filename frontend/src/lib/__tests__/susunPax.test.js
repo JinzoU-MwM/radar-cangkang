@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { susunPax, lembarPax, bulanKe, lapkeuDariExcel, invoiceDariKotak, namaHpp, trxDariExcel, PAX, PAX_JENIS } from '../penggabungan.js'
+import { susunPax, lembarPax, bulanKe, lapkeuDariExcel, invoiceDariKotak, namaHpp, trxDariExcel, PAX, PAX_JENIS, invoicePax } from '../penggabungan.js'
 
 // Data fiktif: tiga bulan pembayaran, keberangkatan disusun di bulan sesudahnya.
 const P = [['10/01/2026', 150_000_000], ['20/01/2026', 170_000_000], ['05/02/2026', 200_000_000], ['18/02/2026', 130_000_000], ['03/03/2026', 12_345_678]]
@@ -138,5 +138,23 @@ describe('satu nama satu keberangkatan', () => {
     const k = r.keberangkatan.find(x => x.pendapatan.some(p => p.nama === 'Jamaah A'))
     expect(k.pendapatan.filter(p => p.nama === 'Jamaah A')).toHaveLength(2)
     expect(r.keberangkatan.flatMap(x => x.pendapatan).filter(p => p.nama === 'Jamaah A')).toHaveLength(2)
+  })
+})
+
+describe('bayar awal bulan', () => {
+  const t = (tgl, nominal, nama) => ({ tgl, nominal, ket: '', nama })
+  it('pelunasan pembayar yang sama tanggal 1-15 boleh untuk keberangkatan akhir bulan yang sama; invoice tanggal 25', () => {
+    // Fiktif: Jamaah A bayar 3 x Rp400 jt (Jan, Feb, 5 Mar) = Rp1,2 M = 40 pax x Rp30 jt; HPP 40 x Rp28 jt.
+    const P = [t('10/01/2025', 400_000_000, 'Jamaah A'), t('10/02/2025', 400_000_000, 'Jamaah A'), t('05/03/2025', 400_000_000, 'Jamaah A')]
+    const H = [t('20/02/2025', 1_120_000_000, 'Agen')]
+    const r = susunPax(P, H, {})
+    expect(r.keberangkatan).toHaveLength(1)
+    expect(r.keberangkatan[0]).toMatchObject({ nama: 'Maret 2025', pax: 40 })
+    expect(r.keberangkatan[0].pendapatan).toHaveLength(3)
+    expect(invoicePax(r)[0].tanggal).toBe('2025-03-25')
+  })
+  it('transaksi tunggal di bulan keberangkatan tidak dipakai', () => {
+    const r = susunPax([t('05/03/2025', 300_000_000, 'Jamaah B')], [t('20/02/2025', 280_000_000, 'Agen')], {})
+    expect(r.keberangkatan).toHaveLength(0)
   })
 })
