@@ -1113,12 +1113,22 @@ function susunDariHppBatas(P, H, opsi, batasNama) {
 
 // Pendapatan untuk keberangkatan yang HPP-nya sudah ditetapkan (dari susunDariHpp, atau susunan HPP tim sendiri).
 // berangkat: [{ bulan, tanggal? 'dd/mm/yyyy', nama?, hpp: [rows] }]. Tanggal bawaan: hari kerja terakhir bulan itu
-// (Senin–Jumat); Desember tanggal 16, digeser ke hari kerja berikutnya bila jatuh Sabtu/Minggu.
+// (Senin–Jumat). Desember: paling lambat tanggal 20 (hari kerja), lalu setelah pendapatan dipilih dimajukan ke
+// seminggu sesudah transaksi terakhir keberangkatan itu (tanggalDesember).
+const tglDariDate = d => `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()}`
+const hariKerjaMundur = d => { while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d.setUTCDate(d.getUTCDate() - 1); return d }
 export function tanggalBerangkat(b) {
   const th = Math.floor(b / 12), bl = b % 12
-  const d = bl === 11 ? new Date(Date.UTC(th, 11, 16)) : new Date(Date.UTC(th, bl + 1, 0))
-  while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d.setUTCDate(d.getUTCDate() + (bl === 11 ? 1 : -1))
-  return `${String(d.getUTCDate()).padStart(2, '0')}/${String(bl + 1).padStart(2, '0')}/${th}`
+  return tglDariDate(hariKerjaMundur(new Date(Date.UTC(th, bl === 11 ? 11 : bl + 1, bl === 11 ? 20 : 0))))
+}
+// Desember: seminggu sesudah transaksi terakhir, paling lambat tanggal 20; hari kerja, dan tetap sesudah transaksi itu.
+export function tanggalDesember(th, tglTerakhir) {
+  const batas = hariKerjaMundur(new Date(Date.UTC(th, 11, 20)))
+  const akhir = hariKe(tglTerakhir) * 864e5
+  let d = new Date(Math.min(akhir + 7 * 864e5, batas.getTime()))
+  d = hariKerjaMundur(d)
+  while (d.getTime() <= akhir || d.getUTCDay() === 0 || d.getUTCDay() === 6) d = new Date(d.getTime() + 864e5)
+  return tglDariDate(d)
 }
 // Pax = total HPP / HPP per pax (dekat tengah rentang); pendapatan = pembayaran sebelum tanggal keberangkatan sebesar
 // pax x harga umroh (harga >= HPP per pax + selisih), satu nama pembayar tetap satu keberangkatan.
@@ -1177,8 +1187,13 @@ export function pasangPendapatan(berangkat, P, opsi = {}) {
   const keberangkatan = data.map((d, k) => {
     const c = terbaik?.pil[k], n = c?.n ?? d.nTengah
     const pendapatan = c ? c.pilih.flatMap(u => u.isi || [u]).sort((p, q) => hariKe(p.tgl) - hariKe(q.tgl)) : []
-    const [dd, m, y] = d.tgl.split('/').map(Number)
-    return { bulan: d.b, kunci: `${d.b}-${d.i}`, nama: `${String(dd).padStart(2, '0')} ${BULAN[m - 1]} ${y}`, tanggal: d.tgl, jenis: 'umroh', agen: d.x.nama || '',
+    let tglK = d.tgl
+    if (!d.x.tanggal && d.b % 12 === 11 && (pendapatan.length || d.hpp.length)) {
+      const akhir = [...pendapatan, ...d.hpp].reduce((m, r) => (hariKe(r.tgl) > hariKe(m) ? r.tgl : m), '01/01/1900')
+      tglK = tanggalDesember(Math.floor(d.b / 12), akhir)
+    }
+    const [dd, m, y] = tglK.split('/').map(Number)
+    return { bulan: d.b, kunci: `${d.b}-${d.i}`, nama: `${String(dd).padStart(2, '0')} ${BULAN[m - 1]} ${y}`, tanggal: tglK, jenis: 'umroh', agen: d.x.nama || '',
       pax: n, harga: c?.h ?? 0, hppPax: Math.round(d.totalHpp / n), totalPendapatan: c ? n * c.h : 0, totalHpp: d.totalHpp, pendapatan, hpp: d.hpp, tanpaPendapatan: !c }
   })
   const total = { pendapatan: keberangkatan.reduce((s, x) => s + x.totalPendapatan, 0), hpp: keberangkatan.reduce((s, x) => s + x.totalHpp, 0) }
