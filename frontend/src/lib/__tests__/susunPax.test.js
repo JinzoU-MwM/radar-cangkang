@@ -213,3 +213,14 @@ describe('saringTrx nama sama ikut', () => {
     expect(saringTrx(t, { minimal: 20_000_000, satuNama: true }).map(r => r.nominal)).toEqual([25_000_000, 10_000_000])
   })
 })
+
+describe('lembarPax tanpa rumus rusak', () => {
+  it('baris keberangkatan yang tidak ada di daftar ditulis sebagai nilai, bukan rumus Aundefined', async () => {
+    const { lembarPax } = await import('../penggabungan.js')
+    const P = [{ id: 1, tgl: '01/02/2025', nominal: 320_000_000, nama: 'BUDI' }]
+    const H = [{ id: 2, tgl: '01/01/2025', nominal: 300_000_000, nama: 'AGEN' }]
+    const hasil = { keberangkatan: [{ bulan: 24301, nama: '28 Februari 2025', tanggal: '28/02/2025', pax: 10, harga: 32_000_000, hppPax: 30_000_000, totalPendapatan: 320_000_000, totalHpp: 300_000_000, pendapatan: [{ ...P[0] }], hpp: [{ id: 99, tgl: '02/01/2025', nominal: 300_000_000, nama: 'LAIN' }] }], target: {}, total: { pendapatan: 320_000_000, hpp: 300_000_000 } }
+    const teks = JSON.stringify(lembarPax(hasil, P, H, {}))
+    expect(teks).not.toMatch(/undefined/)
+  })
+})

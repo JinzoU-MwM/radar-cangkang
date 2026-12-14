@@ -924,7 +924,7 @@ export function lembarPax(hasil, pendapatan, hpp, opsi = {}) {
     const posisi = new Map()
     urut.forEach((r, i) => {
       const n = i + 2, w = milik.get(r)
-      posisi.set(r, n)
+      posisi.set(r, n); if (r.id != null) posisi.set('id:' + r.id, n)
       ;[{ v: tgl(r.tgl), s: 2 }, r.ket || '', w != null ? { v: r.nominal, s: gayaWarna(w) } : r.nominal, r.kategori || '', r.nama || ''].forEach((v, c) => isi(n, c, v))
     })
     const nTotal = urut.length + 2
@@ -940,8 +940,11 @@ export function lembarPax(hasil, pendapatan, hpp, opsi = {}) {
       if (k.agen) isi(n, 8, `${k.agen} (${JENIS_PAX[k.jenis] || 'Umroh'})`)
       const awal = n + 1
       rs.forEach((r, i) => {
-        isi(awal + i, 5, { rumus: `A${posisi.get(r)}`, v: tgl(r.tgl), s: 2 })
-        isi(awal + i, 6, { rumus: `C${posisi.get(r)}`, v: r.nominal, s: gayaWarna(w) })
+        // Baris keberangkatan dicari di daftar lewat objek atau id (hasil dari worker bisa berupa salinan);
+        // bila tidak ketemu, nilai ditulis langsung tanpa rumus supaya Excel tidak menampilkan #NAME?.
+        const n = posisi.get(r) ?? posisi.get('id:' + r.id)
+        isi(awal + i, 5, n ? { rumus: `A${n}`, v: tgl(r.tgl), s: 2 } : { v: tgl(r.tgl), s: 2 })
+        isi(awal + i, 6, n ? { rumus: `C${n}`, v: r.nominal, s: gayaWarna(w) } : { v: r.nominal, s: gayaWarna(w) })
         if (i === 0) isi(awal + i, 7, { v: k.nama, s: gayaWarna(w, true) })
       })
       const t = awal + rs.length, q = t + 1
