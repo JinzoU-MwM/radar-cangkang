@@ -10,7 +10,7 @@
 // - bila tidak ada harga yang terpenuhi, keberangkatan tetap dicatat dengan tanda TIDAK CUKUP (rata-rata dana per pax),
 //   transaksinya ikut dipakai, dan tidak dilanjutkan ke invoice.
 // Semua diproses di browser; tidak ada data yang dikirim ke server.
-import { bulat, parseAngka, rupiah, remarkSingkat, namaPihak, labelAkun, gayaWarna, GAYA_TANDA } from './rekeningKoran.js'
+import { bulat, parseAngka, rupiah, remarkSingkat, namaPihak, labelAkun, gayaWarna, GAYA_TANDA, alasanBuang } from './rekeningKoran.js'
 import { namaBank } from './invoice.js'
 
 export const GABUNG = { hargaAwal: 35_000_000, langkah: 1_000_000, hargaMin: 29_000_000, hariSebelum: 7, rentangHari: 365, diskonPax: 50_000, satuNama: 1, batasNama: 105_000_000 }
@@ -137,6 +137,10 @@ export const JENIS = {
   hpp: { nama: 'HPP', kecil: 'HPP', kolom: 'Debit', sheet: /^hpp\b/i, angka: /^debit$/i, rows: 'hpp' },
 }
 const jenisDari = j => JENIS[j] || JENIS.pendapatan
+// Excel dari luar (atau buatan versi lama) bisa masih memuat setoran tunai, refund, pindah buku, atau transaksi haji;
+// semuanya tidak dimasukkan, sama seperti saringan tab Rekening Koran.
+const KET_DIBUANG = new Set(['setoran tunai', 'pindah buku', 'refund', 'haji'])
+const dibuangKet = ket => KET_DIBUANG.has(alasanBuang({ ket: String(ket ?? ''), arah: 'K', nominal: 1 }, { dari: '', sampai: '', akhirDesember: 31 }))
 export function trxDariExcel(sheets, jenis = 'pendapatan') {
   const J = jenisDari(jenis)
   const hasil = []
@@ -156,6 +160,7 @@ export function trxDariExcel(sheets, jenis = 'pendapatan') {
       const tgl = tglSel(r?.[kT])
       const nominal = typeof r?.[kN] === 'number' ? r[kN] : parseAngka(String(r?.[kN] ?? ''))
       if (!tgl || !(nominal > 0)) continue
+      if (dibuangKet(kR >= 0 ? r[kR] : '')) continue
       hasil.push({ tgl, nominal, ket: kR >= 0 ? String(r[kR] ?? '') : '', bank, judulBank: judul, sheet: s.sheet,
         kategori: kK >= 0 ? String(r[kK] ?? '') : '', nama: kM >= 0 ? String(r[kM] ?? '') : '' })
     }
