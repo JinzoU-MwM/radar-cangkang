@@ -143,8 +143,8 @@ function mutasiTemplat(doc, inv, a) {
     doc.line(x, yb + g, x + k.lebar, yb + g)
   })
   y += (perKol + 1) * atur.baris + 0.5
-  // Total sejajar kolom terakhir: "Rp" dan angka di posisi yang sama dengan baris di atasnya.
-  const xt = a.x0 + (kolom - 1) * (lebarKol + jarak)
+  // Total sejajar kolom pertama (dekat label "Total"): "Rp" dan angka di posisi yang sama dengan baris di atasnya.
+  const xt = a.x0
   teks(doc, 'Total', a.x0 + 0.5, y, { size: atur.huruf, bold: true })
   teks(doc, 'Rp', xt + k.xRp, y, { size: atur.huruf, bold: true })
   teks(doc, angkaRp(total), xt + k.xAngka, y, { size: atur.huruf, bold: true, align: 'right' })
@@ -402,7 +402,7 @@ function halaman(doc, inv, isian, y0, t, L, bawah = BAWAH) {
       doc.line(x, yb + g, x + k.lebar, yb + g)
     })
     y += (perKol + 1) * a.baris + 0.5
-    const xt = KIRI + (a.kolom - 1) * (lebarKol + jarak), hurufTotal = Math.max(a.huruf, 7)
+    const xt = KIRI, hurufTotal = Math.max(a.huruf, 7)
     teks(doc, 'Total', KIRI + 1, y, { size: hurufTotal, bold: true })
     teks(doc, 'Rp', xt + k.xRp, y, { size: hurufTotal, bold: true })
     teks(doc, angkaRp(total), xt + k.xAngka, y, { size: hurufTotal, bold: true, align: 'right' })
@@ -411,22 +411,16 @@ function halaman(doc, inv, isian, y0, t, L, bawah = BAWAH) {
   // Ringkasan dan tanda tangan (BLOK mm) diletakkan tepat di bawah note.
   const xL = 118
   y += 4
-  // Sub total dan diskon: "Rp" sejajar, angka rata kanan; diskon dalam kurung, kosong ditulis "-".
+  // Sub total dan diskon gaya akuntansi (seperti contoh tim): "Rp" / "(Rp" mulai di kolom yang sama, angka rata
+  // kanan di tepi yang sama; diskon diakhiri ")" di tepi itu, kosong ditulis "-".
   teks(doc, 'SUB TOTAL', xL, y, { size: 9.5, color: ABU })
-  const angkaSub = angkaRp(inv.subtotal), nDiskon = Math.round(Number(inv.diskon) || 0)
-  doc.setFontSize(9.5)
-  const xRpRingkas = KANAN - 2 - doc.getTextWidth('Rp ' + angkaSub)
+  const nDiskon = Math.round(Number(inv.diskon) || 0), xRpRingkas = xL + 30, xKanan = KANAN - 2
   teks(doc, 'Rp', xRpRingkas, y, { size: 9.5 })
-  teks(doc, angkaSub, KANAN - 2, y, { size: 9.5, align: 'right' })
+  teks(doc, angkaRp(inv.subtotal), xKanan, y, { size: 9.5, align: 'right' })
   y += 6.5
   teks(doc, 'DISKON', xL, y, { size: 9.5, color: ABU })
-  // Diskon gaya akuntansi dalam kurung: "( Rp        - )" atau "( Rp   10.000 )".
-  doc.setFontSize(9.5)
-  const wKurung = doc.getTextWidth('( ')
-  teks(doc, '(', xRpRingkas - wKurung, y, { size: 9.5 })
-  teks(doc, 'Rp', xRpRingkas, y, { size: 9.5 })
-  teks(doc, nDiskon ? angkaRp(nDiskon) : '-', KANAN - 2 - wKurung, y, { size: 9.5, align: 'right' })
-  teks(doc, ')', KANAN - 2, y, { size: 9.5, align: 'right' })
+  teks(doc, '(Rp', xRpRingkas, y, { size: 9.5 })
+  teks(doc, (nDiskon ? angkaRp(nDiskon) : '-') + ')', xKanan, y, { size: 9.5, align: 'right' })
   y += 4
   const warnaTotal = L.total === 'garis' ? AKSEN : PUTIH
   if (L.total === 'garis') {
