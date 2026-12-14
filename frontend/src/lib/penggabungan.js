@@ -1045,33 +1045,76 @@ function susunDariHppBatas(P, H, opsi, batasNama) {
   for (const g of per.values()) {
     if (g.total < a.hargaMin) { tidakDipakai.push({ nama: g.nama, total: g.total, alasan: 'di bawah harga paket umroh' }); continue }
     if (g.total < batasNama) { tidakDipakai.push({ nama: g.nama, total: g.total, alasan: `di bawah ${rupiah(batasNama)}, dikurangi supaya pendapatan cukup` }); continue }
-    const akhir = g.rows.reduce((x, r) => (hariKe(r.tgl) > hariKe(x.tgl) ? r : x))
-    const hari = Number(String(akhir.tgl).split('/')[0]) || 0
-    grup.push({ ...g, akhir, siap: bulanKe(akhir.tgl) + (hari <= HARI_AWAL ? 0 : 1) })
+    // HPP diisi urut tanggal (permintaan tim 14 Des 2026): tiap pembayaran masuk keberangkatan terdekat sesudahnya,
+    // jadi keberangkatan pertama menghabiskan pembayaran paling awal, sisanya ke keberangkatan berikutnya; warna
+    // keberangkatan berikutnya tidak pernah mendahului yang sebelumnya. Satu nama boleh terbagi bila dibayar
+    // berbulan-bulan.
+    for (const r of g.rows) {
+      const hari = Number(String(r.tgl).split('/')[0]) || 0
+      grup.push({ nama: g.nama, rows: [r], total: r.nominal, siap: bulanKe(r.tgl) + (hari <= HARI_AWAL ? 0 : 1) })
+    }
   }
-  const minHpp = a.paxMin * a.hppMin
+  const minHpp = a.paxMin * a.hppMin, jarak = Number(opsi.jarakBulan) >= 0 && opsi.jarakBulan !== '' && opsi.jarakBulan != null ? Number(opsi.jarakBulan) : 3
+  // Pembayaran satu nama dihitung utuh pada tanggal pembayaran terakhirnya (tidak dipecah ke keberangkatan lain).
+  const Pok = satukanNama((P || []).filter(r => r.nominal > 0), Infinity)
+  const pendSebelum = b => { const t = b % 12 === 11 ? Date.UTC(Math.floor(b / 12), 11, 16) / 864e5 : Date.UTC(Math.floor(b / 12), b % 12, 28) / 864e5
+    return Pok.reduce((s, r) => s + (hariKe(r.tgl) < t ? r.nominal : 0), 0) }
   const calon = [...new Set(grup.map(g => g.siap))].sort((x, y) => x - y)
   // Semua kombinasi K bulan dari bulan siap: tiap nama ke keberangkatan terdekat sesudah siap.
   let terbaik = null
   const coba = bulan => {
     const isi = bulan.map(() => [])
-    for (const g of grup) { const i = bulan.findIndex(b => b >= g.siap); if (i >= 0) isi[i].push(g) }
+    // Pembayaran HPP paling lama JARAK bulan sebelum keberangkatannya; yang lebih lama tidak dipakai.
+    for (const g of grup) { const i = bulan.findIndex(b => b >= g.siap); if (i >= 0 && bulan[i] - g.siap <= jarak) isi[i].push(g) }
     const tot = isi.map(x => x.reduce((s, g) => s + g.total, 0))
     if (tot.some(t => t < minHpp)) return
+    // Pendapatan yang sudah masuk sebelum tiap keberangkatan harus cukup menutup HPP keberangkatan itu dan yang
+    // sebelumnya (perkiraan: HPP + selisih per pax), supaya keberangkatan awal tidak kosong pendapatannya.
+    let perlu = 0
+    for (let i = 0; i < bulan.length; i++) { perlu += tot[i] * (1 + a.selisih / a.hppMaks); if (pendSebelum(bulan[i]) < perlu) return }
     const pakai = tot.reduce((s, t) => s + t, 0), maks = Math.max(...tot)
-    if (!terbaik || pakai > terbaik.pakai || (pakai === terbaik.pakai && maks < terbaik.maks)) terbaik = { bulan, isi, pakai, maks }
+    semuaCoba.push({ bulan, isi, pakai, maks })
   }
+  const semuaCoba = []
   const pilih = (mulai, sisa, acc) => {
     if (!sisa) return coba(acc)
     for (let i = mulai; i <= calon.length - sisa; i++) pilih(i + 1, sisa - 1, [...acc, calon[i]])
   }
-  for (let k = Math.min(K, calon.length); k >= 1 && !terbaik; k--) pilih(0, k, [])
+  // Susunan bulan diurutkan (HPP terpakai terbanyak, lalu paling seimbang); beberapa teratas dicoba langsung dengan
+  // pemasangan pendapatan, dipilih yang semua keberangkatannya mendapat pendapatan.
+  let hasilP = null
+  for (let k = Math.min(K, calon.length); k >= 1 && !terbaik; k--) {
+    semuaCoba.length = 0
+    pilih(0, k, [])
+    semuaCoba.sort((x, y) => y.pakai - x.pakai || x.maks - y.maks)
+    // Bulan yang ternyata kosong pendapatannya untuk keberangkatan ke-i (dengan bulan sebelumnya sama) dilewati.
+    const gagal = new Set(), kunciAwal = (c, i) => c.bulan.slice(0, i + 1).join(',')
+    let dicoba = 0
+    for (const c of semuaCoba) {
+      if (dicoba >= 30) break
+      if (c.bulan.some((_, i) => gagal.has(kunciAwal(c, i)))) continue
+      dicoba++
+      const br = c.bulan.map((b, i) => ({ bulan: b, nama: [...new Set(c.isi[i].map(g => g.nama))].join(', '), hpp: c.isi[i].flatMap(g => g.rows) }))
+      const hp = pasangPendapatan(br, P, opsi), kosong = hp.keberangkatan.filter(x => x.tanpaPendapatan).length
+      hp.keberangkatan.forEach((x, i) => { if (x.tanpaPendapatan) gagal.add(kunciAwal(c, i)) })
+      if (!hasilP || kosong < hasilP.kosong || (kosong === hasilP.kosong && hp.total.pendapatan > hasilP.hp.total.pendapatan)) { hasilP = { hp, kosong }; terbaik = c }
+      if (!kosong) break
+    }
+  }
   if (terbaik) {
     const dipakai = new Set(terbaik.isi.flat())
-    for (const g of grup) if (!dipakai.has(g)) tidakDipakai.push({ nama: g.nama, total: g.total, alasan: 'tidak masuk keberangkatan' })
+    const sisa = new Map(); for (const g of grup) if (!dipakai.has(g)) sisa.set(g.nama, (sisa.get(g.nama) || 0) + g.total)
+    for (const [nama, total] of sisa) tidakDipakai.push({ nama, total, alasan: 'tidak masuk keberangkatan' })
   }
-  const berangkat = terbaik ? terbaik.bulan.map((b, i) => ({ bulan: b, nama: terbaik.isi[i].map(g => g.nama).join(', '), hpp: terbaik.isi[i].flatMap(g => g.rows) })) : []
-  return { ...pasangPendapatan(berangkat, P, opsi), tidakDipakai }
+  // Keberangkatan yang tetap tanpa pendapatan dibuang; HPP-nya dicatat tidak dipakai.
+  const hp = hasilP ? hasilP.hp : pasangPendapatan([], P, opsi)
+  for (const k of hp.keberangkatan.filter(x => x.tanpaPendapatan)) {
+    const per = new Map(); for (const r of k.hpp) per.set(r.nama, (per.get(r.nama) || 0) + r.nominal)
+    for (const [nama, total] of per) tidakDipakai.push({ nama, total, alasan: `keberangkatan ${k.tanggal} dibatalkan: pendapatan sebelum tanggal itu tidak cukup` })
+  }
+  const keberangkatan = hp.keberangkatan.filter(x => !x.tanpaPendapatan)
+  const total = { pendapatan: keberangkatan.reduce((s, x) => s + x.totalPendapatan, 0), hpp: keberangkatan.reduce((s, x) => s + x.totalHpp, 0) }
+  return { ...hp, keberangkatan, total, capai: { pendapatan: hp.target.pendapatan > 0 ? total.pendapatan >= hp.target.pendapatan : null, hpp: hp.target.hpp > 0 ? total.hpp >= hp.target.hpp : null }, tidakDipakai }
 }
 
 // Pendapatan untuk keberangkatan yang HPP-nya sudah ditetapkan (dari susunDariHpp, atau susunan HPP tim sendiri).
@@ -1102,7 +1145,7 @@ export function pasangPendapatan(berangkat, P, opsi = {}) {
       const pool = units.filter(u => !pakai.has(u) && hariKe(u.tgl) < d.hari)
       const sisaK = urutan.length - pil.filter(Boolean).length
       const bag = Math.max(0, target.pendapatan - pil.reduce((t, c) => t + (c ? c.n * c.h : 0), 0)) / Math.max(1, sisaK)
-      const j = jangkauan(pool, [1_000_000, 100_000, 10_000, 1_000], d.daftarN.reduce((m, n) => Math.max(m, n), 0) * a.hargaMaks, urut(d))
+      const j = jangkauan(pool, [10_000, 1_000], d.daftarN.reduce((m, n) => Math.max(m, n), 0) * a.hargaMaks, urut(d))
       let c = null
       for (const n of d.daftarN) {
         const hMin = Math.max(a.hargaMin, Math.ceil((d.totalHpp / n + a.selisih) / a.kelipatanHarga) * a.kelipatanHarga)
@@ -1121,7 +1164,9 @@ export function pasangPendapatan(berangkat, P, opsi = {}) {
   // Pembayaran terdekat sebelum tanggal keberangkatan didahulukan; variasi lain bila belum semua terisi.
   const dekat = d => (p, q) => (d.hari - hariKe(p.tgl)) - (d.hari - hariKe(q.tgl))
   const besar = () => (p, q) => q.nominal - p.nominal, kecil = () => (p, q) => p.nominal - q.nominal, lama = () => (p, q) => hariKe(p.tgl) - hariKe(q.tgl)
-  const coba = [[mundur, dekat], [maju, lama], [mundur, besar], [maju, besar], [mundur, kecil], [maju, dekat]]
+  // Nama dengan beberapa pembayaran (DP, cicilan, pelunasan) diutamakan supaya terpakai utuh.
+  const banyakDulu = d => (p, q) => ((q.isi?.length || 1) - (p.isi?.length || 1)) || dekat(d)(p, q)
+  const coba = [[mundur, banyakDulu], [maju, banyakDulu], [mundur, dekat], [maju, lama], [mundur, besar], [maju, besar], [mundur, kecil], [maju, dekat]]
   let terbaik = null
   for (const [u, urut] of coba) {
     const pil = isi(u, urut), v = nilai(pil)
