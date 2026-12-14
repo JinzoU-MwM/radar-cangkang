@@ -6,13 +6,14 @@
 // satu invoice per halaman, tanpa kop surat (bagian atas kosong untuk kertas berkop); pratinjau memakai PDF yang sama.
 // Data tetap di browser.
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { namaUnduhan } from '../lib/daftarBerkas.js'
 import { rupiah, remarkSingkat } from '../lib/rekeningKoran.js'
 import { susunInvoice, invoiceManual, kunciTrx, namaBawaan, tanggalPendek, keIso } from '../lib/invoice.js'
 import { TEMA, temaUntuk, TATA, tataUntuk, bacaKop, ruangUntukKop } from '../lib/invoicePdf.js'
 import { petaTemplat, blokBawah, areaMutasi, tepiKanan } from '../lib/invoiceTemplat.js'
 import { invoiceDariExcel, invoiceDariKotak, invoiceDariExcelWarna, cekInvoiceRekening, trxDariHasil } from '../lib/penggabungan.js'
 
-const props = defineProps({ hasil: { type: Object, default: null }, kiriman: { type: Object, default: null }, dariGabung: { type: Array, default: () => [] }, mutasi: { type: Array, default: () => [] } })
+const props = defineProps({ namaPt: { type: String, default: '' }, hasil: { type: Object, default: null }, kiriman: { type: Object, default: null }, dariGabung: { type: Array, default: () => [] }, mutasi: { type: Array, default: () => [] } })
 const BAGIAN = [{ k: 'pendapatan', nama: 'Pendapatan' }, { k: 'hpp', nama: 'HPP' }, { k: 'beban', nama: 'Beban usaha' }]
 const jumlahBagian = k => props.hasil?.[k]?.rows?.length || 0
 const pilih = ref('pendapatan')
@@ -331,7 +332,7 @@ defineExpose({
 async function unduh() {
   sibuk.value = true
   pdfErr.value = ''
-  try { const { doc, nama } = await buatPdf(daftar.value); doc.save(nama) } catch (e) { pdfErr.value = 'PDF gagal dibuat: ' + (e.message || e) } finally { sibuk.value = false }
+  try { const { doc, nama } = await buatPdf(daftar.value); doc.save(props.namaPt ? namaUnduhan(props.namaPt, 'Invoice', 'pdf') : nama) } catch (e) { pdfErr.value = 'PDF gagal dibuat: ' + (e.message || e) } finally { sibuk.value = false }
 }
 onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjectURL(pratinjau.value) })
 </script>

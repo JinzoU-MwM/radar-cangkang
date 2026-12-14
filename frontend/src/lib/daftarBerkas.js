@@ -95,3 +95,16 @@ export function lengkapiDariFolder(daftar, deteksiBank) {
   }
   return daftar
 }
+
+// Nama PT dari jalur folder unggahan ("PT KASAB JAYA INDONESIA/MUTASI REKENING/..."): bagian jalur pertama yang
+// diawali PT/CV. Kosong bila tidak ada.
+export function namaPtDariJalur(jalur) {
+  for (const j of jalur || []) for (const bagian of String(j || '').split(/[\\/]/)) if (/^(PT|CV)\.?\s+\S/i.test(bagian.trim())) return bagian.trim()
+  return ''
+}
+
+// Nama berkas unduhan: "Nama PT - Jenis.ext"; tanpa nama PT dipakai "Sampling". Karakter terlarang di Windows dibuang.
+export function namaUnduhan(pt, jenis, ext) {
+  const awal = String(pt || '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Sampling'
+  return `${awal} - ${jenis}.${ext}`
+}
