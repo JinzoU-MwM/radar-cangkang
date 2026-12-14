@@ -405,7 +405,7 @@ function halaman(doc, inv, isian, y0, t, L, bawah = BAWAH) {
   // Ringkasan dan tanda tangan (BLOK mm) diletakkan tepat di bawah note.
   const xL = 118
   y += 4
-  // Sub total dan diskon: "Rp" sejajar di kiri, angka rata kanan; diskon kosong ditulis "-".
+  // Sub total dan diskon: "Rp" sejajar, angka rata kanan; diskon dalam kurung, kosong ditulis "-".
   teks(doc, 'SUB TOTAL', xL, y, { size: 9.5, color: ABU })
   const angkaSub = angkaRp(inv.subtotal), nDiskon = Math.round(Number(inv.diskon) || 0)
   doc.setFontSize(9.5)
@@ -414,8 +414,13 @@ function halaman(doc, inv, isian, y0, t, L, bawah = BAWAH) {
   teks(doc, angkaSub, KANAN - 2, y, { size: 9.5, align: 'right' })
   y += 6.5
   teks(doc, 'DISKON', xL, y, { size: 9.5, color: ABU })
+  // Diskon gaya akuntansi dalam kurung: "( Rp        - )" atau "( Rp   10.000 )".
+  doc.setFontSize(9.5)
+  const wKurung = doc.getTextWidth('( ')
+  teks(doc, '(', xRpRingkas - wKurung, y, { size: 9.5 })
   teks(doc, 'Rp', xRpRingkas, y, { size: 9.5 })
-  teks(doc, nDiskon ? angkaRp(nDiskon) : '-', KANAN - 2, y, { size: 9.5, align: 'right' })
+  teks(doc, nDiskon ? angkaRp(nDiskon) : '-', KANAN - 2 - wKurung, y, { size: 9.5, align: 'right' })
+  teks(doc, ')', KANAN - 2, y, { size: 9.5, align: 'right' })
   y += 4
   const warnaTotal = L.total === 'garis' ? AKSEN : PUTIH
   if (L.total === 'garis') {
