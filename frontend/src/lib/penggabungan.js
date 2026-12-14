@@ -721,9 +721,28 @@ const angkaAturan = (dasar, isian = {}) => Object.fromEntries(Object.keys(dasar)
 const SATU_NAMA_MAKS = 6
 const HARI_AWAL = 15
 const hariBulan = t => Number(String(t || '').split('/')[0]) || 0
+// Nama dianggap sama juga bila terpotong (awalan minimal 6 huruf, mis. "SITI AMINAH BIN" dan "SITI AMINAH BINTI
+// ABDUL") atau kata-katanya termuat di nama lain (minimal dua kata, mis. "SITI AMINAH" di "SITI AMINAH DP UMROH").
+// Kata keterangan pembayaran (DP, cicilan, pelunasan, umroh, ...) dibuang dulu supaya "ROIS MAHFUD DP" dan
+// "ROIS MAHFUD Pelunasan" terbaca satu nama.
+const KATA_BAYAR = /\b(setor|setoran|an|dp|uang muka|cicilan|cicil|angsuran|pelunasan|lunas|pelunasn|sisa|bayar|byr|pembayaran|tf|trf|transfer|umroh|umrah|paket|pkt|tiket|plus|pax|jamaah)\b/g
+const kunciPembayar = r => { const k = kunciNamaPax(r); if (k === '(tanpa nama)') return k; const b = k.replace(KATA_BAYAR, ' ').replace(/\s+/g, ' ').trim(); return b || k }
+function kelompokNamaMirip(rows) {
+  const kunci = [...new Set(rows.map(kunciPembayar).filter(k => k !== '(tanpa nama)'))]
+  const induk = new Map(kunci.map(k => [k, k]))
+  const akar = k => { while (induk.get(k) !== k) k = induk.get(k); return k }
+  const kata = new Map(kunci.map(k => [k, new Set(k.split(' '))]))
+  for (const a of kunci) for (const b of kunci) {
+    if (a === b || a.length > b.length) continue
+    const awalan = a.length >= 6 && b.startsWith(a)
+    const termuat = kata.get(a).size >= 2 && [...kata.get(a)].every(w => kata.get(b).has(w))
+    if (awalan || termuat) { const x = akar(b), y = akar(a); if (x !== y) induk.set(y, x) }
+  }
+  return r => { const k = kunciPembayar(r); return k === '(tanpa nama)' ? k : akar(k) }
+}
 export function satukanNama(rows) {
-  const g = new Map(), lepas = []
-  for (const r of rows) { const k = kunciNamaPax(r); if (k === '(tanpa nama)') lepas.push(r); else g.set(k, [...(g.get(k) || []), r]) }
+  const g = new Map(), lepas = [], kunciDari = kelompokNamaMirip(rows)
+  for (const r of rows) { const k = kunciDari(r); if (k === '(tanpa nama)') lepas.push(r); else g.set(k, [...(g.get(k) || []), r]) }
   for (const isi of g.values()) {
     if (isi.length < 2 || isi.length > SATU_NAMA_MAKS) { lepas.push(...isi); continue }
     const akhir = isi.reduce((a, r) => (hariKe(r.tgl) > hariKe(a.tgl) ? r : a))
