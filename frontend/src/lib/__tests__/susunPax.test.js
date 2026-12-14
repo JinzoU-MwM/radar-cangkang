@@ -253,3 +253,25 @@ describe('tanggalBerangkat hari kerja', () => {
     expect(tanggalDesember(2025, '15/12/2025')).toBe('19/12/2025')
   })
 })
+
+describe('HPP bertanggal di keterangan', () => {
+  it('tanggal dari keterangan: terdekat sejak pembayaran', async () => {
+    const { tglDariRemark } = await import('../penggabungan.js')
+    expect(tglDariRemark({ tgl: '21/01/2025', ket: 'TRSF tiket tgl 30 NAMA FIKTIF' })).toBe('30/01/2025')
+    expect(tglDariRemark({ tgl: '27/08/2025', ket: 'pelunasan tgl 3 se p' })).toBe('03/09/2025')
+    expect(tglDariRemark({ tgl: '11/12/2025', ket: 'tiket tanggal 16 garuda' })).toBe('16/12/2025')
+    expect(tglDariRemark({ tgl: '11/12/2025', ket: 'tiket garuda' })).toBe(null)
+  })
+  it('HPP bertanggal menjadi keberangkatan di tanggal itu', async () => {
+    const { susunDariHpp } = await import('../penggabungan.js')
+    const H = [
+      { tgl: '05/03/2025', ket: 'umroh tgl 20 AGEN FIKTIF', nama: 'AGEN FIKTIF', nominal: 300_000_000 },
+      { tgl: '06/03/2025', ket: 'tiket tgl 18 AGEN FIKTIF', nama: 'AGEN FIKTIF', nominal: 60_000_000 },
+    ]
+    const P = Array.from({ length: 12 }, (_, i) => ({ tgl: `0${(i % 9) + 1}/02/2025`, ket: `TRF PEMBAYAR ${i}`, nama: `PEMBAYAR ${i}`, nominal: 32_000_000 }))
+    const h = susunDariHpp(P, H, {})
+    const k = h.keberangkatan.find(x => x.dariRemark)
+    expect(k.tanggal).toBe('20/03/2025')
+    expect(k.totalHpp).toBe(360_000_000)
+  })
+})

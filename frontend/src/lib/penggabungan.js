@@ -1034,6 +1034,19 @@ export function lembarPax(hasil, pendapatan, hpp, opsi = {}) {
 // - Pax = total HPP / HPP per pax (rentang hppMin-hppMaks, dibulatkan ke tengah rentang). Pendapatan lalu dipilih
 //   dari pembayaran sebelum tanggal keberangkatan sebesar pax x harga umroh (harga >= HPP per pax + selisih).
 //   Pembayaran pendapatan satu nama tetap masuk satu keberangkatan.
+// Tanggal keberangkatan dari keterangan HPP ("tiket tgl 23 feb", "lunas tanggal 3"): tanggal itu yang terdekat sejak
+// tanggal pembayaran (bulan yang sama bila belum lewat, kalau sudah lewat bulan berikutnya).
+export function tglDariRemark(r) {
+  const m = /\b(?:tgl|tanggal)\.?\s*(\d{1,2})\b/i.exec(String(r?.ket || ''))
+  const [d, mo, y] = String(r?.tgl || '').split('/').map(Number)
+  if (!m || !y) return null
+  const n = +m[1]
+  if (n < 1 || n > 31) return null
+  let bl = mo - 1, th = y
+  if (n < d) { bl++; if (bl > 11) { bl = 0; th++ } }
+  const maks = new Date(Date.UTC(th, bl + 1, 0)).getUTCDate()
+  return tglDariDate(new Date(Date.UTC(th, bl, Math.min(n, maks))))
+}
 export function susunDariHpp(P, H, opsi = {}) {
   // Bila ada keberangkatan yang pendapatannya tidak cukup, nama HPP kecil dikeluarkan bertahap (batas total per nama
   // naik: Rp50 juta, Rp100 juta, ...) supaya keberangkatan lebih sedikit tapi semuanya berpendapatan (permintaan
@@ -1054,9 +1067,20 @@ function susunDariHppBatas(P, H, opsi, batasNama) {
   const desemberLewat = r => { const [d, m] = String(r.tgl).split('/').map(Number); return m === 12 && d > (opsi.akhirDesember ?? 15) }
   const tidakDipakai = []
   const Hok = (H || []).filter(r => r.nominal > 0 && !(desemberLewat(r) && tidakDipakai.push({ nama: r.nama || namaPihak(r.ket || ''), total: r.nominal, alasan: 'sesudah pertengahan Desember' })))
-  const kunciDari = kelompokNamaMirip(Hok.map(r => ({ ...r, nama: r.nama || namaPihak(r.ket || '') })))
-  const per = new Map()
+  // HPP yang keterangannya menyebut tanggal ("tiket tgl 23", "umroh tanggal 13") menjadi keberangkatan pasti di tanggal
+  // itu (tanggal tersebut yang terdekat sejak pembayaran); semua yang jatuh di bulan yang sama satu keberangkatan, di
+  // tanggal terakhirnya (permintaan tim 14 Des 2026). Sisanya disusun bulan demi bulan seperti biasa.
+  const pasti = new Map(), Hbiasa = []
   for (const r of Hok) {
+    const t = opsi.tglRemark === false ? null : tglDariRemark(r)
+    if (!t) { Hbiasa.push(r); continue }
+    const b = bulanKe(t)
+    if (!pasti.has(b)) pasti.set(b, { rows: [], tgl: t })
+    const p = pasti.get(b); p.rows.push(r); if (hariKe(t) > hariKe(p.tgl)) p.tgl = t
+  }
+  const kunciDari = kelompokNamaMirip(Hbiasa.map(r => ({ ...r, nama: r.nama || namaPihak(r.ket || '') })))
+  const per = new Map()
+  for (const r of Hbiasa) {
     const k = kunciDari({ ...r, nama: r.nama || namaPihak(r.ket || '') })
     const kk = k === '(tanpa nama)' ? `#${per.size}` : k
     if (!per.has(kk)) per.set(kk, { nama: r.nama || namaPihak(r.ket || ''), rows: [], total: 0 })
@@ -1081,6 +1105,14 @@ function susunDariHppBatas(P, H, opsi, batasNama) {
   // ditahan sampai akhir tahun selama bulan sebelumnya bisa berangkat. Pendapatan yang terpakai tidak dipakai lagi.
   const keberangkatan = []
   let antre = [], Psisa = (P || []).filter(r => r.nominal > 0)
+  const kPasti = []
+  for (const [b, p] of [...pasti].sort((x, y) => x[0] - y[0])) {
+    const br = [{ bulan: b, tanggal: p.tgl, nama: [...new Set(p.rows.map(r => r.nama || namaPihak(r.ket || '')))].join(', '), hpp: p.rows }]
+    const c = pasangPendapatan(br, Psisa, { ...opsi, paxMin: 1 }).keberangkatan[0]
+    if (!c) continue
+    c.dariRemark = true; kPasti.push(c)
+    if (!c.tanpaPendapatan) { const u = new Set(c.pendapatan); Psisa = Psisa.filter(r => !u.has(r)) }
+  }
   const bulanSiap = grup.map(g => g.siap)
   for (let b = Math.min(...bulanSiap); grup.length && b <= Math.max(...bulanSiap); b++) {
     antre.push(...grup.filter(g => g.siap === b))
@@ -1104,6 +1136,8 @@ function susunDariHppBatas(P, H, opsi, batasNama) {
     keberangkatan.push(k); antre = antre.slice(ambil)
     const pakaiP = new Set(k.pendapatan); Psisa = Psisa.filter(r => !pakaiP.has(r))
   }
+  keberangkatan.push(...kPasti)
+  keberangkatan.sort((x, y) => hariKe(x.tanggal || tanggalBerangkat(x.bulan)) - hariKe(y.tanggal || tanggalBerangkat(y.bulan)))
   const sisa = new Map(); for (const g of antre) sisa.set(g.nama, (sisa.get(g.nama) || 0) + g.total)
   for (const [nama, total] of sisa) tidakDipakai.push({ nama, total, alasan: 'sisa akhir tahun: belum cukup untuk keberangkatan atau pendapatan sebelum tanggalnya tidak cukup' })
   const hp = pasangPendapatan([], P, opsi)
