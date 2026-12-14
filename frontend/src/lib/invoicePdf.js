@@ -36,14 +36,15 @@ export const rp = v => 'Rp ' + Math.round(Number(v) || 0).toLocaleString('id-ID'
 export const rpDiskon = v => (Math.round(Number(v) || 0) ? `(${rp(v)})` : 'Rp -')
 
 // Susunan note pembayaran supaya n baris muat di tinggi ruang (mm): selalu satu kolom (permintaan tim 14 Des 2026);
-// huruf dan tinggi baris dikecilkan seperlunya; dua kolom hanya bila baris sangat banyak (di bawah 1,3 mm per baris).
-const SUSUNAN = [[6, 9.5], [5, 9], [4.4, 8.2], [3.8, 7.2], [3.3, 6.4], [2.9, 5.8], [2.6, 5.2], [2.3, 4.6], [2, 4]]
+// huruf dikecilkan sampai 5,8 pt (masih terbaca); lebih banyak dari itu baru dibagi 2 kolom.
+const SUSUNAN = [[6, 9.5], [5, 9], [4.4, 8.2], [3.8, 7.2], [3.3, 6.4], [2.9, 5.8]]
+const SUSUNAN2 = [[5, 8.5], [4.4, 8], [3.8, 7.2], [3.3, 6.4], [2.9, 5.8]]
 export function aturNote(n, ruang) {
   const perlu = r => 5 + n * r + r + 2
   for (const [baris, huruf] of SUSUNAN) if (perlu(baris) <= ruang) return { kolom: 1, baris, huruf }
-  const baris = (ruang - 7) / (n + 1)
-  if (baris >= 1.3) return { kolom: 1, baris, huruf: Math.min(4, baris * 2) }
-  // Sangat banyak baris (tulisan tak terbaca bila tetap satu kolom): baru dibagi 2 kolom.
+  const perlu2 = r => 5 + Math.ceil(n / 2) * r + r + 2
+  for (const [baris, huruf] of SUSUNAN2) if (perlu2(baris) <= ruang) return { kolom: 2, baris, huruf }
+  // Sangat banyak baris: 2 kolom dengan baris dirapatkan sesuai ruang.
   const baris2 = Math.max(0.3, (ruang - 7) / (Math.ceil(n / 2) + 1))
   return { kolom: 2, baris: baris2, huruf: Math.max(2.5, Math.min(4, baris2 * 2)) }
 }
@@ -145,10 +146,11 @@ function mutasiTemplat(doc, inv, a) {
   })
   y += (perKol + 1) * atur.baris + 0.5
   // Total sejajar kolom pertama (dekat label "Total"): "Rp" dan angka di posisi yang sama dengan baris di atasnya.
-  const xt = a.x0
-  teks(doc, 'Total', a.x0 + 0.5, y, { size: atur.huruf, bold: true })
-  teks(doc, 'Rp', xt + k.xRp, y, { size: atur.huruf, bold: true })
-  teks(doc, angkaRp(total), xt + k.xAngka, y, { size: atur.huruf, bold: true, align: 'right' })
+  const xt = a.x0 + (kolom - 1) * (lebarKol + jarak)
+  const yTotal = y - (perKol - (note.length - (kolom - 1) * perKol)) * atur.baris
+  teks(doc, 'Total', xt + 0.5, yTotal, { size: atur.huruf, bold: true })
+  teks(doc, 'Rp', xt + k.xRp, yTotal, { size: atur.huruf, bold: true })
+  teks(doc, angkaRp(total), xt + k.xAngka, yTotal, { size: atur.huruf, bold: true, align: 'right' })
 }
 
 // Kertas berkop berbingkai (garis kotak di bawah kop sampai di atas footer, sering dengan watermark): tanda tinta
@@ -402,11 +404,13 @@ function halaman(doc, inv, isian, y0, t, L, bawah = BAWAH) {
       const g = garisNote(a.baris, a.huruf)
       doc.line(x, yb + g, x + k.lebar, yb + g)
     })
+    // Total di bawah kolom terakhir, tepat sesudah baris terakhirnya; huruf sama dengan baris supaya tidak menimpa.
+    const xt = KIRI + (a.kolom - 1) * (lebarKol + jarak), hurufTotal = a.huruf
+    const yTotal = y + (note.length - (a.kolom - 1) * perKol + 1) * a.baris + 0.5
     y += (perKol + 1) * a.baris + 0.5
-    const xt = KIRI, hurufTotal = Math.max(a.huruf, 7)
-    teks(doc, 'Total', KIRI + 1, y, { size: hurufTotal, bold: true })
-    teks(doc, 'Rp', xt + k.xRp, y, { size: hurufTotal, bold: true })
-    teks(doc, angkaRp(total), xt + k.xAngka, y, { size: hurufTotal, bold: true, align: 'right' })
+    teks(doc, 'Total', xt + 1, yTotal, { size: hurufTotal, bold: true })
+    teks(doc, 'Rp', xt + k.xRp, yTotal, { size: hurufTotal, bold: true })
+    teks(doc, angkaRp(total), xt + k.xAngka, yTotal, { size: hurufTotal, bold: true, align: 'right' })
     y += 4
   }
   // Ringkasan dan tanda tangan (BLOK mm) diletakkan tepat di bawah note.
