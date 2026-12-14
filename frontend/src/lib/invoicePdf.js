@@ -35,16 +35,17 @@ export const rp = v => 'Rp ' + Math.round(Number(v) || 0).toLocaleString('id-ID'
 // Diskon sebagai pengurang, gaya akuntansi: (Rp 1.150.000); kosong = Rp -.
 export const rpDiskon = v => (Math.round(Number(v) || 0) ? `(${rp(v)})` : 'Rp -')
 
-// Susunan note pembayaran supaya n baris muat di tinggi ruang (mm): jumlah kolom, tinggi baris, ukuran huruf.
-// Paling banyak 2 kolom: satu kolom memanjang ke bawah lebih dulu (huruf dikecilkan seperlunya), baru 2 kolom; bila
-// semua tidak muat, 2 kolom dengan baris dirapatkan seperlunya.
-// Satu kolom diutamakan (permintaan tim 14 Des 2026): huruf dikecilkan sampai 5,2 pt dulu sebelum dibagi 2 kolom.
-const SUSUNAN = [[1, 6, 9.5], [1, 5, 9], [1, 4.4, 8.2], [1, 3.8, 7.2], [1, 3.3, 6.4], [1, 2.9, 5.8], [1, 2.6, 5.2], [2, 5, 8.5], [2, 4.4, 8], [2, 3.8, 7.2], [2, 3.3, 6.4], [2, 2.9, 5.8]]
+// Susunan note pembayaran supaya n baris muat di tinggi ruang (mm): selalu satu kolom (permintaan tim 14 Des 2026);
+// huruf dan tinggi baris dikecilkan seperlunya; dua kolom hanya bila baris sangat banyak (di bawah 1,3 mm per baris).
+const SUSUNAN = [[6, 9.5], [5, 9], [4.4, 8.2], [3.8, 7.2], [3.3, 6.4], [2.9, 5.8], [2.6, 5.2], [2.3, 4.6], [2, 4]]
 export function aturNote(n, ruang) {
-  const perlu = (c, r) => 5 + Math.ceil(n / c) * r + r + 2
-  for (const [kolom, baris, huruf] of SUSUNAN) if (perlu(kolom, baris) <= ruang) return { kolom, baris, huruf }
-  const kolom = 2, baris = Math.max(0.3, (ruang - 7) / (Math.ceil(n / kolom) + 1))
-  return { kolom, baris, huruf: Math.max(2.5, Math.min(5.8, baris * 2)) }
+  const perlu = r => 5 + n * r + r + 2
+  for (const [baris, huruf] of SUSUNAN) if (perlu(baris) <= ruang) return { kolom: 1, baris, huruf }
+  const baris = (ruang - 7) / (n + 1)
+  if (baris >= 1.3) return { kolom: 1, baris, huruf: Math.min(4, baris * 2) }
+  // Sangat banyak baris (tulisan tak terbaca bila tetap satu kolom): baru dibagi 2 kolom.
+  const baris2 = Math.max(0.3, (ruang - 7) / (Math.ceil(n / 2) + 1))
+  return { kolom: 2, baris: baris2, huruf: Math.max(2.5, Math.min(4, baris2 * 2)) }
 }
 
 // Note pembayaran di PDF: transfer bertanggal sama digabung jadi satu baris berisi totalnya, urutan tetap sesuai
