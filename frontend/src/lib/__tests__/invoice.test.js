@@ -167,3 +167,14 @@ describe('kop berbingkai', () => {
     expect(bacaKop(Array(1414).fill(true), Array(1000).fill(true))).toEqual({ mode: 'halaman', atas: 40, bawah: 283 })
   })
 })
+
+describe('garis note presisi', () => {
+  it('teks di tengah antara dua garis baris', async () => {
+    const { garisNote } = await import('../invoicePdf.js')
+    for (const [baris, huruf] of [[6, 9.5], [2.6, 5.2]]) {
+      const g = garisNote(baris, huruf), cap = huruf * 0.3528 * 0.72
+      // pusat teks (garis dasar - cap/2) sama dengan pusat antara garis atas (g - baris) dan garis bawah (g)
+      expect(Math.abs((g - baris / 2) - (-cap / 2))).toBeLessThan(1e-9)
+    }
+  })
+})
