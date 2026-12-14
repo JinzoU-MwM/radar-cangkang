@@ -60,7 +60,7 @@ describe('invoiceDariKotak', () => {
     ]
     const inv = invoiceDariKotak([{ sheet: 'Pendapatan', data }])
     expect(inv).toHaveLength(1)
-    expect(inv[0]).toMatchObject({ tanggal: '2026-02-01', uraian: 'Paket Umrah Februari 2026', pax: 10, harga: '32000000' })
+    expect(inv[0]).toMatchObject({ tanggal: '2026-02-01', uraian: 'Paket Umrah 27 Februari 2026', pax: 10, harga: '32000000' })
     expect(inv[0].bayar.map(b => b.nominal)).toEqual(['200000000', '120000000'])
   })
 })
