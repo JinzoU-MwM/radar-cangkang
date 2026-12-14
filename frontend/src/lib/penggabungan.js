@@ -943,7 +943,7 @@ export function lembarPax(hasil, pendapatan, hpp, opsi = {}) {
     hasil.keberangkatan.forEach((k, w) => {
       const rs = isP ? k.pendapatan : k.hpp
       ;['tanggal transaksi', 'nominal', 'tanggal keberangkatan'].forEach((v, c) => isi(n, 5 + c, tebal(v)))
-      if (k.agen) isi(n, 8, `${k.agen} (${JENIS_PAX[k.jenis] || 'Umroh'})`)
+      isi(n, 8, k.agen ? `${k.agen} (${JENIS_PAX[k.jenis] || 'Umroh'})` : tebal('nama'))
       const awal = n + 1
       rs.forEach((r, i) => {
         // Baris keberangkatan dicari di daftar lewat objek atau id (hasil dari worker bisa berupa salinan);
@@ -952,6 +952,8 @@ export function lembarPax(hasil, pendapatan, hpp, opsi = {}) {
         isi(awal + i, 5, n ? { rumus: `A${n}`, v: tgl(r.tgl), s: 2 } : { v: tgl(r.tgl), s: 2 })
         isi(awal + i, 6, n ? { rumus: `C${n}`, v: r.nominal, s: gayaWarna(w) } : { v: r.nominal, s: gayaWarna(w) })
         if (i === 0) isi(awal + i, 7, { v: k.nama, s: gayaWarna(w, true) })
+        // Nama di samping nominal (kolom I), dari kolom Nama daftar transaksi.
+        isi(awal + i, 8, n ? { rumus: `E${n}`, v: r.nama || '', s: 0 } : r.nama || '')
       })
       const t = awal + rs.length, q = t + 1
       isi(t, 5, 'total'); isi(t, 6, { rumus: `SUM(G${awal}:G${t - 1})`, v: isP ? k.totalPendapatan : k.totalHpp, s: 4 })
