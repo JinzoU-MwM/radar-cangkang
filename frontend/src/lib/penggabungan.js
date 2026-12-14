@@ -679,7 +679,8 @@ export function rentangHpp(jenis, aturan = {}) {
 }
 const RX_TIKET = /\b(tiket|ticket|tkt|pesawat|lion|oman|flight|airlines?|airways|maskapai|aviasi|aviation|garuda|lion ?air|citilink|batik ?air|super ?air ?jet|sriwijaya|saudia|emirates|qatar|etihad|air ?asia|oman ?air|turkish|scoot|flynas)\b/i
 const RX_UMROH = /\b(umr[ao]h?|haji|travel|tour|wisata|tours)\b/i
-const RX_HOTEL = /\b(hotel|hotels|resort|penginapan|akomodasi|rooms?|hilton|marriott|movenpick|swissotel|pullman|novotel|sheraton|hyatt|fairmont|anjum|zamzam|elaf)\b/i
+// Jenis "hotel" mencakup land arrangement (LA): hotel, visa, bus, katering, sering dibayar lewat money changer.
+const RX_HOTEL = /\b(valuta|valas|money ?changer|land ?arrangement|la umroh|visa|hotel|hotels|resort|penginapan|akomodasi|rooms?|hilton|marriott|movenpick|swissotel|pullman|novotel|sheraton|hyatt|fairmont|anjum|zamzam|elaf)\b/i
 export const jenisSimpan = v => v === 'tikethotel' ? 'umroh' : v // pilihan lama "Tiket & Hotel" (sudah dihapus)
 const kunciNamaPax = r => String(r?.nama || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\b(pt|cv)\b/g, ' ').replace(/\s+/g, ' ').trim() || '(tanpa nama)'
 export function tebakJenis(r) {
@@ -756,9 +757,9 @@ export function susunPax(pendapatan, hpp, opsi = {}) {
         for (const r of semuaH) { const k = kunciNamaPax(r); const x = g.get(k) || { rows: [], jenis: jenisH.get(r), agen: String(r.nama || '').trim() || '(tanpa nama)', dana: 0 }; x.rows.push(r); x.dana += r.nominal; g.set(k, x) }
         const urut = j => [...g.values()].filter(x => x.jenis === j).sort((a, b) => b.dana - a.dana)
         const sendiri = [...g.values()].filter(x => x.jenis === 'umroh' && x.dana >= o.paxMin * aturanJenis[x.jenis].hppMin)
-          .sort((a, b) => b.dana - a.dana).slice(0, 3)
-        const tk = urut('tiket').filter(x => x.dana >= o.paxMin * aturanJenis.tiket.hppMin).slice(0, 2)
-        const ht = urut('hotel').filter(x => x.dana >= o.paxMin * aturanJenis.hotel.hppMin).slice(0, 2)
+          .sort((a, b) => b.dana - a.dana).slice(0, opsi.batasNama?.[0] ?? 4)
+        const tk = urut('tiket').filter(x => x.dana >= o.paxMin * aturanJenis.tiket.hppMin).slice(0, opsi.batasNama?.[1] ?? 3)
+        const ht = urut('hotel').filter(x => x.dana >= o.paxMin * aturanJenis.hotel.hppMin).slice(0, opsi.batasNama?.[1] ?? 3)
         const pasang = tk.flatMap(t => ht.map(h => ({ bagian: [t.rows, h.rows], jenis: 'gabungan', agen: `${t.agen} + ${h.agen}`, dana: t.dana + h.dana })))
         kelompok = [...sendiri.map(x => ({ ...x, bagian: [x.rows] })), ...pasang]
       } else kelompok = kelompok.map(x => ({ ...x, bagian: [x.rows] }))
