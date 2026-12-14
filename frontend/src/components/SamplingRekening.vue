@@ -223,7 +223,7 @@ const adaTotalD = computed(() => !pakaiSampelD.value || (parseAngka(totalHpp.val
 const adaTotalB = computed(() => !pakaiBeban.value || totalBebanPos.value > 0)
 const siap = computed(() => adaTotalK.value && adaTotalD.value && adaTotalB.value)
 // Hasil sampling dikirim ke tab Invoice (halaman Sampling): null selama belum ada berkas atau target belum diisi.
-const emit = defineEmits(['hasil', 'lanjut', 'ringkas'])
+const emit = defineEmits(['hasil', 'lanjut', 'ringkas', 'otomatis'])
 // Ringkasan untuk tab langkah di halaman induk, mis. "12 berkas · 2 PERIKSA".
 watch(() => teksRingkas(berkas.value), v => emit('ringkas', v), { immediate: true })
 watch(() => (berkas.value.length && siap.value ? bagian.value : null), v => emit('hasil', v), { immediate: true })
@@ -475,6 +475,7 @@ async function salin() {
         <button type="button" class="btn" @click="unduh">Unduh .txt</button>
         <button type="button" class="btn" @click="salin">{{ tersalin ? 'Tersalin' : 'Salin teks' }}</button>
         <span class="small muted">{{ nTrx }} transaksi terbaca dari {{ berkas.length }} berkas</span>
+        <button type="button" class="btn" title="Susun keberangkatan dari HPP per nama, pendapatan mengikuti, lalu unduh Excel Pendapatan &amp; HPP" @click="emit('otomatis')">Buat otomatis Pendapatan &amp; HPP</button>
         <button type="button" class="btn lanjut" @click="emit('lanjut')">Kirim ke Pendapatan →</button>
       </div>
       <label for="smpteks" class="sr-only">Hasil teks</label>

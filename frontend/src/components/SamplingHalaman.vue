@@ -23,6 +23,13 @@ const mutasi = ref([])
 // Jumlah invoice yang siap diunduh di tab Invoice (sumber apa pun selain isian manual kosong).
 const nInvoice = ref(0)
 const rRk = ref(null), rGabung = ref(null), rInvoice = ref(null)
+// Tombol "Buat otomatis" di tab Rekening Koran: pindah ke tab Pendapatan & HPP lalu jalankan versi 2 dari HPP.
+// Komponen tab itu dimuat async, jadi ditunggu sebentar sampai siap.
+async function buatOtomatis() {
+  tab.value = 'gabung'
+  for (let i = 0; i < 50 && !rGabung.value?.otomatis; i++) await new Promise(r => setTimeout(r, 100))
+  rGabung.value?.otomatis()
+}
 // Unduh semua dokumen: satu ZIP berisi Excel Rekening Koran, Excel Hasil Pendapatan, dan PDF Invoice. Tahap yang tidak
 // dihitung di halaman ini memakai Excel yang diunggah di tahap berikutnya (mis. Rekening Koran diunggah di tab Pendapatan).
 const namaPt = ref(''), sibukZip = ref(false), errZip = ref(''), isiZip = ref([])
@@ -77,7 +84,7 @@ const selesai = k => (k === 'rk' ? nHasil.value > 0 : k === 'gabung' ? invoiceGa
         <span class="no">↓</span>Unduh semua dokumen<small>satu berkas ZIP</small>
       </button>
     </div>
-    <SamplingRekening ref="rRk" v-show="tab === 'rk'" @hasil="hasil = $event" @ringkas="ringkasRk = $event" @lanjut="tab = 'gabung'" />
+    <SamplingRekening ref="rRk" v-show="tab === 'rk'" @hasil="hasil = $event" @ringkas="ringkasRk = $event" @lanjut="tab = 'gabung'" @otomatis="buatOtomatis" />
     <SamplingGabung ref="rGabung" v-show="tab === 'gabung'" nama="Pendapatan" :hasil="hasil" @ke-invoice="keInvoice" @invoice="invoiceGabung = $event" @mutasi="mutasi = $event" @rekening-asli="keRekening" />
     <SamplingInvoice ref="rInvoice" v-show="tab === 'invoice'" :hasil="hasil" :kiriman="kiriman" :dari-gabung="invoiceGabung" :mutasi="mutasi" @jumlah="nInvoice = $event" />
     <section v-show="tab === 'unduh'" class="kartu-unduh">
