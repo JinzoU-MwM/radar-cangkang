@@ -196,6 +196,9 @@ const aturanPax = reactive({ ...PAX }), paxTetap = reactive({}), hasilPax = ref(
 // Pilihan jenis per nama diingat di browser ini (localStorage) dan jadi bawaan untuk unggahan berikutnya.
 const SIMPAN_JENIS = 'radar.sampling.namaJenis'
 const perNama = ref(false), hanyaHpp = ref(false)
+// Susun dari HPP (alur 14 Des 2026, contoh PT Kasab Jaya): HPP per nama utuh ke beberapa keberangkatan, pendapatan
+// mengikuti. Jumlah keberangkatan diisi tim (bawaan 3).
+const dariHpp = ref(false), jumlahBerangkat = ref(3)
 const namaJenis = reactive((() => { try { return JSON.parse(localStorage.getItem(SIMPAN_JENIS) || '{}') } catch { return {} } })())
 watch(namaJenis, v => { try { localStorage.setItem(SIMPAN_JENIS, JSON.stringify(v)) } catch { /* penyimpanan penuh: pilihan tetap dipakai sesi ini */ } }, { deep: true })
 function lupakanJenis() { for (const k of Object.keys(namaJenis)) delete namaJenis[k] }
@@ -232,7 +235,7 @@ const angkaRp = v => Number(String(v ?? '').replace(/[^\d]/g, '')) || 0
 const lkPakai = computed(() => ({ pendapatan: angkaRp(lkIsi.pendapatan) || lapkeu.value.pendapatan, hpp: angkaRp(lkIsi.hpp) || lapkeu.value.hpp }))
 const opsiPax = () => ({ ...aturanPax, totalPendapatan: lkPakai.value.pendapatan, totalHpp: lkPakai.value.hpp, paxTetap: { ...paxTetap },
   naikOtomatis: !Object.keys(paxTetap).length,
-  perNama: perNama.value, hanyaHpp: hanyaHpp.value, namaJenis: { ...namaJenis }, aturan: JSON.parse(JSON.stringify(aturanLain)) })
+  perNama: perNama.value, hanyaHpp: hanyaHpp.value, dariHpp: dariHpp.value, jumlahKeberangkatan: jumlahBerangkat.value, namaJenis: { ...namaJenis }, aturan: JSON.parse(JSON.stringify(aturanLain)) })
 // Dihitung di Web Worker (lib/susunPax.worker.js) supaya halaman tetap bisa dipakai; baris hasil dipetakan kembali
 // ke transaksi asli lewat id. Tombol Batal menghentikannya.
 let pekerja = null
@@ -250,7 +253,7 @@ function proses(lalu) {
     const h = e.data.hasil
     if (h.perBulanDipakai) aturanPax.perBulan = h.perBulanDipakai
     for (const k of h.keberangkatan) { k.pendapatan = k.pendapatan.map(r => idP.get(r.id) || r); k.hpp = k.hpp.map(r => idH.get(r.id) || r) }
-    if (lalu) lalu(h); else hasilPax.value = h
+    if (typeof lalu === 'function') lalu(h); else hasilPax.value = h
   }
   pekerja.onerror = e => { batalProses(); err.value = e.message || 'Penyusunan gagal.' }
   pekerja.postMessage({ P: polos(P), H: polos(H), opsi: polos(opsiPax()) })
@@ -258,7 +261,8 @@ function proses(lalu) {
 // Pax per bulan bisa dikunci (diisi) lalu Proses ulang; kosong = dipilih otomatis.
 function kunciPax(bulan, v) { if (v === '' || v == null) delete paxTetap[bulan]; else paxTetap[bulan] = Math.max(0, Math.round(Number(v) || 0)) }
 const bukaPax = ref(null)
-const isiExcelPax = () => xlsxDariLembar(lembarPax(hasilPax.value, trx.value, trxHpp.value, opsiPax()))
+// Dari HPP: HPP per pax = total pembayaran / pax, jadi tidak dicek kelipatannya.
+const isiExcelPax = () => xlsxDariLembar(lembarPax(hasilPax.value, trx.value, trxHpp.value, { ...opsiPax(), ...(hasilPax.value?.dariHpp ? { kelipatanHpp: 1 } : {}) }))
 function unduhPax() {
   const blob = new Blob([isiExcelPax()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
   const a = document.createElement('a')
@@ -329,9 +333,11 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
           </fieldset>
         </div>
       </details>
-      <label class="small"><input v-model="hanyaHpp" type="checkbox"> Susun dari HPP saja (pendapatan dicocokkan belakangan)</label>
-      <label class="small"><input v-model="perNama" type="checkbox"> HPP dikelompokkan per nama di transaksi (agen): tiap keberangkatan dari satu nama, harga per pax sesuai jenisnya</label>
-      <template v-if="perNama && daftarNama.length">
+      <label class="small"><input v-model="dariHpp" type="checkbox"> Susun dari HPP per nama, pendapatan mengikuti: semua pembayaran satu nama masuk satu keberangkatan</label>
+      <label v-if="dariHpp" class="small">Jumlah keberangkatan <input v-model.number="jumlahBerangkat" type="number" min="1" max="12" class="kecil" aria-label="Jumlah keberangkatan"></label>
+      <label v-if="!dariHpp" class="small"><input v-model="hanyaHpp" type="checkbox"> Susun dari HPP saja (pendapatan dicocokkan belakangan)</label>
+      <label v-if="!dariHpp" class="small"><input v-model="perNama" type="checkbox"> HPP dikelompokkan per nama di transaksi (agen): tiap keberangkatan dari satu nama, harga per pax sesuai jenisnya</label>
+      <template v-if="perNama && !dariHpp && daftarNama.length">
         <div class="tbl">
           <table>
             <thead><tr><th>Nama HPP</th><th class="rp">Transaksi</th><th class="rp">Total</th><th>Jenis</th></tr></thead>
@@ -373,6 +379,8 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
               <button type="button" class="kedua" @click="unduhPax">Unduh Excel</button>
             </span>
           </div>
+          <p v-if="hasilPax.tidakDipakai?.length" class="small muted">HPP tidak dipakai: {{ hasilPax.tidakDipakai.map(x => `${x.nama} ${rupiah(x.total)} (${x.alasan})`).join('; ') }}.</p>
+          <p v-if="hasilPax.keberangkatan.some(k => k.tanpaPendapatan)" class="err small">Pendapatan untuk sebagian keberangkatan tidak ketemu (tidak ada pembayaran sebelum tanggalnya yang pas dengan pax x harga umroh).</p>
           <p v-if="hasilPax.perBulanDari" class="small muted">Supaya target tercapai, keberangkatan maksimal per bulan dinaikkan otomatis dari {{ hasilPax.perBulanDari }} menjadi {{ hasilPax.perBulanDipakai }}.</p>
           <p v-for="[j, nama] in (hasilPax.hanyaHpp ? [['hpp', 'HPP']] : [['pendapatan', 'Pendapatan'], ['hpp', 'HPP']])" :key="j" :class="['info', hasilPax.capai[j] === false ? 'lebih' : 'ok']">
             {{ nama }} sampel {{ rupiah(hasilPax.total[j]) }}<template v-if="hasilPax.target[j] > 0">, target {{ aturanPax.persen }}% {{ rupiah(hasilPax.target[j]) }}: {{ hasilPax.capai[j] ? 'tercapai' : `belum tercapai (kurang ${rupiah(hasilPax.target[j] - hasilPax.total[j])})` }}</template><template v-else> (isi total laporan keuangan untuk cek target)</template>.</p>
@@ -383,7 +391,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
                 <template v-for="(k, i) in hasilPax.keberangkatan" :key="k.kunci ?? k.bulan">
                   <tr>
                     <td><span class="warna" :style="warnaPax(i)" aria-hidden="true"></span></td>
-                    <td class="nw"><button type="button" class="link" @click="bukaPax = bukaPax === (k.kunci ?? k.bulan) ? null : (k.kunci ?? k.bulan)">{{ k.nama }}</button><span v-if="k.agen" class="small muted"> · {{ k.agen }} ({{ JENIS_PAX[k.jenis] }})</span></td>
+                    <td class="nw"><button type="button" class="link" @click="bukaPax = bukaPax === (k.kunci ?? k.bulan) ? null : (k.kunci ?? k.bulan)">{{ k.tanggal || k.nama }}</button><span v-if="k.agen" class="small muted"> · {{ k.agen }} ({{ JENIS_PAX[k.jenis] }})</span></td>
                     <td class="rp"><input :value="paxTetap[k.kunci ?? k.bulan] ?? k.pax" type="number" min="0" class="kecil" :aria-label="`Pax ${k.nama}`" @change="kunciPax(k.kunci ?? k.bulan, $event.target.value)"></td>
                     <td class="rp">{{ k.harga ? rupiah(k.totalPendapatan) : '–' }}</td><td class="rp">{{ k.harga ? rupiah(k.harga) : '–' }}</td>
                     <td class="rp">{{ rupiah(k.totalHpp) }}</td><td class="rp">{{ rupiah(k.hppPax) }}</td><td class="rp">{{ k.harga ? rupiah(k.harga - k.hppPax) : '–' }}</td>

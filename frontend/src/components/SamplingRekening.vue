@@ -27,7 +27,7 @@ const dari = ref(SAMPLING.dari), sampai = ref(SAMPLING.sampai)
 const persenPendapatan = ref(SAMPLING.persen), persenHpp = ref(SAMPLING.persen), persenBeban = ref(SAMPLING.persen)
 // Centang "Sampel": tidak dicentang = semua transaksi yang lolos saringan diambil (tanpa target %), total laporan tidak wajib.
 const pakaiSampelK = ref(true), pakaiSampelD = ref(true)
-// HPP: mutasi lain dari nama yang sudah terpilih ikut walau di bawah nominal minimal (min Rp10 juta). Bisa dimatikan
+// HPP: mutasi lain dari nama yang sudah terpilih ikut walau di bawah nominal minimal (min Rp5 juta). Bisa dimatikan
 // bila HPP sudah jauh melewati target.
 const hppSatuNama = ref(true)
 // Beban usaha opsional: tidak dicentang = bagian beban usaha tidak dihitung dan tidak ditampilkan.
@@ -172,8 +172,8 @@ const unik = computed(() => buangGanda(berkas.value))
 const trxUnik = computed(() => unik.value.perBerkas.flatMap((a, i) => a.map(t => ({ ...t, bank: berkas.value[i]?.bank?.trim() || '', rekening: berkas.value[i]?.rekening?.trim() || '' }))))
 const kunciTrx = t => [t.tgl, t.arah, t.nominal, t.saldo ?? '', t.ket, t.bank, t.rekening].join('|')
 const semua = computed(() => saringSampling(trxUnik.value, opsi.value))
-// Mutasi di bawah nominal minimal tapi >= Rp10 juta (BATAS_SATU_NAMA; aturan bulat tetap): ikut sampel bila namanya
-// terpilih. Di bawah Rp10 juta tidak pernah masuk.
+// Mutasi di bawah nominal minimal tapi >= Rp5 juta (BATAS_SATU_NAMA; aturan bulat tetap): ikut sampel bila namanya
+// terpilih. Di bawah Rp5 juta tidak pernah masuk.
 const kecil = computed(() => {
   const ada = new Set(semua.value.map(kunciTrx)), o = opsi.value
   return saringSampling(trxUnik.value, { ...o, besarK: Math.min(o.besarK ?? Infinity, BATAS_SATU_NAMA), besarD: Math.min(o.besarD ?? Infinity, BATAS_SATU_NAMA) })
@@ -394,7 +394,7 @@ async function salin() {
         <input v-model="batasDTeks" class="field angka" :disabled="!pakaiD" inputmode="numeric" placeholder="5.000.000" aria-label="Nominal minimal HPP">
         <label class="cek small"><input v-model="pakaiBulatD" type="checkbox" aria-label="Wajib bulat HPP"> Bulat</label>
         <select v-model.number="bulatD" class="field pilih" :disabled="!pakaiBulatD" aria-label="Pola bulat HPP"><option v-for="[v, l] in POLA_WAJIB" :key="v" :value="v">{{ l }}</option></select>
-        <label class="cek small" title="Mutasi lain dari nama yang sudah terpilih ikut walau di bawah nominal minimal, paling kecil Rp10 juta"><input v-model="hppSatuNama" type="checkbox" aria-label="HPP nama sama ikut walau di bawah minimal"> Nama sama ikut</label>
+        <label class="cek small" title="Mutasi lain dari nama yang sudah terpilih ikut walau di bawah nominal minimal, paling kecil Rp5 juta"><input v-model="hppSatuNama" type="checkbox" aria-label="HPP nama sama ikut walau di bawah minimal"> Nama sama ikut</label>
       </div>
       <div class="baris-target">
         <label class="cek small"><input v-model="pakaiBeban" type="checkbox" aria-label="Pakai beban usaha"> Beban usaha per pos <span class="muted">{{ pakaiBeban ? `(total ${rupiah(totalBebanPos)})` : '(tidak dipakai)' }}</span></label>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { susunPax, lembarPax, bulanKe, lapkeuDariExcel, invoiceDariKotak, namaHpp, trxDariExcel, PAX, PAX_JENIS, invoicePax, satukanNama } from '../penggabungan.js'
+import { susunPax, lembarPax, bulanKe, lapkeuDariExcel, invoiceDariKotak, namaHpp, trxDariExcel, PAX, PAX_JENIS, invoicePax, satukanNama , susunDariHpp } from '../penggabungan.js'
 
 // Data fiktif: tiga bulan pembayaran, keberangkatan disusun di bulan sesudahnya.
 const P = [['10/01/2026', 150_000_000], ['20/01/2026', 170_000_000], ['05/02/2026', 200_000_000], ['18/02/2026', 130_000_000], ['03/03/2026', 12_345_678]]
@@ -169,5 +169,33 @@ describe('nama mirip disatukan', () => {
     const u = satukanNama([t('10/01/2025', 100, 'SITI AMINAH BIN'), t('10/02/2025', 200, 'Siti Aminah Binti Abdul'), t('03/03/2025', 300, 'BUDI SANTOSO'), t('04/03/2025', 400, 'BUDI SANTOSO DP UMROH'), t('05/03/2025', 500, 'Lain')])
     expect(u.filter(x => x.isi).map(x => x.nominal).sort((a, b) => a - b)).toEqual([300, 700])
     expect(u).toHaveLength(3)
+  })
+})
+
+describe('susun dari HPP', () => {
+  const t = (tgl, nominal, nama) => ({ tgl, nominal, nama, ket: nama })
+  const H = [
+    t('05/02/2025', 200_000_000, 'Vendor Visa A'), t('20/03/2025', 130_000_000, 'Vendor Visa A'),
+    t('10/04/2025', 310_000_000, 'Tiket B'),
+    t('25/06/2025', 300_000_000, 'Agen C'),
+    t('01/07/2025', 20_000_000, 'Kecil D'),
+    t('20/12/2025', 300_000_000, 'Agen E'),
+  ]
+  const P = [
+    ...Array.from({ length: 22 }, (_, i) => t(`${String(i + 1).padStart(2, '0')}/03/2025`, 32_000_000, `Jamaah ${i}`)),
+    ...Array.from({ length: 11 }, (_, i) => t(`${String(i + 1).padStart(2, '0')}/06/2025`, 33_000_000, `Jemaah ${i}`)),
+  ]
+  it('satu nama utuh ke satu keberangkatan, sesudah pembayaran terakhir', () => {
+    const r = susunDariHpp(P, H, { jumlahKeberangkatan: 2 })
+    expect(r.keberangkatan.map(k => k.tanggal)).toEqual(['28/04/2025', '28/07/2025'])
+    expect(r.keberangkatan[0].nama).toBe('28 April 2025')
+    expect(r.keberangkatan[0].hpp.filter(x => x.nama === 'Vendor Visa A')).toHaveLength(2)
+    expect(r.keberangkatan[0].totalHpp).toBe(640_000_000)
+    expect(r.keberangkatan[0].pendapatan.every(x => x.tgl.endsWith('/03/2025'))).toBe(true)
+    expect(r.keberangkatan[0].totalPendapatan).toBeGreaterThanOrEqual(r.keberangkatan[0].totalHpp + 2_000_000 * r.keberangkatan[0].pax)
+  })
+  it('di bawah harga paket umroh dan sesudah pertengahan Desember tidak dipakai', () => {
+    const r = susunDariHpp(P, H, { jumlahKeberangkatan: 2 })
+    expect(r.tidakDipakai.map(x => x.nama).sort()).toEqual(['Agen E', 'Kecil D'])
   })
 })
