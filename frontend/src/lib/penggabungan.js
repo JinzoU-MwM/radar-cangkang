@@ -10,7 +10,7 @@
 // - bila tidak ada harga yang terpenuhi, keberangkatan tetap dicatat dengan tanda TIDAK CUKUP (rata-rata dana per pax),
 //   transaksinya ikut dipakai, dan tidak dilanjutkan ke invoice.
 // Semua diproses di browser; tidak ada data yang dikirim ke server.
-import { bulat, parseAngka, rupiah, remarkSingkat, namaPihak, labelAkun, gayaWarna, GAYA_TANDA, alasanBuang } from './rekeningKoran.js'
+import { bulat, parseAngka, rupiah, remarkSingkat, namaPihak, labelAkun, gayaWarna, GAYA_TANDA, alasanBuang, kelompokPihak, BATAS_SATU_NAMA } from './rekeningKoran.js'
 import { namaBank } from './invoice.js'
 
 export const GABUNG = { hargaAwal: 35_000_000, langkah: 1_000_000, hargaMin: 29_000_000, hariSebelum: 7, rentangHari: 365, diskonPax: 50_000, satuNama: 1, batasNama: 105_000_000 }
@@ -406,8 +406,18 @@ export function cobaPilih(trx, rekap, opsi, tgls, pilih) {
 
 // Saringan transaksi seperti target sampel tab Rekening Koran: nominal minimal dan wajib bulat (kelipatan 1.000,
 // 1.000.000, atau 1.000.000.000). 0/kosong = saringan tidak dipakai.
-export function saringTrx(trx, { minimal = 0, kelipatan = 0 } = {}) {
-  return (trx || []).filter(r => (!(minimal > 0) || r.nominal >= minimal) && (!(kelipatan > 0) || bulat(r.nominal, kelipatan)))
+// satuNama: mutasi di bawah minimal tetap ikut bila namanya (mirip/terpotong disatukan) sudah lolos minimal,
+// paling kecil BATAS_SATU_NAMA, sama seperti "Nama sama ikut" di tab Rekening Koran.
+export function saringTrx(trx, { minimal = 0, kelipatan = 0, satuNama = false } = {}) {
+  const pola = r => !(kelipatan > 0) || bulat(r.nominal, kelipatan)
+  const rows = (trx || []).filter(pola)
+  if (!(minimal > 0)) return rows
+  if (!satuNama) return rows.filter(r => r.nominal >= minimal)
+  // kelompokPihak membaca nama dari keterangan; baris dari Excel/hasil sudah punya kolom nama.
+  const wakil = rows.map(r => ({ ket: r.nama || r.ket || '' })), g = kelompokPihak(wakil)
+  const kunci = i => g.get(wakil[i])?.kunci
+  const lolos = new Set(rows.map((r, i) => (r.nominal >= minimal ? kunci(i) : null)).filter(Boolean))
+  return rows.filter((r, i) => r.nominal >= minimal || (r.nominal >= BATAS_SATU_NAMA && lolos.has(kunci(i))))
 }
 
 // Bandingkan hasil penggabungan dengan total pendapatan laporan keuangan (dan target sampel persen bila dipakai).
