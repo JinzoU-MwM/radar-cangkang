@@ -29,7 +29,7 @@ const persenPendapatan = ref(SAMPLING.persen), persenHpp = ref(SAMPLING.persen),
 const pakaiSampelK = ref(true), pakaiSampelD = ref(true)
 // HPP: mutasi lain dari nama yang sudah terpilih ikut walau di bawah nominal minimal (min Rp5 juta). Bisa dimatikan
 // bila HPP sudah jauh melewati target.
-const hppSatuNama = ref(true)
+const hppSatuNama = ref(true), pendSatuNama = ref(true)
 // Beban usaha opsional: tidak dicentang = bagian beban usaha tidak dihitung dan tidak ditampilkan.
 const pakaiBeban = ref(false)
 const totalPendapatan = ref(''), totalHpp = ref('')   // angka dari laporan keuangan, mis. 24.461.797.500
@@ -209,7 +209,7 @@ const bagian = computed(() => {
     const layak = semua.value.filter(r => r.bagian === bag)
     // Mutasi kecil satu nama: pendapatan selalu; HPP bila dicentang (permintaan tim 14 Des 2026, sebelumnya 10 Des
     // HPP hanya mengikuti nominal minimal).
-    const tambah = bag === 'pendapatan' || (bag === 'hpp' && hppSatuNama.value) ? kecil.value.filter(r => r.bagian === bag) : []
+    const tambah = (bag === 'pendapatan' && pendSatuNama.value) || (bag === 'hpp' && hppSatuNama.value) ? kecil.value.filter(r => r.bagian === bag) : []
     return { total, persen, target, semua: !pakai, layak: layak.reduce((s, r) => s + r.nominal, 0), nLayak: layak.length, rows: urutkan(pilihPerNama(layak, tambah, target), urut.value) }
   }
   const lb = semua.value.filter(r => r.bagian === 'beban')
@@ -385,6 +385,7 @@ async function salin() {
         <input v-model="batasKTeks" class="field angka" :disabled="!pakaiK" inputmode="numeric" placeholder="5.000.000" aria-label="Nominal minimal pendapatan">
         <label class="cek small"><input v-model="pakaiBulatK" type="checkbox" aria-label="Wajib bulat pendapatan"> Bulat</label>
         <select v-model.number="bulatK" class="field pilih" :disabled="!pakaiBulatK" aria-label="Pola bulat pendapatan"><option v-for="[v, l] in POLA_WAJIB" :key="v" :value="v">{{ l }}</option></select>
+        <label class="cek small" title="Mutasi lain dari nama yang sudah terpilih ikut walau di bawah nominal minimal, paling kecil Rp5 juta"><input v-model="pendSatuNama" type="checkbox" aria-label="Pendapatan nama sama ikut walau di bawah minimal"> Nama sama ikut</label>
       </div>
       <div class="baris-target">
         <label class="cek small">Total HPP <input v-model="totalHpp" class="field angka" :class="{ wajib: !adaTotalD }" inputmode="numeric" placeholder="22.800.930.196" required aria-required="true"></label>
