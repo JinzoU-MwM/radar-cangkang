@@ -139,7 +139,8 @@ function mutasiTemplat(doc, inv, a) {
     const x = a.x0 + Math.floor(i / perKol) * (lebarKol + jarak)
     const yb = y + ((i % perKol) + 1) * atur.baris
     barisNote(doc, b, x, yb, k, atur.huruf)
-    doc.line(x, yb + atur.baris * 0.33, x + k.lebar, yb + atur.baris * 0.33)
+    const g = garisNote(atur.baris, atur.huruf)
+    doc.line(x, yb + g, x + k.lebar, yb + g)
   })
   y += (perKol + 1) * atur.baris + 0.5
   // Total sejajar kolom terakhir: "Rp" dan angka di posisi yang sama dengan baris di atasnya.
@@ -275,6 +276,9 @@ function kolomNote(doc, note, lebarKol, huruf, total, kiri = 0.5, kanan = 0.5) {
   if (xAngka > lebarKol - kanan) { xAngka = lebarKol - kanan; xRp = xAngka - wAngka - wRp }
   return { xTgl: kiri, xRp, xAngka, xBank, ruangBank: xRp - 2.5 - xBank, lebar: Math.min(lebarKol, xAngka + kanan) }
 }
+// Jarak garis di bawah baris note dari garis dasar teks, supaya teks tepat di tengah antara dua garis: tinggi
+// huruf kapital Helvetica ~0,72 em (1 pt = 0,3528 mm).
+export const garisNote = (baris, huruf) => Math.max(0.2, baris / 2 - (huruf * 0.3528 * 0.72) / 2)
 function barisNote(doc, b, x, y, k, huruf) {
   teks(doc, b.tanggal, x + k.xTgl, y, { size: huruf })
   if (b.bank) teksMuat(doc, b.bank, x + k.xBank, y, k.ruangBank, { size: huruf * 0.9, color: ABU })
@@ -394,7 +398,8 @@ function halaman(doc, inv, isian, y0, t, L, bawah = BAWAH) {
       const x = KIRI + Math.floor(i / perKol) * (lebarKol + jarak)
       const yb = y + ((i % perKol) + 1) * a.baris
       barisNote(doc, b, x, yb, k, a.huruf)
-      doc.line(x, yb + a.baris * 0.33, x + k.lebar, yb + a.baris * 0.33)
+      const g = garisNote(a.baris, a.huruf)
+      doc.line(x, yb + g, x + k.lebar, yb + g)
     })
     y += (perKol + 1) * a.baris + 0.5
     const xt = KIRI + (a.kolom - 1) * (lebarKol + jarak), hurufTotal = Math.max(a.huruf, 7)
