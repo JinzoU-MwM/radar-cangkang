@@ -301,7 +301,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
 
     <div v-if="versi === 'pax'" class="kartu">
       <b>2. Susun keberangkatan per pax</b>
-      <p class="small muted">Tanpa rekap keberangkatan. Dari {{ trx.length }} transaksi pendapatan dan {{ trxHpp.length }} transaksi HPP, disusun keberangkatan bulanan yang jumlahnya tepat pax × harga per pax: transaksi dibayar di bulan sebelum keberangkatan, paling banyak {{ aturanPax.perBulan || 1 }} keberangkatan per bulan (untuk agen dengan banyak mutasi, naikkan di Aturan), pax pendapatan dan HPP sama.</p>
+      <p class="small muted">Tanpa rekap keberangkatan. Dari {{ trx.length }} transaksi pendapatan dan {{ trxHpp.length }} transaksi HPP, disusun keberangkatan bulanan yang jumlahnya tepat pax × harga per pax: transaksi dibayar sebelum bulan keberangkatan, pembayaran satu nama di beberapa bulan masuk satu keberangkatan (pelunasannya boleh s.d. tanggal 15 bulan keberangkatan, berangkat akhir bulan), paling banyak {{ aturanPax.perBulan || 1 }} keberangkatan per bulan (untuk agen dengan banyak mutasi, naikkan di Aturan), pax pendapatan dan HPP sama.</p>
       <div class="baris small">
         <span>Laporan keuangan<template v-if="lapkeu.pendapatan || lapkeu.hpp"> (dari {{ lapkeu.asal }})</template>:</span>
         <label>Pendapatan <input v-model="lkIsi.pendapatan" inputmode="numeric" :placeholder="lapkeu.pendapatan ? lapkeu.pendapatan.toLocaleString('id-ID') : 'isi total pendapatan'"></label>
