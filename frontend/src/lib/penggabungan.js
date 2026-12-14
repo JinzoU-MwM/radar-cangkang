@@ -715,13 +715,27 @@ const angkaAturan = (dasar, isian = {}) => Object.fromEntries(Object.keys(dasar)
 
 // pendapatan, hpp: [{ tgl 'dd/mm/yyyy', nominal, ... }]. opsi: PAX + totalPendapatan, totalHpp (laporan keuangan),
 // paxTetap { [bulanKe]: pax } untuk mengunci jumlah pax bulan tertentu (0 = bulan itu tidak dipakai).
+// Pembayar yang sama di beberapa bulan (DP, cicilan, pelunasan) masuk ke satu keberangkatan: transaksinya disatukan
+// jadi satu unit bertanggal pembayaran terakhir. Nama kosong, dan nama dengan banyak transaksi (agen/lembaga yang
+// membayar untuk banyak jamaah), tidak disatukan.
+const SATU_NAMA_MAKS = 6
+export function satukanNama(rows) {
+  const g = new Map(), lepas = []
+  for (const r of rows) { const k = kunciNamaPax(r); if (k === '(tanpa nama)') lepas.push(r); else g.set(k, [...(g.get(k) || []), r]) }
+  for (const isi of g.values()) {
+    if (isi.length < 2 || isi.length > SATU_NAMA_MAKS) { lepas.push(...isi); continue }
+    const akhir = isi.reduce((a, r) => (hariKe(r.tgl) > hariKe(a.tgl) ? r : a))
+    lepas.push({ ...akhir, nominal: isi.reduce((t, r) => t + r.nominal, 0), isi })
+  }
+  return lepas
+}
 export function susunPax(pendapatan, hpp, opsi = {}) {
   const o = Object.fromEntries(Object.keys(PAX).map(k => [k, opsi[k] === '' || opsi[k] == null || Number.isNaN(Number(opsi[k])) ? PAX[k] : Number(opsi[k])]))
   // hanyaHpp: keberangkatan disusun dari HPP saja (pax x HPP per pax); pendapatan dicocokkan belakangan.
   const hanyaHpp = !!opsi.hanyaHpp
   const totalP = hanyaHpp ? 0 : Number(opsi.totalPendapatan) || 0, totalH = Number(opsi.totalHpp) || 0
   const target = { pendapatan: totalP * o.persen / 100, hpp: totalH * o.persen / 100 }
-  const P = hanyaHpp ? [] : (pendapatan || []).filter(r => r.nominal > 0 && !Number.isNaN(bulanKe(r.tgl)))
+  const P = hanyaHpp ? [] : satukanNama((pendapatan || []).filter(r => r.nominal > 0 && !Number.isNaN(bulanKe(r.tgl))))
   const H = (hpp || []).filter(r => r.nominal > 0 && !Number.isNaN(bulanKe(r.tgl)))
   const keberangkatan = []
   const semua = [...P, ...H].map(r => bulanKe(r.tgl))
@@ -748,7 +762,7 @@ export function susunPax(pendapatan, hpp, opsi = {}) {
     // Pilihan (pax, harga, HPP per pax) untuk satu bulan, urut dari yang paling pas dengan bagian bulan itu.
     const pilihan = ({ b, kunci }, terpakai, sisaP, sisaH, sisaBulan) => {
       const bagP = sisaP > 0 ? sisaP / sisaBulan : minP, bagH = sisaH > 0 ? sisaH / sisaBulan : minH
-      const poolP = P.filter(r => !terpakai.has(r) && bulanKe(r.tgl) < b), semuaH = H.filter(r => !terpakai.has(r) && bulanKe(r.tgl) < b)
+      const poolP = P.filter(r => !terpakai.has(r) && !r.isi?.some(x => terpakai.has(x)) && bulanKe(r.tgl) < b), semuaH = H.filter(r => !terpakai.has(r) && bulanKe(r.tgl) < b)
       const paxDikunci = Number(tetap[kunci]) > 0 ? Number(tetap[kunci]) : 0
       // Kelompok HPP yang dicoba: seluruhnya (biasa), atau per nama, tiga nama dengan sisa dana terbesar.
       let kelompok = [{ rows: semuaH, jenis: 'umroh', agen: '' }]
@@ -803,7 +817,7 @@ export function susunPax(pendapatan, hpp, opsi = {}) {
       }
       return daftar.sort((x, y) => x.skor - y.skor).slice(0, 4).map(({ n, h, k, jp, jh, jenis, agen }) => ({
         bulan: b, kunci, nama: namaBulan(b), jenis, agen, pax: n, harga: h, hppPax: k, totalPendapatan: n * h, totalHpp: n * k,
-        pendapatan: h ? jp.ambil(n * h).sort((x, y) => hariKe(x.tgl) - hariKe(y.tgl)) : [],
+        pendapatan: h ? jp.ambil(n * h).flatMap(u => u.isi || [u]).sort((x, y) => hariKe(x.tgl) - hariKe(y.tgl)) : [],
         hpp: jh.ambil(n * k).sort((x, y) => hariKe(x.tgl) - hariKe(y.tgl)),
       }))
     }

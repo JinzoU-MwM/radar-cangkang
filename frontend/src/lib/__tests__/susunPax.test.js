@@ -127,3 +127,16 @@ describe('susunPax dari HPP saja', () => {
     expect(lembarPax(r, [], H).map(l => l.nama)).toEqual(['Info', 'HPP'])
   })
 })
+
+describe('satu nama satu keberangkatan', () => {
+  const t = (tgl, nominal, nama) => ({ tgl, nominal, ket: '', nama })
+  it('DP dan pelunasan nama yang sama (beda bulan) masuk keberangkatan yang sama', () => {
+    // Fiktif: Jamaah A bayar DP Januari dan pelunasan Februari; 10 pax x Rp30 jt = 300 jt.
+    const P = [t('10/01/2025', 100_000_000, 'Jamaah A'), t('05/02/2025', 200_000_000, 'Jamaah A'), t('06/02/2025', 300_000_000, 'Jamaah B'), t('03/04/2025', 1_000_000, 'Jamaah X')]
+    const H = [t('07/02/2025', 280_000_000, 'Agen'), t('08/03/2025', 280_000_000, 'Agen')]
+    const r = susunPax(P, H, { perBulan: 2 })
+    const k = r.keberangkatan.find(x => x.pendapatan.some(p => p.nama === 'Jamaah A'))
+    expect(k.pendapatan.filter(p => p.nama === 'Jamaah A')).toHaveLength(2)
+    expect(r.keberangkatan.flatMap(x => x.pendapatan).filter(p => p.nama === 'Jamaah A')).toHaveLength(2)
+  })
+})
