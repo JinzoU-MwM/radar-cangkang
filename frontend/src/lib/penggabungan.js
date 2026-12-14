@@ -913,7 +913,13 @@ export function lembarPax(hasil, pendapatan, hpp, opsi = {}) {
   const tebal = v => ({ v, s: 1 })
   const tgl = t => hariKe(t) - SERI_1900
   const milik = new Map()
-  hasil.keberangkatan.forEach((k, i) => { for (const r of [...k.pendapatan, ...k.hpp]) milik.set(r, i) })
+  // Juga per id (id pendapatan dan HPP terpisah): daftar bisa berisi salinan baris yang sama.
+  const milikId = { pendapatan: new Map(), hpp: new Map() }
+  hasil.keberangkatan.forEach((k, i) => {
+    for (const r of [...k.pendapatan, ...k.hpp]) milik.set(r, i)
+    for (const r of k.pendapatan) if (r.id != null) milikId.pendapatan.set(r.id, i)
+    for (const r of k.hpp) if (r.id != null) milikId.hpp.set(r.id, i)
+  })
   const juta = v => (v / 1e6).toLocaleString('id-ID')
   const susun = (rows, jenis, paxHpp) => {
     const isP = jenis === 'pendapatan', J = jenisDari(jenis)
@@ -923,7 +929,7 @@ export function lembarPax(hasil, pendapatan, hpp, opsi = {}) {
     const urut = [...rows].sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl))
     const posisi = new Map()
     urut.forEach((r, i) => {
-      const n = i + 2, w = milik.get(r)
+      const n = i + 2, w = milik.get(r) ?? (r.id != null ? milikId[isP ? 'pendapatan' : 'hpp'].get(r.id) : undefined)
       posisi.set(r, n); if (r.id != null) posisi.set('id:' + r.id, n)
       ;[{ v: tgl(r.tgl), s: 2 }, r.ket || '', w != null ? { v: r.nominal, s: gayaWarna(w) } : r.nominal, r.kategori || '', r.nama || ''].forEach((v, c) => isi(n, c, v))
     })

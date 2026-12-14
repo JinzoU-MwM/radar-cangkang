@@ -224,3 +224,15 @@ describe('lembarPax tanpa rumus rusak', () => {
     expect(teks).not.toMatch(/undefined/)
   })
 })
+
+describe('lembarPax warna daftar lewat id', () => {
+  it('baris daftar yang berupa salinan tetap diberi warna dan rumus kotak', async () => {
+    const { lembarPax } = await import('../penggabungan.js')
+    const P = [{ id: 0, tgl: '01/02/2025', nominal: 320_000_000, nama: 'BUDI' }]
+    const H = [{ id: 0, tgl: '01/01/2025', nominal: 300_000_000, nama: 'AGEN' }]
+    const hasil = { keberangkatan: [{ bulan: 24301, nama: '28 Februari 2025', tanggal: '28/02/2025', pax: 10, harga: 32_000_000, hppPax: 30_000_000, totalPendapatan: 320_000_000, totalHpp: 300_000_000, pendapatan: [{ ...P[0] }], hpp: [{ ...H[0] }] }], target: {}, total: { pendapatan: 320_000_000, hpp: 300_000_000 } }
+    const teks = JSON.stringify(lembarPax(hasil, P, H, {}))
+    expect(teks).toMatch(/"rumus":"A2"/)
+    expect(teks).toMatch(/"rumus":"C2"/)
+  })
+})
