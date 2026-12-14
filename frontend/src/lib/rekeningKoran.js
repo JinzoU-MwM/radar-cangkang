@@ -1350,7 +1350,7 @@ export function kelompokPihak(rows) {
 // yang terpilih, mutasinya yang lain di bawah nominal minimal ikut (`tambahan`, sudah dibatasi BATAS_SATU_NAMA dan
 // aturan bulat), ditandai alasan 'satu nama', supaya satu nama tidak terpotong di sampel. Kolom kelompok = nama
 // tampil kelompoknya (nama mirip/terpotong disatukan).
-export const BATAS_SATU_NAMA = 10_000_000
+export const BATAS_SATU_NAMA = 5_000_000
 export function pilihPerNama(layak, tambahan, target) {
   const ekstra = tambahan.map(t => ({ ...t, alasan: 'satu nama' }))
   const grup = kelompokPihak([...layak, ...ekstra])

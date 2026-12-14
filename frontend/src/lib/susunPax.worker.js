@@ -1,12 +1,13 @@
 // Susun per pax (versi 2 tab Pendapatan & HPP) dijalankan di Web Worker supaya halaman tidak membeku saat datanya
 // besar. Masukan { P, H, opsi } (salinan polos), keluaran { ok, hasil } atau { ok: false, pesan }.
-import { susunPax } from './penggabungan.js'
+import { susunPax, susunDariHpp } from './penggabungan.js'
 
 self.onmessage = e => {
   const { P, H, opsi } = e.data
   // Bila target belum tercapai (dan pax tidak dikunci), keberangkatan per bulan dinaikkan bertahap sampai 6.
   const kurang = h => h.capai.pendapatan === false || h.capai.hpp === false
   try {
+    if (opsi.dariHpp) { self.postMessage({ ok: true, hasil: susunDariHpp(P, H, opsi) }); return }
     const dari = Math.max(1, Math.round(Number(opsi.perBulan)) || 1)
     let hasil = susunPax(P, H, opsi)
     for (let p = dari + 1; opsi.naikOtomatis && kurang(hasil) && p <= 6; p++) {
