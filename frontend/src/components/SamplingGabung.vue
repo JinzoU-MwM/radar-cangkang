@@ -167,14 +167,14 @@ const ATURAN = [['hargaAwal', 'Harga tertinggi per pax'], ['langkah', 'Turun har
 // dibanding target), nominal minimal, dan wajib bulat. Minimal dan bulat menyaring transaksi yang boleh dipakai.
 const totalPendapatan = ref(''), pakaiSampel = ref(true), persenSampel = ref(SAMPLING.persen)
 const pakaiMinimal = ref(true), minimalTeks = ref(SAMPLING.besar.toLocaleString('id-ID'))
-const pakaiBulat = ref(true), kelipatan = ref(SAMPLING.bulatK || 1_000)
+const pakaiBulat = ref(true), kelipatan = ref(SAMPLING.bulatK || 1_000), pendSatuNama = ref(true), hppSatuNama = ref(true)
 // Aturan HPP, sama seperti tab Rekening Koran: total laporan keuangan, sampel persen, nominal minimal, dan bulat.
 // Minimal dan bulat menyaring transaksi HPP yang dipakai (versi 2 dan Buat dari mutasi); total mengisi target versi 2.
 const totalHppTeks = ref(''), pakaiSampelH = ref(true), persenSampelH = ref(SAMPLING.persen)
 const pakaiMinimalH = ref(true), minimalHTeks = ref(SAMPLING.besar.toLocaleString('id-ID'))
 const pakaiBulatH = ref(false), kelipatanH = ref(1_000)
 const POLA_WAJIB = POLA_BULAT.filter(([v]) => v > 0)
-const trxPakai = computed(() => saringTrx(trx.value, { minimal: pakaiMinimal.value ? parseAngka(minimalTeks.value) || 0 : 0, kelipatan: pakaiBulat.value ? kelipatan.value : 0 }))
+const trxPakai = computed(() => saringTrx(trx.value, { minimal: pakaiMinimal.value ? parseAngka(minimalTeks.value) || 0 : 0, kelipatan: pakaiBulat.value ? kelipatan.value : 0, satuNama: pendSatuNama.value }))
 const hasilGabung = computed(() => trxPakai.value.length && rekap.value.length ? gabungKeberangkatan(trxPakai.value, rekap.value.filter(k => k.tgl && Number(k.pax) > 0), aturanPakai.value) : [])
 const warna = computed(() => warnaKeberangkatan(hasilGabung.value))
 const warnaCss = h => { const i = warna.value.get(h.tgl); return i == null ? null : { background: '#' + WARNA_XL[i % WARNA_XL.length].slice(2) } }
@@ -196,7 +196,7 @@ const buka = ref(null)
 // isi total laporan keuangan, klik Proses; keberangkatan disusun per pax dari pendapatan dan HPP, lihat susunPax).
 const versi = ref('rekap')
 const trxHppSemua = computed(() => sumber.value === 'tab' ? trxDariHasil(props.hasil, 'hpp') : sumber.value === 'excel' ? trxExcelHpp.value : [])
-const trxHpp = computed(() => saringTrx(trxHppSemua.value, { minimal: pakaiMinimalH.value ? parseAngka(minimalHTeks.value) || 0 : 0, kelipatan: pakaiBulatH.value ? kelipatanH.value : 0 }))
+const trxHpp = computed(() => saringTrx(trxHppSemua.value, { minimal: pakaiMinimalH.value ? parseAngka(minimalHTeks.value) || 0 : 0, kelipatan: pakaiBulatH.value ? kelipatanH.value : 0, satuNama: hppSatuNama.value }))
 const aturanPax = reactive({ ...PAX }), paxTetap = reactive({}), hasilPax = ref(null), prosesPax = ref('')
 // Agen: HPP dikelompokkan per nama di transaksi; tiap keberangkatan dari satu nama dengan harga sesuai jenisnya
 // (agen umroh, hotel, tiket). Jenis per nama ditebak lalu bisa diganti; aturan hotel/tiket punya isian sendiri.
@@ -469,6 +469,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
         <input v-model="minimalTeks" class="field angka" :disabled="!pakaiMinimal" inputmode="numeric" placeholder="5.000.000" :aria-label="`Nominal minimal ${J.kecil}`">
         <label class="cek small"><input v-model="pakaiBulat" type="checkbox" :aria-label="`Wajib bulat ${J.kecil}`"> Bulat</label>
         <select v-model.number="kelipatan" class="field pilih" :disabled="!pakaiBulat" :aria-label="`Pola bulat ${J.kecil}`"><option v-for="[v, l] in POLA_WAJIB" :key="v" :value="v">{{ l }}</option></select>
+        <label class="cek small" title="Mutasi lain dari nama yang sudah lolos minimal ikut walau di bawah nominal minimal, paling kecil Rp5 juta"><input v-model="pendSatuNama" type="checkbox" :disabled="!pakaiMinimal" aria-label="Pendapatan nama sama ikut walau di bawah minimal"> Nama sama ikut</label>
         <span class="pisah-baris" aria-hidden="true"></span>
         <label class="cek small">Total HPP <input v-model="totalHppTeks" class="field angka" :class="{ wajib: !(parseAngka(totalHppTeks) > 0) }" inputmode="numeric" placeholder="22.800.930.196" aria-label="Total HPP laporan keuangan"></label>
         <label class="cek small"><input v-model="pakaiSampelH" type="checkbox" aria-label="Pakai sampel persen HPP"> Sampel</label>
@@ -477,6 +478,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
         <input v-model="minimalHTeks" class="field angka" :disabled="!pakaiMinimalH" inputmode="numeric" placeholder="5.000.000" aria-label="Nominal minimal HPP">
         <label class="cek small"><input v-model="pakaiBulatH" type="checkbox" aria-label="Wajib bulat HPP"> Bulat</label>
         <select v-model.number="kelipatanH" class="field pilih" :disabled="!pakaiBulatH" aria-label="Pola bulat HPP"><option v-for="[v, l] in POLA_WAJIB" :key="v" :value="v">{{ l }}</option></select>
+        <label class="cek small" title="Mutasi lain dari nama yang sudah lolos minimal ikut walau di bawah nominal minimal, paling kecil Rp5 juta"><input v-model="hppSatuNama" type="checkbox" :disabled="!pakaiMinimalH" aria-label="HPP nama sama ikut walau di bawah minimal"> Nama sama ikut</label>
       </fieldset>
       <p class="small muted">Total {{ J.kecil }} dan sampel hanya untuk info (hasil tetap tampil semua). Minimal dan bulat menyaring transaksi yang boleh dipakai: {{ J.kecil }} {{ trxPakai.length }} dari {{ trx.length }}, HPP {{ trxHpp.length }} dari {{ trxHppSemua.length }} transaksi.</p>
       <div class="grid">

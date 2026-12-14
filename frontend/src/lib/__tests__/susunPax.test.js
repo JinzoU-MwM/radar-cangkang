@@ -199,3 +199,17 @@ describe('susun dari HPP', () => {
     expect(r.tidakDipakai.map(x => x.nama).sort()).toEqual(['Agen E', 'Kecil D'])
   })
 })
+
+describe('saringTrx nama sama ikut', () => {
+  it('mutasi kecil nama yang lolos minimal ikut, paling kecil Rp5 juta', async () => {
+    const { saringTrx } = await import('../penggabungan.js')
+    const t = [
+      { tgl: '01/02/2025', nominal: 25_000_000, nama: 'BUDI SANTOSO' },
+      { tgl: '05/02/2025', nominal: 10_000_000, nama: 'BUDI SANTOSO' },
+      { tgl: '06/02/2025', nominal: 4_000_000, nama: 'BUDI SANTOSO' },
+      { tgl: '07/02/2025', nominal: 10_000_000, nama: 'ANI LESTARI' },
+    ]
+    expect(saringTrx(t, { minimal: 20_000_000 }).map(r => r.nominal)).toEqual([25_000_000])
+    expect(saringTrx(t, { minimal: 20_000_000, satuNama: true }).map(r => r.nominal)).toEqual([25_000_000, 10_000_000])
+  })
+})
