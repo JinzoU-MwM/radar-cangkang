@@ -187,7 +187,7 @@ describe('susun dari HPP', () => {
   ]
   it('satu nama utuh ke satu keberangkatan, sesudah pembayaran terakhir', () => {
     const r = susunDariHpp(P, H, { jumlahKeberangkatan: 2 })
-    expect(r.keberangkatan.map(k => k.tanggal)).toEqual(['28/04/2025', '28/07/2025'])
+    expect(r.keberangkatan.map(k => k.tanggal)).toEqual(['30/04/2025', '31/07/2025'])
     expect(r.keberangkatan[0].nama).toBe('28 April 2025')
     expect(r.keberangkatan[0].hpp.filter(x => x.nama === 'Vendor Visa A')).toHaveLength(2)
     expect(r.keberangkatan[0].totalHpp).toBe(640_000_000)
@@ -234,5 +234,16 @@ describe('lembarPax warna daftar lewat id', () => {
     const teks = JSON.stringify(lembarPax(hasil, P, H, {}))
     expect(teks).toMatch(/"rumus":"A2"/)
     expect(teks).toMatch(/"rumus":"C2"/)
+  })
+})
+
+describe('tanggalBerangkat hari kerja', () => {
+  it('hari kerja terakhir bulan; Desember 16 digeser ke hari kerja', async () => {
+    const { tanggalBerangkat } = await import('../penggabungan.js')
+    expect(tanggalBerangkat(2025 * 12 + 1)).toBe('28/02/2025')
+    expect(tanggalBerangkat(2025 * 12 + 4)).toBe('30/05/2025')
+    expect(tanggalBerangkat(2025 * 12 + 7)).toBe('29/08/2025')
+    expect(tanggalBerangkat(2025 * 12 + 11)).toBe('16/12/2025')
+    expect(tanggalBerangkat(2028 * 12 + 11)).toBe('18/12/2028')
   })
 })
