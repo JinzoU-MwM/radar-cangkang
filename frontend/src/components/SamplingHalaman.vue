@@ -84,9 +84,9 @@ const selesai = k => (k === 'rk' ? nHasil.value > 0 : k === 'gabung' ? invoiceGa
         <span class="no">↓</span>Unduh semua dokumen<small>satu berkas ZIP</small>
       </button>
     </div>
-    <SamplingRekening ref="rRk" v-show="tab === 'rk'" @hasil="hasil = $event" @ringkas="ringkasRk = $event" @lanjut="tab = 'gabung'" @otomatis="buatOtomatis" />
-    <SamplingGabung ref="rGabung" v-show="tab === 'gabung'" nama="Pendapatan" :hasil="hasil" @ke-invoice="keInvoice" @invoice="invoiceGabung = $event" @mutasi="mutasi = $event" @rekening-asli="keRekening" />
-    <SamplingInvoice ref="rInvoice" v-show="tab === 'invoice'" :hasil="hasil" :kiriman="kiriman" :dari-gabung="invoiceGabung" :mutasi="mutasi" @jumlah="nInvoice = $event" />
+    <SamplingRekening ref="rRk" v-show="tab === 'rk'" @hasil="hasil = $event" @ringkas="ringkasRk = $event" @lanjut="tab = 'gabung'" @otomatis="buatOtomatis" @nama-pt="namaPt = $event" />
+    <SamplingGabung ref="rGabung" v-show="tab === 'gabung'" nama="Pendapatan" :nama-pt="namaPt" :hasil="hasil" @ke-invoice="keInvoice" @invoice="invoiceGabung = $event" @mutasi="mutasi = $event" @rekening-asli="keRekening" />
+    <SamplingInvoice ref="rInvoice" v-show="tab === 'invoice'" :nama-pt="namaPt" :hasil="hasil" :kiriman="kiriman" :dari-gabung="invoiceGabung" :mutasi="mutasi" @jumlah="nInvoice = $event" />
     <section v-show="tab === 'unduh'" class="kartu-unduh">
       <b>Unduh semua dokumen</b>
       <p class="small">Satu berkas ZIP berisi hasil ketiga tahap. Dibuat di browser ini, tidak dikirim ke server.</p>

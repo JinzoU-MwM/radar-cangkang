@@ -4,12 +4,13 @@
 // Logika di lib/penggabungan.js. Hasil: tabel per keberangkatan, Excel "Hasil penggabungan" (sel Credit diwarnai per
 // keberangkatan, kotak ringkasan di kanan), dan kiriman ke tab Invoice. Data tetap di browser.
 import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { namaUnduhan } from '../lib/daftarBerkas.js'
 import { AKSEN_TERIMA } from '../lib/bacaBerkas.js'
 import { rupiah, xlsxDariLembar, WARNA_XL, bacaCsv, parseAngka, SAMPLING, POLA_BULAT } from '../lib/rekeningKoran.js'
 import { GABUNG, invoiceGabung, namaGrup, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, bacaRekap, totalRekap, teksDariTabel, teksDariPdf, trxDariExcel, trxDariHasil, JENIS, PAX, PAX_JENIS, JENIS_PAX, namaHpp, susunPax, lembarPax, invoicePax, lapkeuDariExcel, daftarBank, gabungKeberangkatan, lembarGabung, warnaKeberangkatan, keteranganStatus, tanggalNama, STATUS, kelompokKurang, cobaPilih } from '../lib/penggabungan.js'
 
 // nama: nama tab (Pendapatan atau HPP), dipakai untuk nama berkas unduhan.
-const props = defineProps({ hasil: { type: Object, default: null }, nama: { type: String, default: 'Pendapatan' } })
+const props = defineProps({ hasil: { type: Object, default: null }, nama: { type: String, default: 'Pendapatan' }, namaPt: { type: String, default: '' } })
 // Tab HPP membaca sisi debit (sheet HPP, kolom Debit); tab Pendapatan sisi kredit.
 const jenis = computed(() => props.nama === 'HPP' ? 'hpp' : 'pendapatan')
 const J = computed(() => JENIS[jenis.value])
@@ -274,7 +275,7 @@ function unduhPax() {
   const blob = new Blob([isiExcelPax()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
-  a.download = 'hasil-pendapatan-hpp.xlsx'
+  a.download = namaUnduhan(props.namaPt, 'Pendapatan & HPP', 'xlsx')
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
@@ -296,7 +297,7 @@ function unduh() {
   const blob = new Blob([isiExcel()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
-  a.download = `hasil-${props.nama.toLowerCase()}.xlsx`
+  a.download = namaUnduhan(props.namaPt, 'Pendapatan & HPP', 'xlsx')
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }

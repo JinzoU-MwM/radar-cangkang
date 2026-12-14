@@ -6,7 +6,7 @@
 // (lib/rekeningKoran.js); berkas tidak dikirim ke server.
 import { computed, ref, watch } from 'vue'
 import { bacaBerkasRekening, JENIS_DITERIMA, AKSEN_TERIMA } from '../lib/bacaBerkas.js'
-import { kelompokBerkas, lengkapiDariFolder, perluPeriksa, teksCatatan, teksRingkas } from '../lib/daftarBerkas.js'
+import { kelompokBerkas, lengkapiDariFolder, perluPeriksa, teksCatatan, teksRingkas, namaPtDariJalur, namaUnduhan } from '../lib/daftarBerkas.js'
 import { SAMPLING, KATEGORI_HPP, KATEGORI_BEBAN, POLA_BULAT, akunDari, saldoTahun, cocokLapkeu,
   saringSampling, pilihPerPos, pilihPerNama, BATAS_SATU_NAMA, urutkan, notepadSampling, berkasXlsx, periksaRekening, barisTerlewat, deteksiBank, ringkasPeriksa, butirPeriksa, teksSelisih, rincianBuang, buangGanda, bulanKosong, namaBulan, rupiah, parseAngka } from '../lib/rekeningKoran.js'
 
@@ -223,7 +223,12 @@ const adaTotalD = computed(() => !pakaiSampelD.value || (parseAngka(totalHpp.val
 const adaTotalB = computed(() => !pakaiBeban.value || totalBebanPos.value > 0)
 const siap = computed(() => adaTotalK.value && adaTotalD.value && adaTotalB.value)
 // Hasil sampling dikirim ke tab Invoice (halaman Sampling): null selama belum ada berkas atau target belum diisi.
-const emit = defineEmits(['hasil', 'lanjut', 'ringkas', 'otomatis'])
+const emit = defineEmits(['hasil', 'lanjut', 'ringkas', 'otomatis', 'nama-pt'])
+// Nama PT untuk nama berkas unduhan (Rekening Koran, Pendapatan & HPP, Invoice). Diisi otomatis dari nama folder
+// bila ada bagian jalur yang diawali PT/CV; bisa diketik sendiri.
+const namaPt = ref('')
+watch(() => berkas.value.map(b => b.jalur).join('|'), () => { if (!namaPt.value) namaPt.value = namaPtDariJalur(berkas.value.map(b => b.jalur)) })
+watch(namaPt, v => emit('nama-pt', v.trim()), { immediate: true })
 // Ringkasan untuk tab langkah di halaman induk, mis. "12 berkas · 2 PERIKSA".
 watch(() => teksRingkas(berkas.value), v => emit('ringkas', v), { immediate: true })
 watch(() => (berkas.value.length && siap.value ? bagian.value : null), v => emit('hasil', v), { immediate: true })
@@ -242,10 +247,10 @@ function simpan(blob, nama) {
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
-const unduh = () => simpan(new Blob([teks.value], { type: 'text/plain;charset=utf-8' }), 'sampling-pendapatan-hpp.txt')
+const unduh = () => simpan(new Blob([teks.value], { type: 'text/plain;charset=utf-8' }), namaUnduhan(namaPt.value, 'Rekening Koran', 'txt'))
 // Excel: sheet Info, Pendapatan, HPP (tanggal dan nominal sebagai angka Excel, baris TOTAL).
 const isiExcel = () => berkasXlsx(bagian.value, { berkas: berkas.value, opsi: opsi.value, kelengkapan: kelengkapan.value })
-const unduhExcel = () => simpan(new Blob([isiExcel()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'sampling-pendapatan-hpp.xlsx')
+const unduhExcel = () => simpan(new Blob([isiExcel()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), namaUnduhan(namaPt.value, 'Rekening Koran', 'xlsx'))
 // Untuk tab "Unduh semua dokumen": Excel hasil (null bila belum ada hasil).
 // tambah: berkas rekening koran yang diunggah di tab lain (Pendapatan/Invoice) diteruskan ke sini.
 defineExpose({ dokumen: () => (berkas.value.length && siap.value ? isiExcel() : null), tambah })
@@ -269,6 +274,7 @@ async function salin() {
         <input type="file" webkitdirectory multiple class="sr-only" @change="pilih">
         <span>Unggah folder</span>
       </label>
+      <label class="cek small">Nama PT <input v-model="namaPt" class="field" placeholder="PT ... (untuk nama berkas unduhan)" aria-label="Nama PT untuk nama berkas unduhan"></label>
       <div v-if="memuat && kemajuan.total" class="small kemajuan">
         <progress :value="kemajuan.selesai" :max="kemajuan.total" />
         {{ kemajuan.selesai }}/{{ kemajuan.total }} halaman{{ kemajuan.sisa ? ` · ${kemajuan.sisa}` : '' }}
