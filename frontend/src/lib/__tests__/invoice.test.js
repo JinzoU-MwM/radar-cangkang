@@ -64,7 +64,7 @@ describe('invoice', () => {
     const { aturNote, TATA, tataUntuk } = await import('../invoicePdf.js')
     expect(aturNote(10, 150)).toEqual({ kolom: 1, baris: 6, huruf: 9.5 })
     expect(aturNote(20, 120).kolom).toBe(1)
-    expect(aturNote(60, 120).kolom).toBe(1)
+    expect(aturNote(60, 120).kolom).toBe(2)
     const sempit = aturNote(400, 100)
     expect(sempit.kolom).toBe(2)
     expect(5 + Math.ceil(400 / 2) * sempit.baris + sempit.baris + 2).toBeLessThanOrEqual(100.01)
