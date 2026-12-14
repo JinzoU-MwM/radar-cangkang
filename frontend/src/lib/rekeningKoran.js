@@ -68,7 +68,7 @@ const BUKAN_TRX_RX = /SALDO\s*(?:RI+L+\s*)?AWAL|SALDO\s*PEMBUKAAN|SALDO\s*(?:RI+
 const KEPALA_RX = /^(TANGGAL|TGL|DATE|KETERANGAN|URAIAN|DESCRIPTION|HALAMAN|PAGE|BERSAMBUNG|NO\.?\s*REKENING|NOMOR\s*REKENING|PERIODE|MATA\s*UANG|CATATAN|MUTASI|SALDO\b|TOTAL|JUMLAH)/i
 
 const BANK = [
-  ['BCA', /BANK CENTRAL ASIA|KLIKBCA|\bBCA\b/],
+  ['BCA', /BANK CENTRAL ASIA|KLIKBCA|\bBCA\b|REKENING TAHAPAN/],
   ['MANDIRI', /BANK MANDIRI|\bMANDIRI\b|LIVIN/],
   ['BRI', /BANK RAKYAT INDONESIA|\bBRI\b|BRIMO/],
   ['BNI', /BANK NEGARA INDONESIA|\bBNI\b/],
@@ -251,6 +251,10 @@ export function bacaRekening(baris, { tahun = null } = {}) {
   const out = []
   const info = { saldoAwal: null, saldoAkhir: null, totalK: null, totalD: null }
   let saldo = null, cur = null, lanjut = 0, labelKop = null
+  // Satu PDF berisi beberapa periode (mis. BCA Januari-Desember digabung): ringkasan tiap bulan dijumlah, saldo akhir
+  // dari ringkasan bulan terakhir.
+  const periode = new Set(), jumlah = { K: 0, D: 0 }
+  let akhirTerakhir = null
   const tutup = () => { if (cur) { selesaikan(cur); out.push(cur) } cur = null }
   const selesaikan = t => {
     t.ket = t.ket.replace(/\s+/g, ' ').trim()
@@ -282,11 +286,14 @@ export function bacaRekening(baris, { tahun = null } = {}) {
       // Periode kop ("Periode : 01/01/2024 s/d 30/01/2024"): total dan saldo akhir kop hanya berlaku sampai tanggal itu.
       const per = /PERIODE[^\d]{0,20}(\d{1,2}[/-]\d{1,2}[/-]\d{4})\s*(?:S\s*\/?\s*D|SD|SAMPAI|HINGGA|-|TO)\s*(\d{1,2}[/-]\d{1,2}[/-]\d{4})/i.exec(text)
       if (per && !info.sampai) { info.sampai = bacaTanggal(per[2])?.tgl || null; info.dari = bacaTanggal(per[1])?.tgl || null }
+      const bln = /PERIODE\s*:?\s*([A-Z]{3,9}\s+\d{4})\b/i.exec(text)
+      if (bln) periode.add(bln[1].toUpperCase().replace(/\s+/g, ' '))
+      if (/SALDO\s*AKHIR/i.test(text) && nominalDi(text).length) akhirTerakhir = nominalDi(text).at(-1).v
       for (const m of text.matchAll(TOTAL_RX)) {
         const v = parseAngka(m[2])
         if (v == null) continue
-        if (/^(KREDIT|CREDIT|CR)$/i.test(m[1])) info.totalK = v
-        else info.totalD = v
+        if (/^(KREDIT|CREDIT|CR)$/i.test(m[1])) { info.totalK = v; jumlah.K += v }
+        else { info.totalD = v; jumlah.D += v }
       }
       if (BUKAN_TRX_RX.test(text)) {
         const v = catatSaldo(text, info)
@@ -326,7 +333,7 @@ export function bacaRekening(baris, { tahun = null } = {}) {
     if (!a.length) return
     const bertanda = a.find(x => x.arah)
     if (bertanda) {
-      t.nominal = bertanda.v; t.arah = bertanda.arah
+      t.nominal = bertanda.v; t.arah = bertanda.arah; t.tanda = bertanda.arah
       const s = a.filter(x => x !== bertanda && x.i > bertanda.i).at(-1)
       if (s) t.saldo = s.v
     } else if (a.length >= 3) {
@@ -361,7 +368,24 @@ export function bacaRekening(baris, { tahun = null } = {}) {
       t.saldo = saldo; t.saldoHitung = true
     }
   }
-  return { trx: out.filter(t => t.nominal > 0), info }
+  if (periode.size > 1) {
+    info.totalK = jumlah.K || info.totalK; info.totalD = jumlah.D || info.totalD
+    if (akhirTerakhir != null) info.saldoAkhir = akhirTerakhir
+  }
+  // Format BCA: debit diberi tanda DB, kredit tanpa tanda. Bila dokumen memakai tanda DB tetapi tidak pernah CR, baris
+  // tanpa tanda adalah kredit; rantai saldo yang dihitung lalu diulang dengan arah itu.
+  const trx = out.filter(t => t.nominal > 0)
+  if (trx.filter(t => t.tanda === 'D').length >= 5 && !trx.some(t => t.tanda === 'K')) {
+    for (const t of trx) if (!t.tanda) t.arah = 'K'
+    let s = info.saldoAwal
+    for (const t of trx) {
+      if (t.saldoHitung) delete t.saldo
+      if (t.saldo != null) { s = t.saldo; continue }
+      if (s != null) { s = Math.round((s + (t.arah === 'K' ? t.nominal : -t.nominal)) * 100) / 100; t.saldo = s; t.saldoHitung = true }
+    }
+  }
+  for (const t of trx) delete t.tanda
+  return { trx, info }
 }
 // Buang nominal berformat dan pengulangan mentah ("15000000.00") dari keterangan.
 const hapusNominal = s => String(s).replace(NOMINAL_RX, ' ').replace(/(?<![\w/])\d{4,}[.,]\d{2}(?![\w/])/g, ' ')
