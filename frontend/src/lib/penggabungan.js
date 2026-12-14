@@ -1014,6 +1014,19 @@ export function lembarPax(hasil, pendapatan, hpp, opsi = {}) {
 //   dari pembayaran sebelum tanggal keberangkatan sebesar pax x harga umroh (harga >= HPP per pax + selisih).
 //   Pembayaran pendapatan satu nama tetap masuk satu keberangkatan.
 export function susunDariHpp(P, H, opsi = {}) {
+  // Bila ada keberangkatan yang pendapatannya tidak cukup, nama HPP kecil dikeluarkan bertahap (batas total per nama
+  // naik: Rp50 juta, Rp100 juta, ...) supaya keberangkatan lebih sedikit tapi semuanya berpendapatan (permintaan
+  // tim 14 Des 2026, contoh PT Kasab Jaya).
+  const kosong = h => h.keberangkatan.filter(k => k.tanpaPendapatan).length
+  let terbaik = susunDariHppBatas(P, H, opsi, 0)
+  for (const batas of [50e6, 100e6, 150e6, 200e6]) {
+    if (!kosong(terbaik)) break
+    const h = susunDariHppBatas(P, H, opsi, batas)
+    if (kosong(h) < kosong(terbaik) || (kosong(h) === kosong(terbaik) && h.total.pendapatan > terbaik.total.pendapatan)) terbaik = h
+  }
+  return terbaik
+}
+function susunDariHppBatas(P, H, opsi, batasNama) {
   const a = { ...PAX, ...opsi }, K = Math.max(1, Math.round(Number(opsi.jumlahKeberangkatan)) || 3)
   const persen = Number(a.persen) || 0
   const target = { pendapatan: (Number(opsi.totalPendapatan) || 0) * persen / 100, hpp: (Number(opsi.totalHpp) || 0) * persen / 100 }
@@ -1031,6 +1044,7 @@ export function susunDariHpp(P, H, opsi = {}) {
   const grup = []
   for (const g of per.values()) {
     if (g.total < a.hargaMin) { tidakDipakai.push({ nama: g.nama, total: g.total, alasan: 'di bawah harga paket umroh' }); continue }
+    if (g.total < batasNama) { tidakDipakai.push({ nama: g.nama, total: g.total, alasan: `di bawah ${rupiah(batasNama)}, dikurangi supaya pendapatan cukup` }); continue }
     const akhir = g.rows.reduce((x, r) => (hariKe(r.tgl) > hariKe(x.tgl) ? r : x))
     const hari = Number(String(akhir.tgl).split('/')[0]) || 0
     grup.push({ ...g, akhir, siap: bulanKe(akhir.tgl) + (hari <= HARI_AWAL ? 0 : 1) })
