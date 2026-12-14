@@ -188,7 +188,7 @@ describe('susun dari HPP', () => {
   it('satu nama utuh ke satu keberangkatan, sesudah pembayaran terakhir', () => {
     const r = susunDariHpp(P, H, { jumlahKeberangkatan: 2 })
     expect(r.keberangkatan.map(k => k.tanggal)).toEqual(['30/04/2025', '31/07/2025'])
-    expect(r.keberangkatan[0].nama).toBe('28 April 2025')
+    expect(r.keberangkatan[0].nama).toBe('30 April 2025')
     expect(r.keberangkatan[0].hpp.filter(x => x.nama === 'Vendor Visa A')).toHaveLength(2)
     expect(r.keberangkatan[0].totalHpp).toBe(640_000_000)
     expect(r.keberangkatan[0].pendapatan.every(x => x.tgl.endsWith('/03/2025'))).toBe(true)
