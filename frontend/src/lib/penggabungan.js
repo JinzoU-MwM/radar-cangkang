@@ -1027,7 +1027,7 @@ export function susunDariHpp(P, H, opsi = {}) {
   return terbaik
 }
 function susunDariHppBatas(P, H, opsi, batasNama) {
-  const a = { ...PAX, ...opsi }, K = Math.max(1, Math.round(Number(opsi.jumlahKeberangkatan)) || 3)
+  const a = { ...PAX, ...opsi }
   const persen = Number(a.persen) || 0
   const target = { pendapatan: (Number(opsi.totalPendapatan) || 0) * persen / 100, hpp: (Number(opsi.totalHpp) || 0) * persen / 100 }
   const desemberLewat = r => { const [d, m] = String(r.tgl).split('/').map(Number); return m === 12 && d > (opsi.akhirDesember ?? 15) }
@@ -1054,65 +1054,38 @@ function susunDariHppBatas(P, H, opsi, batasNama) {
       grup.push({ nama: g.nama, rows: [r], total: r.nominal, siap: bulanKe(r.tgl) + (hari <= HARI_AWAL ? 0 : 1) })
     }
   }
-  const minHpp = a.paxMin * a.hppMin, jarak = Number(opsi.jarakBulan) >= 0 && opsi.jarakBulan !== '' && opsi.jarakBulan != null ? Number(opsi.jarakBulan) : 3
-  // Pembayaran satu nama dihitung utuh pada tanggal pembayaran terakhirnya (tidak dipecah ke keberangkatan lain).
-  const Pok = satukanNama((P || []).filter(r => r.nominal > 0), Infinity)
-  const pendSebelum = b => { const t = b % 12 === 11 ? Date.UTC(Math.floor(b / 12), 11, 16) / 864e5 : Date.UTC(Math.floor(b / 12), b % 12, 28) / 864e5
-    return Pok.reduce((s, r) => s + (hariKe(r.tgl) < t ? r.nominal : 0), 0) }
-  const calon = [...new Set(grup.map(g => g.siap))].sort((x, y) => x - y)
-  // Semua kombinasi K bulan dari bulan siap: tiap nama ke keberangkatan terdekat sesudah siap.
-  let terbaik = null
-  const coba = bulan => {
-    const isi = bulan.map(() => [])
-    // Pembayaran HPP paling lama JARAK bulan sebelum keberangkatannya; yang lebih lama tidak dipakai.
-    for (const g of grup) { const i = bulan.findIndex(b => b >= g.siap); if (i >= 0 && bulan[i] - g.siap <= jarak) isi[i].push(g) }
-    const tot = isi.map(x => x.reduce((s, g) => s + g.total, 0))
-    if (tot.some(t => t < minHpp)) return
-    // Pendapatan yang sudah masuk sebelum tiap keberangkatan harus cukup menutup HPP keberangkatan itu dan yang
-    // sebelumnya (perkiraan: HPP + selisih per pax), supaya keberangkatan awal tidak kosong pendapatannya.
-    let perlu = 0
-    for (let i = 0; i < bulan.length; i++) { perlu += tot[i] * (1 + a.selisih / a.hppMaks); if (pendSebelum(bulan[i]) < perlu) return }
-    const pakai = tot.reduce((s, t) => s + t, 0), maks = Math.max(...tot)
-    semuaCoba.push({ bulan, isi, pakai, maks })
-  }
-  const semuaCoba = []
-  const pilih = (mulai, sisa, acc) => {
-    if (!sisa) return coba(acc)
-    for (let i = mulai; i <= calon.length - sisa; i++) pilih(i + 1, sisa - 1, [...acc, calon[i]])
-  }
-  // Susunan bulan diurutkan (HPP terpakai terbanyak, lalu paling seimbang); beberapa teratas dicoba langsung dengan
-  // pemasangan pendapatan, dipilih yang semua keberangkatannya mendapat pendapatan.
-  let hasilP = null
-  for (let k = Math.min(K, calon.length); k >= 1 && !terbaik; k--) {
-    semuaCoba.length = 0
-    pilih(0, k, [])
-    semuaCoba.sort((x, y) => y.pakai - x.pakai || x.maks - y.maks)
-    // Bulan yang ternyata kosong pendapatannya untuk keberangkatan ke-i (dengan bulan sebelumnya sama) dilewati.
-    const gagal = new Set(), kunciAwal = (c, i) => c.bulan.slice(0, i + 1).join(',')
-    let dicoba = 0
-    for (const c of semuaCoba) {
-      if (dicoba >= 30) break
-      if (c.bulan.some((_, i) => gagal.has(kunciAwal(c, i)))) continue
-      dicoba++
-      const br = c.bulan.map((b, i) => ({ bulan: b, nama: [...new Set(c.isi[i].map(g => g.nama))].join(', '), hpp: c.isi[i].flatMap(g => g.rows) }))
-      const hp = pasangPendapatan(br, P, opsi), kosong = hp.keberangkatan.filter(x => x.tanpaPendapatan).length
-      hp.keberangkatan.forEach((x, i) => { if (x.tanpaPendapatan) gagal.add(kunciAwal(c, i)) })
-      if (!hasilP || kosong < hasilP.kosong || (kosong === hasilP.kosong && hp.total.pendapatan > hasilP.hp.total.pendapatan)) { hasilP = { hp, kosong }; terbaik = c }
-      if (!kosong) break
+  const minHpp = a.paxMin * a.hppMin
+  // Bulan demi bulan (permintaan tim 14 Des 2026): pembayaran HPP dipakai keberangkatan bulan sesudahnya. Bila
+  // belum cukup untuk minimal pax, atau pendapatannya belum ketemu, sisanya bergulir ke bulan berikutnya; tidak
+  // ditahan sampai akhir tahun selama bulan sebelumnya bisa berangkat. Pendapatan yang terpakai tidak dipakai lagi.
+  const keberangkatan = []
+  let antre = [], Psisa = (P || []).filter(r => r.nominal > 0)
+  const bulanSiap = grup.map(g => g.siap)
+  for (let b = Math.min(...bulanSiap); grup.length && b <= Math.max(...bulanSiap); b++) {
+    antre.push(...grup.filter(g => g.siap === b))
+    // Pembayaran HPP yang sudah lebih dari 3 bulan menunggu tidak dipakai (jamaah tidak membayar jauh sebelum berangkat).
+    for (const g of antre.filter(g => b - g.siap > 3)) tidakDipakai.push({ nama: g.nama, total: g.total, alasan: 'lebih dari 3 bulan sebelum keberangkatan' })
+    antre = antre.filter(g => b - g.siap <= 3)
+    if (antre.reduce((s, g) => s + g.total, 0) < minHpp) continue
+    // Pendapatan belum cukup untuk seluruh antrean: coba dengan pembayaran HPP paling awal saja (yang terbaru
+    // bergulir ke bulan berikutnya), dikurangi bertahap sampai batas minimal pax.
+    antre.sort((x, y) => hariKe(x.rows[0].tgl) - hariKe(y.rows[0].tgl))
+    let k = null, ambil = 0
+    const langkah = Math.max(1, Math.ceil(antre.length / 8))
+    for (let n = antre.length; n > 0 && !k; n -= langkah) {
+      const isi = antre.slice(0, n)
+      if (isi.reduce((s, g) => s + g.total, 0) < minHpp) break
+      const br = [{ bulan: b, nama: [...new Set(isi.map(g => g.nama))].join(', '), hpp: isi.flatMap(g => g.rows) }]
+      const c = pasangPendapatan(br, Psisa, opsi).keberangkatan[0]
+      if (c && !c.tanpaPendapatan) { k = c; ambil = n }
     }
+    if (!k) continue
+    keberangkatan.push(k); antre = antre.slice(ambil)
+    const pakaiP = new Set(k.pendapatan); Psisa = Psisa.filter(r => !pakaiP.has(r))
   }
-  if (terbaik) {
-    const dipakai = new Set(terbaik.isi.flat())
-    const sisa = new Map(); for (const g of grup) if (!dipakai.has(g)) sisa.set(g.nama, (sisa.get(g.nama) || 0) + g.total)
-    for (const [nama, total] of sisa) tidakDipakai.push({ nama, total, alasan: 'tidak masuk keberangkatan' })
-  }
-  // Keberangkatan yang tetap tanpa pendapatan dibuang; HPP-nya dicatat tidak dipakai.
-  const hp = hasilP ? hasilP.hp : pasangPendapatan([], P, opsi)
-  for (const k of hp.keberangkatan.filter(x => x.tanpaPendapatan)) {
-    const per = new Map(); for (const r of k.hpp) per.set(r.nama, (per.get(r.nama) || 0) + r.nominal)
-    for (const [nama, total] of per) tidakDipakai.push({ nama, total, alasan: `keberangkatan ${k.tanggal} dibatalkan: pendapatan sebelum tanggal itu tidak cukup` })
-  }
-  const keberangkatan = hp.keberangkatan.filter(x => !x.tanpaPendapatan)
+  const sisa = new Map(); for (const g of antre) sisa.set(g.nama, (sisa.get(g.nama) || 0) + g.total)
+  for (const [nama, total] of sisa) tidakDipakai.push({ nama, total, alasan: 'sisa akhir tahun: belum cukup untuk keberangkatan atau pendapatan sebelum tanggalnya tidak cukup' })
+  const hp = pasangPendapatan([], P, opsi)
   const total = { pendapatan: keberangkatan.reduce((s, x) => s + x.totalPendapatan, 0), hpp: keberangkatan.reduce((s, x) => s + x.totalHpp, 0) }
   return { ...hp, keberangkatan, total, capai: { pendapatan: hp.target.pendapatan > 0 ? total.pendapatan >= hp.target.pendapatan : null, hpp: hp.target.hpp > 0 ? total.hpp >= hp.target.hpp : null }, tidakDipakai }
 }

@@ -341,7 +341,6 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
         </div>
       </details>
       <label class="small"><input v-model="dariHpp" type="checkbox"> Susun dari HPP per nama, pendapatan mengikuti: semua pembayaran satu nama masuk satu keberangkatan</label>
-      <label v-if="dariHpp" class="small">Jumlah keberangkatan <input v-model.number="jumlahBerangkat" type="number" min="1" max="12" class="kecil" aria-label="Jumlah keberangkatan"></label>
       <label v-if="!dariHpp" class="small"><input v-model="hanyaHpp" type="checkbox"> Susun dari HPP saja (pendapatan dicocokkan belakangan)</label>
       <label v-if="!dariHpp" class="small"><input v-model="perNama" type="checkbox"> HPP dikelompokkan per nama di transaksi (agen): tiap keberangkatan dari satu nama, harga per pax sesuai jenisnya</label>
       <template v-if="perNama && !dariHpp && daftarNama.length">
