@@ -435,8 +435,11 @@ function halaman(doc, inv, isian, y0, t, L, bawah = BAWAH) {
   teks(doc, 'TOTAL PEMBAYARAN', xL, y + 6.5, { size: 9.5, bold: true, color: warnaTotal })
   teks(doc, rp(inv.total), KANAN - 2, y + 6.5, { size: 10.5, bold: true, color: warnaTotal, align: 'right' })
   y += 20
-  teks(doc, 'Hormat kami,', KANAN - 2, y, { size: 10, bold: true, align: 'right' })
-  if (isian.hormat) teks(doc, isian.hormat, KANAN - 2, y + 22, { size: 10, bold: true, align: 'right' })
+  // "Hormat kami," hanya tampil bila nama perusahaan diisi.
+  if (String(isian.hormat || '').trim()) {
+    teks(doc, 'Hormat kami,', KANAN - 2, y, { size: 10, bold: true, align: 'right' })
+    teks(doc, isian.hormat, KANAN - 2, y + 22, { size: 10, bold: true, align: 'right' })
+  }
 }
 
 export const invoicePdfName = daftar => (daftar.length === 1
