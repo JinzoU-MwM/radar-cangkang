@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { susunPax, lembarPax, bulanKe, lapkeuDariExcel, invoiceDariKotak, namaHpp, trxDariExcel, PAX, PAX_JENIS, invoicePax } from '../penggabungan.js'
+import { susunPax, lembarPax, bulanKe, lapkeuDariExcel, invoiceDariKotak, namaHpp, trxDariExcel, PAX, PAX_JENIS, invoicePax, satukanNama } from '../penggabungan.js'
 
 // Data fiktif: tiga bulan pembayaran, keberangkatan disusun di bulan sesudahnya.
 const P = [['10/01/2026', 150_000_000], ['20/01/2026', 170_000_000], ['05/02/2026', 200_000_000], ['18/02/2026', 130_000_000], ['03/03/2026', 12_345_678]]
@@ -156,5 +156,18 @@ describe('bayar awal bulan', () => {
   it('transaksi tunggal di bulan keberangkatan tidak dipakai', () => {
     const r = susunPax([t('05/03/2025', 300_000_000, 'Jamaah B')], [t('20/02/2025', 280_000_000, 'Agen')], {})
     expect(r.keberangkatan).toHaveLength(0)
+  })
+})
+
+describe('nama mirip disatukan', () => {
+  const t = (tgl, nominal, nama) => ({ tgl, nominal, ket: '', nama })
+  it('kata pembayaran (DP, pelunasan) tidak membedakan nama', () => {
+    const u = satukanNama([t('10/01/2025', 100, 'ROIS MAHFUD DP'), t('10/02/2025', 200, 'ROIS MAHFUD Pelunasan')])
+    expect(u).toHaveLength(1); expect(u[0].nominal).toBe(300)
+  })
+  it('nama terpotong dan nama dengan kata tambahan dianggap satu pembayar', () => {
+    const u = satukanNama([t('10/01/2025', 100, 'SITI AMINAH BIN'), t('10/02/2025', 200, 'Siti Aminah Binti Abdul'), t('03/03/2025', 300, 'BUDI SANTOSO'), t('04/03/2025', 400, 'BUDI SANTOSO DP UMROH'), t('05/03/2025', 500, 'Lain')])
+    expect(u.filter(x => x.isi).map(x => x.nominal).sort((a, b) => a - b)).toEqual([300, 700])
+    expect(u).toHaveLength(3)
   })
 })
