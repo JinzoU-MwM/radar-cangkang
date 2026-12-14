@@ -3,7 +3,7 @@
 // pendapatan per bank dari Excel hasil sampling (unduhan tab Rekening Koran) atau langsung dari hasil tab itu.
 // Logika di lib/penggabungan.js. Hasil: tabel per keberangkatan, Excel "Hasil penggabungan" (sel Credit diwarnai per
 // keberangkatan, kotak ringkasan di kanan), dan kiriman ke tab Invoice. Data tetap di browser.
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { AKSEN_TERIMA } from '../lib/bacaBerkas.js'
 import { rupiah, xlsxDariLembar, WARNA_XL, bacaCsv, parseAngka, SAMPLING, POLA_BULAT } from '../lib/rekeningKoran.js'
 import { GABUNG, invoiceGabung, namaGrup, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, bacaRekap, totalRekap, teksDariTabel, teksDariPdf, trxDariExcel, trxDariHasil, JENIS, PAX, PAX_JENIS, JENIS_PAX, namaHpp, susunPax, lembarPax, invoicePax, lapkeuDariExcel, daftarBank, gabungKeberangkatan, lembarGabung, warnaKeberangkatan, keteranganStatus, tanggalNama, STATUS, kelompokKurang, cobaPilih } from '../lib/penggabungan.js'
@@ -283,7 +283,15 @@ const warnaPax = i => ({ background: '#' + WARNA_XL[i % WARNA_XL.length].slice(2
 const isiExcel = () => xlsxDariLembar(lembarGabung(hasilGabung.value, trxPakai.value, { ...aturanPakai.value, jenis: jenis.value, totalPendapatan: parseAngka(totalPendapatan.value), persenSampel: pakaiSampel.value ? persenSampel.value : 0 }))
 // Untuk tab "Unduh semua dokumen": Excel hasil Pendapatan (null bila belum dihitung) dan Excel rekening koran yang
 // diunggah di sini (dipakai bila tab Rekening Koran tidak punya hasil).
-defineExpose({ dokumen: () => ({ hasil: versi.value === 'pax' ? (hasilPax.value?.keberangkatan.length ? isiExcelPax() : null) : hasilGabung.value.length ? isiExcel() : null, unggahan: sumber.value === 'excel' ? berkasUnggah : null }) })
+// Tombol "Buat otomatis" di tab Rekening Koran: versi 2, sumber rekening koran, susun dari HPP per nama, lalu
+// Excel Pendapatan & HPP per keberangkatan langsung diunduh.
+async function otomatis() {
+  versi.value = 'pax'; sumber.value = 'tab'; dariHpp.value = true; err.value = ''
+  await nextTick()
+  if (!trx.value.length || !trxHpp.value.length) { err.value = 'Hasil rekening koran belum berisi pendapatan dan HPP.'; return }
+  proses(h => { hasilPax.value = h; if (h.keberangkatan.length) unduhPax(); else err.value = 'Belum ada keberangkatan yang bisa disusun dari HPP dan pendapatan ini.' })
+}
+defineExpose({ otomatis, dokumen: () => ({ hasil: versi.value === 'pax' ? (hasilPax.value?.keberangkatan.length ? isiExcelPax() : null) : hasilGabung.value.length ? isiExcel() : null, unggahan: sumber.value === 'excel' ? berkasUnggah : null }) })
 function unduh() {
   const blob = new Blob([isiExcel()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
   const a = document.createElement('a')
