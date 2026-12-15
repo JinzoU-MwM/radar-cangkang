@@ -139,7 +139,7 @@ export const JENIS = {
 const jenisDari = j => JENIS[j] || JENIS.pendapatan
 // Excel dari luar (atau buatan versi lama) bisa masih memuat setoran tunai, refund, pindah buku, atau transaksi haji;
 // semuanya tidak dimasukkan, sama seperti saringan tab Rekening Koran.
-const KET_DIBUANG = new Set(['setoran tunai', 'pindah buku', 'refund', 'haji'])
+const KET_DIBUANG = new Set(['setoran tunai', 'pindah buku', 'refund', 'pinjaman', 'haji'])
 const dibuangKet = ket => KET_DIBUANG.has(alasanBuang({ ket: String(ket ?? ''), arah: 'K', nominal: 1 }, { dari: '', sampai: '', akhirDesember: 31 }))
 export function trxDariExcel(sheets, jenis = 'pendapatan') {
   const J = jenisDari(jenis)
@@ -160,7 +160,7 @@ export function trxDariExcel(sheets, jenis = 'pendapatan') {
       const tgl = tglSel(r?.[kT])
       const nominal = typeof r?.[kN] === 'number' ? r[kN] : parseAngka(String(r?.[kN] ?? ''))
       if (!tgl || !(nominal > 0)) continue
-      if (dibuangKet(kR >= 0 ? r[kR] : '')) continue
+      if (dibuangKet(`${kR >= 0 ? r[kR] ?? '' : ''} ${kM >= 0 ? r[kM] ?? '' : ''}`)) continue
       hasil.push({ tgl, nominal, ket: kR >= 0 ? String(r[kR] ?? '') : '', bank, judulBank: judul, sheet: s.sheet,
         kategori: kK >= 0 ? String(r[kK] ?? '') : '', nama: kM >= 0 ? String(r[kM] ?? '') : '' })
     }
@@ -170,7 +170,7 @@ export function trxDariExcel(sheets, jenis = 'pendapatan') {
 
 // Transaksi pendapatan dari hasil tab Rekening Koran (tanpa unduh Excel).
 // Hasil tab Rekening Koran juga disaring ulang: setoran tunai, refund, pindah buku, haji tidak pernah masuk.
-export function trxDariHasil(...arg) { return trxDariHasilMentah(...arg).filter(r => !dibuangKet(r.ket)) }
+export function trxDariHasil(...arg) { return trxDariHasilMentah(...arg).filter(r => !dibuangKet(`${r.ket || ''} ${r.nama || ''}`)) }
 function trxDariHasilMentah(hasil, jenis = 'pendapatan') {
   const J = jenisDari(jenis)
   return beriId((hasil?.[J.rows]?.rows || []).map(r => {
@@ -1250,11 +1250,21 @@ function susunDariHppBatas(P, H, opsi, batasNama) {
     // Jamaah perorangan: satu nama selalu satu keberangkatan, siap sesudah pembayaran terakhirnya (permintaan tim
     // 15 Des 2026). Vendor/badan usaha (agen, hotel, tiket) diisi per pembayaran urut tanggal seperti sebelumnya.
     const siapDari = r => bulanKe(r.tgl) + ((Number(String(r.tgl).split('/')[0]) || 0) <= HARI_AWAL ? 0 : 1)
+    // Jamaah yang membayar beberapa kali dan cukup untuk satu keberangkatan: semua pembayarannya satu keberangkatan.
+    // Tanggal: hari kerja terakhir bulan pembayaran terakhir (contoh tim 15 Des 2026: lunas 25/08 berangkat 29/08);
+    // bila pembayaran terakhir sudah lewat hari itu, bulan berikutnya. Desember seminggu sesudah pembayaran terakhir
+    // (paling lambat tanggal 20).
+    if (opsi.namaUtuh !== 'tidak' && perorangan(g.rows) && g.rows.length >= 2 && g.total >= a.paxMin * a.hppMin) {
+      const akhir = g.rows.reduce((x, r) => (hariKe(r.tgl) > hariKe(x.tgl) ? r : x))
+      const bA = bulanKe(akhir.tgl)
+      const tgl = tanggalPasti(hariKe(tanggalBerangkat(bA)) > hariKe(akhir.tgl) || bA % 12 === 11 ? bA : bA + 1, akhir.tgl)
+      pasti.set(`${g.nama}#${tgl}`, { rows: g.rows, tgl, utuh: true })
+      continue
+    }
     const rentang = bulanKe(g.rows.reduce((x, r) => (hariKe(r.tgl) > hariKe(x.tgl) ? r : x)).tgl) - bulanKe(g.rows.reduce((x, r) => (hariKe(r.tgl) < hariKe(x.tgl) ? r : x)).tgl)
-    // Jamaah yang membayar dalam rentang 3 bulan selalu utuh satu keberangkatan. Yang membayar lebih lama (mis. pembayaran
-    // HPP sepanjang tahun ke satu nama) dibagi per pembayaran; kalau dipaksa utuh, keberangkatannya jatuh di akhir tahun
-    // tanpa pendapatan 3 bulan sebelumnya, dan hasilnya bisa kosong sama sekali (data uji 15 Des 2026).
-    const utuh = opsi.namaUtuh === 'semua' ? true : opsi.namaUtuh === 'tidak' ? false : rentang < 3
+    // Jamaah perorangan selalu utuh satu keberangkatan (pilihan tim 15 Des 2026); yang kecil masuk keberangkatan bulan
+    // sesudah pembayaran terakhirnya bersama nama lain.
+    const utuh = opsi.namaUtuh !== 'tidak'
     if (perorangan(g.rows) && utuh) {
       const akhir = g.rows.reduce((x, r) => (hariKe(r.tgl) > hariKe(x.tgl) ? r : x))
       grup.push({ nama: g.nama, rows: g.rows, total: g.total, siap: siapDari(akhir) })
@@ -1267,10 +1277,16 @@ function susunDariHppBatas(P, H, opsi, batasNama) {
   const keberangkatan = []
   let antre = [], Psisa = (P || []).filter(r => r.nominal > 0)
   const kPasti = []
-  for (const p of [...pasti.values()].sort((x, y) => hariKe(x.tgl) - hariKe(y.tgl))) {
+  const cadangan = [...pasti.values()].filter(p => p.utuh).flatMap(p => p.rows)
+  // Keberangkatan satu nama utuh dipasangkan lebih dulu, yang HPP-nya terbesar duluan (paling sulit dicarikan
+  // pendapatan), baru yang bertanggal dari keterangan.
+  const totalRows = p => p.rows.reduce((x, r) => x + r.nominal, 0)
+  for (const p of [...pasti.values()].sort((x, y) => (y.utuh ? 1 : 0) - (x.utuh ? 1 : 0) || (x.utuh ? totalRows(y) - totalRows(x) : 0) || hariKe(x.tgl) - hariKe(y.tgl))) {
     const br = [{ bulan: bulanKe(p.tgl), tanggal: p.tgl, nama: [...new Set(p.rows.map(r => r.nama || namaPihak(r.ket || '')))].join(', '), hpp: p.rows }]
-    const c = pasangPendapatan(br, Psisa, { ...opsi, paxMin: 1 }).keberangkatan[0]
+    // Satu nama utuh tidak dibatasi 45 pax ("tidak ada batas selama nama sama", 15 Des 2026): pax mengikuti rentang HPP per pax.
+    const c = pasangPendapatan(br, Psisa, { ...opsi, paxMin: 1, cadangan, ...(p.utuh ? { paxMaks: Infinity } : {}) }).keberangkatan[0]
     if (!c) continue
+    if (p.utuh && c.tanpaPendapatan) { tidakDipakai.push({ nama: br[0].nama, total: c.totalHpp, alasan: 'pendapatan tidak cukup untuk keberangkatan nama ini' }); continue }
     c.dariRemark = true; kPasti.push(c)
     if (!c.tanpaPendapatan) { const u = new Set(c.pendapatan); Psisa = Psisa.filter(r => !u.has(r)) }
   }
@@ -1304,7 +1320,7 @@ function susunDariHppBatas(P, H, opsi, batasNama) {
       if (isi.reduce((s, g) => s + g.total, 0) < minHpp) break
       if (isi.reduce((s, g) => s + g.total, 0) > maksHpp) continue
       const br = [{ bulan: b, kunci: kunciCalon, nama: [...new Set(isi.map(g => g.nama))].join(', '), hpp: isi.flatMap(g => g.rows) }]
-      const c = pasangPendapatan(br, Psisa, { ...opsi, paxMaks: paxMaksPakai }).keberangkatan[0]
+      const c = pasangPendapatan(br, Psisa, { ...opsi, paxMaks: paxMaksPakai, cadangan }).keberangkatan[0]
       if (c && !c.tanpaPendapatan) { k = c; ambil = n }
     }
     if (!k) continue
@@ -1382,7 +1398,12 @@ function susunDariHppBatas(P, H, opsi, batasNama) {
   }
   tempelNamaSama(keberangkatan, P, Hok, { ...a, totalPendapatan: opsi.totalPendapatan }, tidakDipakai)
   // Kunci tidak dinomori ulang setelah diurutkan, supaya pax yang diketik di tabel tetap mengenai keberangkatan yang sama.
-  keberangkatan.forEach((k, idx) => { if (!k.kunci || k.dariRemark) k.kunci = k.dariRemark ? `${k.bulan}-t${k.tanggal}` : `${k.bulan}-${idx}` })
+  const kunciAda = new Set()
+  keberangkatan.forEach((k, idx) => {
+    if (!k.kunci || k.dariRemark) k.kunci = k.dariRemark ? `${k.bulan}-t${k.tanggal}` : `${k.bulan}-${idx}`
+    if (kunciAda.has(k.kunci)) k.kunci = `${k.kunci}-${idx}` // dua keberangkatan di tanggal yang sama
+    kunciAda.add(k.kunci)
+  })
   const sisa = new Map(); for (const g of antre) sisa.set(g.nama, (sisa.get(g.nama) || 0) + g.total)
   for (const [nama, total] of sisa) tidakDipakai.push({ nama, total, alasan: 'sisa akhir tahun: belum cukup untuk keberangkatan atau pendapatan sebelum tanggalnya tidak cukup' })
   const hp = pasangPendapatan([], P, opsi)
@@ -1448,7 +1469,11 @@ export function pasangPendapatan(berangkat, P, opsi = {}) {
       const d = data[k]
       // Pembayaran (terakhir) jamaah paling lama 3 bulan sebelum keberangkatan: Januari untuk Februari–April, bukan Mei.
       // Nama yang membayar berbulan-bulan tetap satu keberangkatan sesudah pembayaran terakhirnya.
-      const pool = units.filter(u => !pakai.has(u) && hariKe(u.tgl) < d.hari && d.hari - hariKe(u.tgl) <= jarakBayar)
+      // Nama pendapatan yang sama dengan nama di HPP keberangkatan ini tidak dibatasi jaraknya (permintaan tim 15 Des 2026).
+      // Pendapatan atas nama jamaah HPP utuh (opsi.cadangan) hanya untuk keberangkatan nama itu sendiri.
+      const milikSendiri = u => (d.x.hpp || []).some(h => samaNama(h, u))
+      const pool = units.filter(u => !pakai.has(u) && hariKe(u.tgl) < d.hari && (d.hari - hariKe(u.tgl) <= jarakBayar || milikSendiri(u))
+        && (!opsi.cadangan?.length || milikSendiri(u) || !opsi.cadangan.some(h => samaNama(h, u))))
       const sisaK = urutan.length - pil.filter(Boolean).length
       const bag = Math.max(0, target.pendapatan - pil.reduce((t, c) => t + (c ? c.n * c.h - c.diskon : 0), 0)) / Math.max(1, sisaK)
       const j = jangkauan(pool, [10_000, 1_000], d.daftarN.reduce((m, n) => Math.max(m, n), 0) * a.hargaMaks, urut(d))
@@ -1632,4 +1657,16 @@ export function cekTransferSendiri(trx, namaPt) {
     return false
   }
   return (trx || []).filter(r => cocok(r.nama) || cocok(r.ket))
+}
+
+// Ringkasan hasil susun dari HPP, urut seperti alur tim (15 Des 2026): HPP dulu (pembayaran terakhir, keberangkatan,
+// total, pax), lalu pendapatan untuk keberangkatan yang sama. Keberangkatan tanpa pendapatan tidak ikut.
+export function ringkasKeberangkatan(keberangkatan) {
+  const akhir = rows => rows.reduce((m, r) => (!m || hariKe(r.tgl) > hariKe(m) ? r.tgl : m), '')
+  const baris = (keberangkatan || []).filter(k => !k.tanpaPendapatan && k.pax > 0)
+  const sisi = (rows, total, k) => ({ akhir: akhir(rows || []), keberangkatan: k.tanggal || tanggalBerangkat(k.bulan), total, pax: k.pax })
+  return {
+    hpp: baris.map(k => sisi(k.hpp, k.totalHpp, k)),
+    pendapatan: baris.map(k => sisi(k.pendapatan, k.totalPendapatan, k)),
+  }
 }

@@ -32,3 +32,19 @@ describe('pembacaan rekening koran: kasus pinggir', () => {
     expect(betulTahun(trx, { dari: '01/12/2024', sampai: '31/12/2024' })).toBe(trx)
   })
 })
+
+describe('pinjaman tidak masuk sampel', () => {
+  it('angsuran, perpanjangan akad, dan pencairan pinjaman dibuang', () => {
+    expect(alasanBuang({ ket: 'ANGSURAN PINJMN PT CONTOH WISATA', arah: 'D', nominal: 25_000_000 })).toBe('pinjaman')
+    expect(alasanBuang({ ket: 'AKAD PRPJGN PT CONTOH WISATA', arah: 'D', nominal: 20_000_000 })).toBe('pinjaman')
+    expect(alasanBuang({ ket: 'PENCAIRAN KREDIT MODAL KERJA', arah: 'K', nominal: 500_000_000 })).toBe('pinjaman')
+    expect(alasanBuang({ ket: 'TRANSFER DARI ANI PELUNASAN UMROH', arah: 'K', nominal: 30_000_000 })).not.toBe('pinjaman')
+  })
+})
+
+describe('setoran teller BRI', () => {
+  it('TUNAI ; ESB dan catatan lain ; ESB dibuang sebagai setoran tunai', () => {
+    expect(alasanBuang({ ket: 'TUNAI ; ESB:INDS:0002800D:abc123 1234567', arah: 'K', nominal: 200_000_000 })).toBe('setoran tunai')
+    expect(alasanBuang({ ket: 'Usaha ; ESB:INDS:0002800D:def456 7654321', arah: 'K', nominal: 175_000_000 })).toBe('setoran tunai')
+  })
+})

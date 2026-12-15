@@ -175,7 +175,7 @@ describe('nama mirip disatukan', () => {
 })
 
 describe('susun dari HPP', () => {
-  const t = (tgl, nominal, nama) => ({ tgl, nominal, nama, ket: nama })
+  const t = (tgl, nominal, nama) => ({ tgl, nominal, nama, ket: nama, kategori: /^(Jamaah|Jemaah)/.test(nama) ? 'perorangan' : 'vendor' })
   const H = [
     t('05/02/2025', 200_000_000, 'Vendor Visa A'), t('20/03/2025', 130_000_000, 'Vendor Visa A'),
     t('10/04/2025', 310_000_000, 'Tiket B'),
