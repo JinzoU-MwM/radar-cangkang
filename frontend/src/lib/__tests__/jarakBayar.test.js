@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { susunDariHpp, tanggalPasti, ringkasKeberangkatan, potongNama, susunPotongNama } from '../penggabungan.js'
 
-// Data fiktif: aturan 15 Des 2026 — jamaah satu nama utuh, pembayaran paling lama 3 bulan sebelum berangkat.
+// Data fiktif: aturan 15 Des 2026 — jamaah satu nama utuh, pendapatan nama lain paling lama 6 bulan sebelum berangkat.
 const t = (tgl, nominal, nama, kategori = 'perorangan') => ({ tgl, nominal, nama, kategori, ket: `Transfer ${nama}` })
 describe('jarak bayar dan nama jamaah utuh', () => {
-  it('pembayaran Januari tidak dipakai untuk keberangkatan Mei', () => {
-    const H = [t('10/04/2026', 300_000_000, 'Vendor Visa', 'vendor')]
+  it('pembayaran Januari tidak dipakai untuk keberangkatan Agustus', () => {
+    const H = [t('10/08/2026', 300_000_000, 'Vendor Visa', 'vendor')]
     const P = Array.from({ length: 10 }, (_, i) => t(`${String(i + 5).padStart(2, '0')}/01/2026`, 32_000_000, `Jamaah ${i}`))
     const r = susunDariHpp(P, H, {})
     for (const k of r.keberangkatan) expect(k.pendapatan || []).toHaveLength(0)
@@ -88,5 +88,17 @@ describe('potongan per nama (contoh tim, data fiktif)', () => {
     expect(k.hpp).toHaveLength(3)
     const m = (k.totalPendapatan - k.totalHpp) / k.pax
     expect(m).toBeGreaterThanOrEqual(2_000_000); expect(m).toBeLessThanOrEqual(3_000_000)
+  })
+})
+
+describe('pendapatan rekening PT dipakai per transaksi (data fiktif)', () => {
+  it('transfer PTFIKTIFWISA tidak digabung jadi satu gumpalan', () => {
+    const t = (tgl, nominal, nama, kategori = 'perorangan') => ({ tgl, nominal, nama, ket: nama, kategori })
+    // HPP 470 jt (16 pax): butuh pendapatan ±Rp500 jt; digabung utuh PTFIKTIFWISA Rp750 jt tidak muat.
+    const H = [t('20/01/2025', 330_000_000, 'Agen Contoh', 'vendor'), t('05/02/2025', 140_000_000, 'Agen Contoh', 'vendor')]
+    const P = [t('11/01/2025', 250_000_000, 'PTFIKTIFWISA'), t('12/01/2025', 250_000_000, 'PTFIKTIFWISA'), t('16/01/2025', 250_000_000, 'PTFIKTIFWISA')]
+    const h = susunPotongNama(P, H, {})
+    expect(h.keberangkatan).toHaveLength(1)
+    expect(h.keberangkatan[0].pendapatan.length).toBeGreaterThanOrEqual(2)
   })
 })

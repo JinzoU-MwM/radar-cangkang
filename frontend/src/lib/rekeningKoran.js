@@ -54,6 +54,16 @@ export function kategoriBeban(ket) {
 export const bagianTrx = t => t.arah === 'K' ? 'pendapatan'
   : kategoriBeban(t.ket) && (!kategoriHpp(t.ket) || /KANTOR|DINAS/i.test(t.ket || '')) ? 'beban' : 'hpp'
 const BADAN_USAHA_RX = /\b(PT|CV|TBK|PERSERO|YAYASAN|KOPERASI|KOPKAR|UD|FIRMA|BANK|TRAVEL|WISATA|TOUR)\b/i
+// Nama rekening PT yang dipotong bank tanpa spasi ("PTKRISMAMAKK") juga badan usaha, bukan jamaah perorangan.
+export const badanUsaha = n => BADAN_USAHA_RX.test(n || '') || /^PT[A-Z]{4}/i.test(String(n || '').trim())
+// Transfer masuk "NBMB KIFAYATUL AZKI TO KRISMA MAKKAH WIS" / "ATM SUMIYATI TO KRISMA MAKKAH WII": pengirimnya nama
+// sebelum TO (penerimanya rekening PT sendiri). Mutasi keluar tidak diubah.
+export function pengirimMasuk(t) {
+  if (t?.arah !== 'K') return ''
+  const m = /^\s*(?:NBMB|MBMB|ATM|IBIZ|IBNK|MB)\s+(.+?)\s+TO\s+\S/i.exec(String(t.ket || ''))
+  const n = m ? m[1].replace(/\s+\d{4,}.*$/, '').trim() : ''
+  return /[A-Za-z]{3,}/.test(n) ? n : ''
+}
 export function kategoriHpp(ket) {
   for (const [k, rx] of KATEGORI_HPP) if (rx.test(ket || '')) return k
   return ''
@@ -614,9 +624,10 @@ export function saringSampling(trx, opsi = {}) {
     const bag = bagianTrx(t)
     const alasan = bag === 'beban' || (t.nominal >= minimalDi(t, o) && bulat(t.nominal, kelipatanDi(t, o))) ? 'besar' : 'umroh'
     const kHpp = t.arah === 'D' ? kategoriHpp(t.ket) : ''
-    const kategori = bag === 'pendapatan' ? (BADAN_USAHA_RX.test(namaPihak(t.ket)) ? 'badan usaha' : 'perorangan')
-      : bag === 'beban' ? kategoriBeban(t.ket) : kHpp || (BADAN_USAHA_RX.test(namaPihak(t.ket)) ? 'vendor' : 'perorangan')
-    out.push({ ...t, nama: namaDariKet(t.ket), bagian: bag, kategori, prioritas: !!kHpp, alasan })
+    const pengirim = pengirimMasuk(t)
+    const kategori = bag === 'pendapatan' ? (badanUsaha(pengirim || namaPihak(t.ket)) ? 'badan usaha' : 'perorangan')
+      : bag === 'beban' ? kategoriBeban(t.ket) : kHpp || (badanUsaha(namaPihak(t.ket)) ? 'vendor' : 'perorangan')
+    out.push({ ...t, nama: pengirim || namaDariKet(t.ket), bagian: bag, kategori, prioritas: !!kHpp, alasan })
   }
   return out
 }

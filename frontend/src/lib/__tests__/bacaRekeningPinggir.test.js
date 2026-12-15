@@ -57,3 +57,15 @@ describe('angsuran dan rekening pinjaman dibuang (data fiktif)', () => {
     expect(PINJAMAN_RX.test('Transfer BI-Fast ke BANK CENTRAL ASIA - 8890407 NAMA FIKTIF')).toBe(false)
   })
 })
+
+describe('pengirim transfer masuk dan rekening PT (data fiktif)', () => {
+  it('NBMB/ATM X TO Y: pengirim X; rekening PT tanpa spasi badan usaha', async () => {
+    const { pengirimMasuk, badanUsaha } = await import('../rekeningKoran.js')
+    expect(pengirimMasuk({ arah: 'K', ket: 'NBMB SITI CONTOH TO PT FIKTIF WISATA 8888478' })).toBe('SITI CONTOH')
+    expect(pengirimMasuk({ arah: 'K', ket: 'ATM BUDI CONTOH TO PT FIKTIF WIS 9854579' })).toBe('BUDI CONTOH')
+    expect(pengirimMasuk({ arah: 'D', ket: 'IBIZ PT FIKTIF TO SITI CONTOH 8890407' })).toBe('')
+    expect(pengirimMasuk({ arah: 'K', ket: 'Transfer BI-Fast dari BANK CENTRAL ASIA - SITI CONTOH' })).toBe('')
+    expect(badanUsaha('PTFIKTIFWISA')).toBe(true)
+    expect(badanUsaha('SITI CONTOH')).toBe(false)
+  })
+})

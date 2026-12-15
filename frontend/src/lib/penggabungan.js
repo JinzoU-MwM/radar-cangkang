@@ -773,11 +773,14 @@ function kelompokNamaMirip(rows) {
 // jendela (bulan): pembayaran satu nama yang terentang lebih lama dipecah per rentang itu (mis. agen yang membayar
 // sepanjang tahun), supaya tetap bisa dipakai beberapa keberangkatan.
 // Jamaah perorangan selalu utuh satu keberangkatan; yang dipecah per jendela hanya vendor/badan usaha (agen, PT).
-export const perorangan = rows => rows.every(r => /perorangan/i.test(r.kategori || '') || (!r.kategori && !/\b(PT|CV)\b/i.test(r.nama || '')))
+// Nama rekening PT tanpa spasi ("PTKRISMAMAKK") tidak pernah perorangan walau kategori di Excel tertulis perorangan.
+export const perorangan = rows => rows.every(r => !/^PT[A-Z]{4}/i.test(String(r.nama || '').trim()) && (/perorangan/i.test(r.kategori || '') || (!r.kategori && !/\b(PT|CV)\b/i.test(r.nama || ''))))
 export function satukanNama(rows, maks = SATU_NAMA_MAKS, jendela = Infinity) {
   const g = new Map(), lepas = [], kunciDari = kelompokNamaMirip(rows)
   // r.kelompok memisah pembayaran satu nama per potongan keberangkatan (nama besar yang HPP-nya dipotong).
-  for (const r of rows) { const k0 = kunciDari(r), k = r.kelompok ? `${k0}#${r.kelompok}` : k0; if (k0 === '(tanpa nama)') lepas.push(r); else g.set(k, [...(g.get(k) || []), r]) }
+  // Pembayaran nama yang HPP-nya dipotong (r.kelompok) dan transfer dari rekening PT sendiri ("PTKRISMAMAKK") dipakai per
+  // transaksi: digabung utuh jumlahnya terlalu besar untuk keberangkatan mana pun.
+  for (const r of rows) { const k0 = kunciDari(r); if (k0 === '(tanpa nama)' || r.kelompok || /^PT[A-Z]{4}/i.test(String(r.nama || '').trim())) lepas.push(r); else g.set(k0, [...(g.get(k0) || []), r]) }
   if (jendela < Infinity) for (const [k, isi] of [...g]) {
     if (perorangan(isi)) continue
     g.delete(k); isi.sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl))
@@ -1151,7 +1154,7 @@ export function susunDariHpp(P, H, opsi = {}) {
 // sebelum tanggal keberangkatan dan paling lama 3 bulan sebelumnya. Pax dan harga dihitung ulang; tempelan hanya dipakai
 // bila aturan tetap terpenuhi (HPP per pax dalam rentang, pendapatan per pax paling sedikit `selisih` di atasnya,
 // paling banyak paxMaks, diskon paling banyak diskonMaks). Permintaan tim 15 Des 2026.
-const samaNama = (x, y) => { const p = kunciNamaPax(x), q = kunciNamaPax(y)
+export const samaNama = (x, y) => { const p = kunciNamaPax(x), q = kunciNamaPax(y)
   return p !== '(tanpa nama)' && q !== '(tanpa nama)' && (p === q || (Math.min(p.length, q.length) >= 8 && (p.startsWith(q) || q.startsWith(p)))) }
 function hitungPax(totalP, totalH, a) {
   const dMaks = Number(a.diskonMaks) || 0, kel = a.kelipatanHarga || 1_000_000
@@ -1746,7 +1749,9 @@ export function susunPotongNama(P, H, opsi = {}) {
     if (!tglTetap && hariKe(tgl) <= hariKe(akhir)) return null
     const nama = [...new Set(rows.map(r => r.nama || namaPihak(r.ket || '')))].join(', ')
     // cadangan: pendapatan atas nama yang juga ada di HPP hanya untuk keberangkatan nama itu sendiri.
-    const jarak = opsi.lebarHpp === false ? 92 : Math.max(92, hariKe(tgl) - Math.min(...rows.map(r => hariKe(r.tgl))))
+    // Pendapatan atas nama lain paling lama 6 bulan sebelum berangkat (keputusan tim 15 Des 2026, supaya target 50%
+    // tercapai di PT Krisma); nama yang sama tanpa batas.
+    const jarak = Number(opsi.jarakLain) > 0 ? Number(opsi.jarakLain) : 184
     return pasangPendapatan([{ bulan: b, tanggal: tgl, nama, hpp: rows }], Psisa, { ...opsi, paxMin: 1, paxMaks: Infinity, jarakBayar: jarak, ...(opsi.kunciNama === false ? {} : { cadangan: Hbiasa }) }).keberangkatan[0] || null
   }
   const berhasil = c => c && !c.tanpaPendapatan
@@ -1769,7 +1774,7 @@ export function susunPotongNama(P, H, opsi = {}) {
   const GESER_MAKS = Number(opsi.geserMaks) >= 0 && opsi.geserMaks !== '' && opsi.geserMaks != null ? Number(opsi.geserMaks) : 3
   let tunda = []
   for (let b = Math.min(...potongan.map(p => p.bulan)); b <= akhirTahun; b++) {
-    // Potongan yang sudah digeser lebih dari GESER_MAKS bulan dari rencana tidak dipakai (HPP Januari tidak berangkat Juli).
+    // Keberangkatan mengacu ke HPP: bila pendapatan belum cukup, potongan digeser paling lama GESER_MAKS (3) bulan.
     for (const p of tunda.filter(p => b - p.bulan > GESER_MAKS)) tidakDipakai.push({ nama: p.rows[0].nama || namaPihak(p.rows[0].ket || ''), total: p.total, alasan: 'pendapatan sebelum tanggal keberangkatan tidak cukup' })
     const grup = [...tunda.filter(p => b - p.bulan <= GESER_MAKS), ...potongan.filter(p => p.bulan === b)]
     tunda = []
