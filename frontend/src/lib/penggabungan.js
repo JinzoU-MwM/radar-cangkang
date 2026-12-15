@@ -10,7 +10,7 @@
 // - bila tidak ada harga yang terpenuhi, keberangkatan tetap dicatat dengan tanda TIDAK CUKUP (rata-rata dana per pax),
 //   transaksinya ikut dipakai, dan tidak dilanjutkan ke invoice.
 // Semua diproses di browser; tidak ada data yang dikirim ke server.
-import { bulat, parseAngka, rupiah, remarkSingkat, namaPihak, labelAkun, gayaWarna, GAYA_TANDA, alasanBuang, kelompokPihak, BATAS_SATU_NAMA } from './rekeningKoran.js'
+import { bulat, parseAngka, rupiah, remarkSingkat, namaPihak, labelAkun, gayaWarna, GAYA_TANDA, gayaPax, GAYA_PAX, alasanBuang, kelompokPihak, BATAS_SATU_NAMA } from './rekeningKoran.js'
 import { namaBank } from './invoice.js'
 
 export const GABUNG = { hargaAwal: 35_000_000, langkah: 1_000_000, hargaMin: 29_000_000, hariSebelum: 7, rentangHari: 365, diskonPax: 50_000, satuNama: 1, batasNama: 105_000_000 }
@@ -940,67 +940,68 @@ export function lembarPax(hasil, pendapatan, hpp, opsi = {}) {
     urut.forEach((r, i) => {
       const n = i + 2, w = milik.get(r) ?? (r.id != null ? milikId[isP ? 'pendapatan' : 'hpp'].get(r.id) : undefined)
       posisi.set(r, n); if (r.id != null) posisi.set('id:' + r.id, n)
-      ;[{ v: tgl(r.tgl), s: 2 }, r.ket || '', w != null ? { v: r.nominal, s: gayaWarna(w) } : r.nominal, r.kategori || '', r.nama || ''].forEach((v, c) => isi(n, c, v))
+      ;[{ v: tgl(r.tgl), s: 2 }, r.ket || '', w != null ? { v: r.nominal, s: gayaPax(w).angka } : r.nominal, r.kategori || '', r.nama || ''].forEach((v, c) => isi(n, c, v))
     })
     const nTotal = urut.length + 2
     isi(nTotal, 0, tebal('TOTAL')); isi(nTotal, 1, tebal(`${urut.length} transaksi`))
-    isi(nTotal, 2, urut.length ? { rumus: `SUM(C2:C${nTotal - 1})`, v: urut.reduce((s, r) => s + r.nominal, 0), s: 4 } : { v: 0, s: 4 })
-    // Kotak per keberangkatan, mulai baris 5.
-    isi(4, 7, 'kolom H: isi tanggal keberangkatan pastinya'); isi(4, 8, 'cek')
+    isi(nTotal, 2, urut.length ? { rumus: `SUM(C2:C${nTotal - 1})`, v: urut.reduce((s, r) => s + r.nominal, 0), s: GAYA_PAX.totalAtas } : { v: 0, s: GAYA_PAX.totalAtas })
+    // Kotak per keberangkatan, mulai baris 5 (gaya acuan PT Bin Umar Haromain: kolom I bersih khusus cek).
+    isi(4, 7, { v: 'kolom H: isi tanggal keberangkatan pastinya', s: GAYA_PAX.catatanKecil })
+    isi(4, 8, { v: 'cek', s: GAYA_PAX.catatanKecil })
     let n = 5
     const totalSel = [], paxSel = [], diskonSel = []
     hasil.keberangkatan.forEach((k, w) => {
-      const rs = isP ? k.pendapatan : k.hpp
-      ;['tanggal transaksi', 'nominal', 'tanggal keberangkatan'].forEach((v, c) => isi(n, 5 + c, tebal(v)))
-      isi(n, 8, k.agen ? `${k.agen} (${JENIS_PAX[k.jenis] || 'Umroh'})` : tebal('nama'))
+      const rs = isP ? k.pendapatan : k.hpp, gp = gayaPax(w)
+      ;['tanggal transaksi', 'nominal', 'tanggal keberangkatan'].forEach((v, c) => isi(n, 5 + c, { v, s: gp.kepala }))
       const awal = n + 1
       rs.forEach((r, i) => {
         // Baris keberangkatan dicari di daftar lewat objek atau id (hasil dari worker bisa berupa salinan);
         // bila tidak ketemu, nilai ditulis langsung tanpa rumus supaya Excel tidak menampilkan #NAME?.
-        const n = posisi.get(r) ?? posisi.get('id:' + r.id)
-        isi(awal + i, 5, n ? { rumus: `A${n}`, v: tgl(r.tgl), s: 2 } : { v: tgl(r.tgl), s: 2 })
-        isi(awal + i, 6, n ? { rumus: `C${n}`, v: r.nominal, s: gayaWarna(w) } : { v: r.nominal, s: gayaWarna(w) })
-        if (i === 0) isi(awal + i, 7, { v: k.nama, s: gayaWarna(w, true) })
-        // Nama di samping nominal (kolom I), dari kolom Nama daftar transaksi.
-        isi(awal + i, 8, n ? { rumus: `E${n}`, v: r.nama || '', s: 0 } : r.nama || '')
+        const row = posisi.get(r) ?? posisi.get('id:' + r.id)
+        isi(awal + i, 5, row ? { rumus: `A${row}`, v: tgl(r.tgl), s: 2 } : { v: tgl(r.tgl), s: 2 })
+        isi(awal + i, 6, row ? { rumus: `C${row}`, v: r.nominal, s: 3 } : { v: r.nominal, s: 3 })
+        if (i === 0) isi(awal + i, 7, { v: k.nama, s: GAYA_PAX.tglBiru })
       })
       const t = awal + rs.length, adaDiskon = isP && Number(k.diskon) > 0, d = adaDiskon ? t + 1 : null, q = adaDiskon ? t + 2 : t + 1
-      isi(t, 5, 'total')
-      isi(t, 6, rs.length ? { rumus: `SUM(G${awal}:G${t - 1})`, v: isP ? k.totalPendapatan : k.totalHpp, s: 4 } : { v: 0, s: 4 })
-      if (!rs.length) isi(t, 7, { v: k.nama, s: gayaWarna(w, true) })
+      isi(t, 5, tebal('total'))
+      isi(t, 6, rs.length ? { rumus: `SUM(G${awal}:G${t - 1})`, v: isP ? k.totalPendapatan : k.totalHpp, s: GAYA_PAX.totalAtas } : { v: 0, s: GAYA_PAX.totalAtas })
+      if (!rs.length) isi(t, 7, { v: k.nama, s: GAYA_PAX.tglBiru })
       if (adaDiskon) { isi(d, 5, 'diskon'); isi(d, 6, { v: k.diskon, s: 3 }) }
       const a = aturanK(k), lain = !isP && !!rentangHpp(k.jenis)
-      isi(q, 5, `pembagian minimal ${juta(isP ? a.hargaMin : a.hppMin)} juta`)
-      isi(q, 6, { rumus: adaDiskon ? `(G${t}+G${d})/H${q}` : `G${t}/H${q}`, v: isP ? k.harga : k.hppPax, s: 3 })
-      isi(q, 7, isP && paxHpp ? { rumus: `HPP!H${paxHpp[w]}`, v: k.pax, s: 3 } : { v: k.pax, s: 3 })
-      // Umroh merujuk PENGATURAN (kolom K); hotel/tiket memakai angka aturannya sendiri.
+      isi(q, 5, { v: `pembagian minimal ${juta(isP ? a.hargaMin : a.hppMin)} juta`, s: gp.label })
+      isi(q, 6, { rumus: adaDiskon ? `(G${t}+G${d})/H${q}` : `G${t}/H${q}`, v: isP ? k.harga : k.hppPax, s: gp.bagi })
+      isi(q, 7, isP && paxHpp ? { rumus: `HPP!H${paxHpp[w]}`, v: k.pax, s: gp.paxLink } : { v: k.pax, s: gp.paxInput })
+      // Umroh merujuk PENGATURAN (kolom K); hotel/tiket memakai angka aturannya sendiri. Bila kelipatan HPP <= 1
+      // (mode susun dari HPP), rumus cek memeriksa rentang saja tanpa MOD agar HPP non-bulat tidak salah bertanda "cek".
       const [kel, mn, mx, sel] = lain ? [a.kelipatanHpp, a.hppMin, a.hppMaks] : ['$K$4', '$K$2', '$K$3', '$K$7']
-      isi(q, 8, { rumus: `IF(AND(MOD(G${q},${kel})=0,G${q}>=${mn},G${q}<=${mx}${isP && paxHpp ? `,G${q}>=HPP!G${paxHpp[w]}+${sel}` : ''}),"OK","cek")`, v: rs.length ? 'OK' : 'cek', s: 0 })
+      const cekKel = isP || (lain ? a.kelipatanHpp : o.kelipatanHpp) > 1
+      const syarat = [cekKel ? `MOD(G${q},${kel})=0` : '', `G${q}>=${mn}`, `G${q}<=${mx}`, isP && paxHpp ? `G${q}>=HPP!G${paxHpp[w]}+${sel}` : ''].filter(Boolean).join(',')
+      isi(q, 8, { rumus: `IF(AND(${syarat}),"OK","cek")`, v: rs.length ? 'OK' : 'cek', s: 1 })
       totalSel.push(`G${t}`); paxSel.push(q); diskonSel.push(d)
       n = q + 2
     })
-    // PENGATURAN dan CEK TARGET.
+    // PENGATURAN dan CEK TARGET (gaya acuan PT Bin Umar Haromain: input biru berlatar kuning, persen %, status hijau).
     const label = isP ? 'Pendapatan' : 'HPP', total = isP ? o.totalPendapatan : o.totalHpp
     const atur = isP
       ? [['Harga min per pax', o.hargaMin], ['Harga maks per pax', o.hargaMaks], ['Kelipatan (bulat)', o.kelipatanHarga]]
       : [['HPP min per pax', o.hppMin], ['HPP maks per pax', o.hppMaks], ['Kelipatan (bulat)', o.kelipatanHpp]]
     isi(1, 9, tebal('PENGATURAN'))
-    atur.forEach(([l, v], i) => { isi(2 + i, 9, l); isi(2 + i, 10, { v, s: 3 }) })
-    isi(5, 9, `${label} laporan keuangan`); if (Number(total) > 0) isi(5, 10, { v: Number(total), s: 3 })
-    isi(6, 9, 'Target sampel'); isi(6, 10, { v: o.persen / 100, s: 0 })
-    if (isP) { isi(7, 9, 'Selisih minimal dari HPP per pax'); isi(7, 10, { v: o.selisih, s: 3 }) }
+    atur.forEach(([l, v], i) => { isi(2 + i, 9, l); isi(2 + i, 10, { v, s: GAYA_PAX.inputAngka }) })
+    isi(5, 9, `${label} laporan keuangan`); if (Number(total) > 0) isi(5, 10, { v: Number(total), s: GAYA_PAX.inputAngka })
+    isi(6, 9, 'Target sampel'); isi(6, 10, { v: o.persen / 100, s: GAYA_PAX.inputPersen })
+    if (isP) { isi(7, 9, 'Selisih minimal dari HPP per pax'); isi(7, 10, { v: o.selisih, s: GAYA_PAX.inputAngka }) }
     const jumlah = isP ? hasil.total.pendapatan : hasil.total.hpp
     isi(8, 9, tebal(`CEK TARGET ${label.toUpperCase()}`))
-    isi(9, 9, `${label} laporan keuangan`); isi(9, 10, { rumus: 'K5', v: Number(total) || 0, s: 3 })
-    isi(10, 9, 'Target minimal'); isi(10, 10, { rumus: 'K5*K6', v: (Number(total) || 0) * o.persen / 100, s: 3 })
-    isi(11, 9, 'Total sampel'); isi(11, 10, { rumus: totalSel.length ? totalSel.join('+') : '0', v: jumlah, s: 3 })
-    isi(12, 9, 'Persentase sampel'); isi(12, 10, { rumus: 'IF(K5>0,K11/K5,"")', v: total > 0 ? jumlah / total : 0, s: 0 })
-    isi(13, 9, 'Status'); isi(13, 10, { rumus: 'IF(K11>=K10,"Target tercapai","Belum tercapai (kurang "&TEXT(K10-K11,"#,##0")&")")', s: 0 })
-    isi(15, 9, 'Warna kolom nominal = kelompok keberangkatan. Nominal tanpa warna = tidak masuk sampel.')
-    isi(16, 9, isP ? 'Jumlah pax pendapatan mengikuti sheet HPP. Kolom I = cek harga bulat, dalam rentang, dan minimal HPP/pax + selisih (K7).'
-      : 'Jumlah pax bisa diubah di sini; sheet Pendapatan ikut. Kolom I = cek HPP/pax dalam rentang dan kelipatan.')
+    isi(9, 9, `${label} laporan keuangan`); isi(9, 10, { rumus: 'K5', v: Number(total) || 0, s: 4 })
+    isi(10, 9, 'Target minimal'); isi(10, 10, { rumus: 'K5*K6', v: (Number(total) || 0) * o.persen / 100, s: 4 })
+    isi(11, 9, 'Total sampel'); isi(11, 10, { rumus: totalSel.length ? totalSel.join('+') : '0', v: jumlah, s: 4 })
+    isi(12, 9, 'Persentase sampel'); isi(12, 10, { rumus: 'IF(K5>0,K11/K5,"")', v: total > 0 ? jumlah / total : 0, s: GAYA_PAX.persenTebal })
+    isi(13, 9, 'Status'); isi(13, 10, { rumus: 'IF(K11>=K10,"Target tercapai","Belum tercapai (kurang "&TEXT(K10-K11,"#,##0")&")")', s: GAYA_PAX.statusOk })
+    isi(15, 9, { v: 'Warna kolom nominal = kelompok keberangkatan. Nominal tanpa warna = tidak masuk sampel.', s: GAYA_PAX.catatan })
+    isi(16, 9, { v: isP ? 'Jumlah pax pendapatan mengikuti sheet HPP (teks hijau). Kolom I = cek harga bulat, dalam rentang, dan minimal HPP/pax + selisih (K7).'
+      : 'Jumlah pax (biru) bisa diubah di sini; sheet Pendapatan ikut. Kolom I = cek HPP/pax dalam rentang.', s: GAYA_PAX.catatan })
     for (let r = 0; r < baris.length; r++) baris[r] ||= []
-    return { lembar: { nama: J.nama, baris, lebar: [12, Math.min(60, Math.max(12, ...urut.map(r => (r.ket || '').length))), 16, 14, 30, 22, 16, 20, 6, 34, 18], beku: 1 }, paxSel, diskonSel }
+    return { lembar: { nama: J.nama, baris, lebar: [12, Math.min(60, Math.max(12, ...urut.map(r => (r.ket || '').length))), 16, 14, 30, 26, 16, 22, 6, 32, 18], beku: 1 }, paxSel, diskonSel }
   }
   const sHpp = susun(hpp || [], 'hpp')
   if (hasil.hanyaHpp) return [{ nama: 'Info', baris: [[tebal('SUSUN KEBERANGKATAN DARI HPP (PENDAPATAN MENYUSUL)')],
@@ -1148,15 +1149,18 @@ function susunDariHppBatas(P, H, opsi, batasNama) {
     // bergulir ke bulan berikutnya), dikurangi bertahap sampai batas minimal pax.
     antre.sort((x, y) => hariKe(x.rows[0].tgl) - hariKe(y.rows[0].tgl))
     let k = null, ambil = 0
-    const langkah = Math.max(1, Math.ceil(antre.length / 8))
+    const langkah = antre.length <= 24 ? 1 : Math.ceil(antre.length / 24)
     // Satu keberangkatan paling banyak paxMaks (bawaan 45) pax: antrean yang lebih besar dipotong, sisanya bergulir
     // ke keberangkatan berikutnya (permintaan tim 15 Des 2026: jangan satu keberangkatan hampir separuh setahun).
     const maksHpp = (Number(a.paxMaks) || Infinity) * a.hppMin
+    const kunciCalon = `${b}-${keberangkatan.length}`
+    const paxKunci = opsi.paxTetap?.[kunciCalon] ?? opsi.paxTetap?.[b]
+    if (paxKunci === 0) { antre = []; continue }
     for (let n = antre.length; n > 0 && !k; n -= langkah) {
       const isi = antre.slice(0, n)
       if (isi.reduce((s, g) => s + g.total, 0) < minHpp) break
       if (isi.length > 1 && isi.reduce((s, g) => s + g.total, 0) > maksHpp) continue
-      const br = [{ bulan: b, nama: [...new Set(isi.map(g => g.nama))].join(', '), hpp: isi.flatMap(g => g.rows) }]
+      const br = [{ bulan: b, kunci: kunciCalon, nama: [...new Set(isi.map(g => g.nama))].join(', '), hpp: isi.flatMap(g => g.rows) }]
       const c = pasangPendapatan(br, Psisa, opsi).keberangkatan[0]
       if (c && !c.tanpaPendapatan) { k = c; ambil = n }
     }
@@ -1244,9 +1248,12 @@ export function pasangPendapatan(berangkat, P, opsi = {}) {
     const tgl = x.tanggal || tanggalBerangkat(b)
     const nMin = Math.max(a.paxMin, Math.ceil(totalHpp / a.hppMaks)), nMaks = Math.max(nMin, Math.floor(totalHpp / a.hppMin))
     const nTengah = Math.min(nMaks, Math.max(nMin, Math.round(totalHpp / tengah)))
-    const daftarN = [nTengah, ...Array.from({ length: nMaks - nMin + 1 }, (_, j) => nMin + j).filter(n => n !== nTengah).sort((p, q) => Math.abs(p - nTengah) - Math.abs(q - nTengah))]
-    return { x, i, b, tgl, hari: hariKe(tgl), hpp, totalHpp, nTengah, daftarN }
-  })
+    const kunci = x.kunci || `${b}-${i}`
+    const tetap = opsi.paxTetap?.[kunci] ?? opsi.paxTetap?.[b]
+    const daftarN = tetap > 0 ? [Math.round(tetap)] : tetap === 0 ? []
+      : [nTengah, ...Array.from({ length: nMaks - nMin + 1 }, (_, j) => nMin + j).filter(n => n !== nTengah).sort((p, q) => Math.abs(p - nTengah) - Math.abs(q - nTengah))]
+    return { x, i, b, tgl, hari: hariKe(tgl), hpp, totalHpp, nTengah: tetap > 0 ? Math.round(tetap) : nTengah, daftarN, lewati: tetap === 0 }
+  }).filter(d => !d.lewati)
   // Satu kali pengisian: keberangkatan diisi menurut `urutan`, kolam pembayaran diurutkan `urut` (yang di depan lebih
   // dulu dipakai). Pembayaran satu nama tetap satu unit, jadi tidak pernah terpecah ke keberangkatan lain.
   const isi = (urutan, urut) => {
@@ -1258,17 +1265,22 @@ export function pasangPendapatan(berangkat, P, opsi = {}) {
       const bag = Math.max(0, target.pendapatan - pil.reduce((t, c) => t + (c ? c.n * c.h - c.diskon : 0), 0)) / Math.max(1, sisaK)
       const j = jangkauan(pool, [10_000, 1_000], d.daftarN.reduce((m, n) => Math.max(m, n), 0) * a.hargaMaks, urut(d))
       let c = null
+      // Utamakan kombinasi yang pas tanpa diskon di semua pilihan pax yang memenuhi rentang HPP dulu.
       for (const n of d.daftarN) {
         const hMin = Math.max(a.hargaMin, Math.ceil((d.totalHpp / n + a.selisih) / a.kelipatanHarga) * a.kelipatanHarga)
         let pilihH = null
         for (let h = hMin; h <= a.hargaMaks; h += a.kelipatanHarga) if (j.ada(n * h) && (pilihH == null || (bag > 0 && Math.abs(n * h - bag) < Math.abs(n * pilihH - bag)))) pilihH = h
         if (pilihH != null) { c = { n, h: pilihH, diskon: 0, pilih: j.ambil(n * pilihH) }; break }
-        // Tidak ada yang pas: pendapatan boleh di bawah pax x harga paling banyak diskonMaks (Rp5 juta); selisihnya jadi
-        // diskon di invoice, supaya pembayaran yang tidak bulat tetap terpakai (permintaan tim 15 Des 2026).
-        const dMaks = Number(a.diskonMaks) || 0
-        for (let h = hMin; h <= a.hargaMaks && !c && dMaks > 0; h += a.kelipatanHarga)
-          for (let dk = 1_000; dk <= dMaks; dk += 1_000) if (j.ada(n * h - dk)) { c = { n, h, diskon: dk, pilih: j.ambil(n * h - dk) }; break }
-        if (c) break
+      }
+      // Baru bila tidak ada satu pun pax yang pas tanpa diskon, izinkan diskon paling banyak diskonMaks (Rp5 juta).
+      const dMaks = Number(a.diskonMaks) || 0
+      if (!c && dMaks > 0) {
+        for (const n of d.daftarN) {
+          const hMin = Math.max(a.hargaMin, Math.ceil((d.totalHpp / n + a.selisih) / a.kelipatanHarga) * a.kelipatanHarga)
+          for (let h = hMin; h <= a.hargaMaks && !c; h += a.kelipatanHarga)
+            for (let dk = 1_000; dk <= dMaks; dk += 1_000) if (j.ada(n * h - dk)) { c = { n, h, diskon: dk, pilih: j.ambil(n * h - dk) }; break }
+          if (c) break
+        }
       }
       if (c) c.pilih.forEach(u => pakai.add(u))
       pil[k] = c

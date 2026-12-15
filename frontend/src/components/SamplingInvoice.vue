@@ -7,20 +7,19 @@
 // Data tetap di browser.
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { namaUnduhan } from '../lib/daftarBerkas.js'
-import { rupiah, remarkSingkat } from '../lib/rekeningKoran.js'
-import { susunInvoice, invoiceManual, kunciTrx, namaBawaan, tanggalPendek, keIso } from '../lib/invoice.js'
+import { rupiah } from '../lib/rekeningKoran.js'
+import { invoiceManual } from '../lib/invoice.js'
 import { TEMA, temaUntuk, TATA, tataUntuk, bacaKop, ruangUntukKop } from '../lib/invoicePdf.js'
 import { petaTemplat, blokBawah, areaMutasi, tepiKanan } from '../lib/invoiceTemplat.js'
 import { invoiceDariExcel, invoiceDariKotak, invoiceDariExcelWarna, cekInvoiceRekening, trxDariHasil } from '../lib/penggabungan.js'
 
 const props = defineProps({ namaPt: { type: String, default: '' }, hasil: { type: Object, default: null }, kiriman: { type: Object, default: null }, dariGabung: { type: Array, default: () => [] }, mutasi: { type: Array, default: () => [] } })
-const BAGIAN = [{ k: 'pendapatan', nama: 'Pendapatan' }, { k: 'hpp', nama: 'HPP' }, { k: 'beban', nama: 'Beban usaha' }]
-const jumlahBagian = k => props.hasil?.[k]?.rows?.length || 0
-const pilih = ref('pendapatan')
-const rows = computed(() => props.hasil?.[pilih.value]?.rows || [])
 
-// Isian umum, isian per transaksi (pakai, tagihan ke), dan isian per invoice (nomor, tanggal, keterangan, pax, diskon).
-const isian = reactive({ judul: 'INVOICE', pola: '{n}/RK/{bln}/{thn}', mulai: 1, uraian: '', hormat: '', ruangAtas: 40, tema: 'teal', tata: 'klasik', kop: null })
+// Isian umum dan isian per invoice (nomor, tanggal, keterangan, pax, diskon).
+const isian = reactive({ judul: 'INVOICE', pola: '{n}/RK/{bln}/{thn}', mulai: 1, hormat: '', ruangAtas: 40, tema: 'teal', tata: 'klasik', kop: null })
+// Hormat kami otomatis mengikuti Nama PT dari tab Rekening Koran selama pengguna belum mengisinya sendiri.
+let hormatManual = false
+watch(() => props.namaPt, v => { if (!hormatManual && v) isian.hormat = v }, { immediate: true })
 // Kop surat (opsional): gambar (PNG/JPG/WEBP) atau PDF (halaman pertama). Dibaca otomatis (bacaKop):
 // - kop satu halaman (kertas berkop, termasuk yang bukan persis A4) dipasang penuh A4, dan isi invoice diletakkan di
 //   antara kop atas dan footer;
@@ -232,13 +231,7 @@ function hapusTemplat() {
   simpanTemplat()
   isian.tema = 'teal'
 }
-const ubahTrx = reactive({}), ubahInv = reactive({})
-const awal = computed(() => namaBawaan(rows.value))
-const ubahT = (r, f, v) => { const k = kunciTrx(r); ubahTrx[k] = { ...(ubahTrx[k] || {}), [f]: v } }
-const ubahI = (inv, f, v) => { ubahInv[inv.kunci] = { ...(ubahInv[inv.kunci] || {}), [f]: v } }
-const dipakai = r => ubahTrx[kunciTrx(r)]?.pakai !== false
-const kepadaDari = r => ubahTrx[kunciTrx(r)]?.kepada ?? awal.value[kunciTrx(r)] ?? ''
-// Sumber invoice: 'manual' (isian kosong, bawaan) atau 'gabung' (dari tab Pendapatan / Excel hasil Pendapatan).
+// Sumber invoice: 'manual' (isian kosong, bawaan) atau 'gabung' (dari tab Pendapatan & HPP / Excel hasil Pendapatan & HPP).
 const sumber = ref('manual')
 const manualDiubah = ref(false)
 const lihat = ref(0)
@@ -295,10 +288,9 @@ const cekRk = computed(() => (sumber.value === 'gabung' && mutasiRk.value.length
 const aktif = computed(() => sumber.value === 'gabung' ? gabung.value : manual.value)
 const tambahInvoice = () => { aktif.value.push(invoiceKosong()); lihat.value = aktif.value.length - 1 }
 const hapusInvoice = i => { aktif.value.splice(i, 1); if (!aktif.value.length && sumber.value === 'manual') aktif.value.push(invoiceKosong()); lihat.value = Math.max(0, Math.min(lihat.value, aktif.value.length - 1)) }
-const daftar = computed(() => sumber.value === 'sampling' ? susunInvoice(rows.value, isian, ubahTrx, ubahInv) : invoiceManual(aktif.value, isian))
-const namaInvoice = computed(() => daftar.value.map(x => x.kepada))
+const daftar = computed(() => invoiceManual(aktif.value, isian))
 // Untuk status tab di halaman: invoice yang punya total (isian manual kosong tidak dihitung).
-const emit = defineEmits(['jumlah'])
+const emit = defineEmits(['jumlah', 'lanjut'])
 watch(() => daftar.value.filter(x => x.total > 0).length, n => emit('jumlah', n), { immediate: true })
 const total = computed(() => daftar.value.reduce((s, x) => s + x.total, 0))
 
@@ -352,18 +344,12 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
           <span v-if="sumber === 'gabung'" class="small muted">{{ gabung.length }} invoice dari keberangkatan yang cocok.
             <button type="button" class="link" :disabled="!dariGabung.length" @click="muatGabung()">Muat ulang dari Pendapatan &amp; HPP</button></span>
           <span v-if="cekRk && cekRk.total" :class="['small', 'cek', cekRk.beda.length ? 'err' : 'ok']">{{ cekRk.beda.length ? `${cekRk.beda.length} dari ${cekRk.total} pembayaran tidak ditemukan di rekening koran` : `Semua ${cekRk.total} pembayaran cocok dengan rekening koran` }}</span>
-          <label v-if="sumber === 'sampling'">Bagian
-            <select v-model="pilih">
-              <option v-for="b in BAGIAN" :key="b.k" :value="b.k" :disabled="!jumlahBagian(b.k)">{{ b.nama }} ({{ jumlahBagian(b.k) }} transaksi)</option>
-            </select>
-          </label>
         </div>
         <div class="grid">
           <label>Judul <input v-model="isian.judul"></label>
           <label>Pola nomor <input v-model="isian.pola"></label>
           <label>Mulai nomor <input v-model.number="isian.mulai" type="number" min="1"></label>
-          <label v-if="sumber === 'sampling'">Keterangan bawaan <input v-model="isian.uraian" placeholder="mis. Paket Umrah Reguler"></label>
-          <label>Hormat kami (nama) <input v-model="isian.hormat" placeholder="nama perusahaan"></label>
+          <label>Hormat kami (nama) <input v-model="isian.hormat" placeholder="nama perusahaan" @input="hormatManual = true"></label>
           <label>Ruang kosong atas (mm) <input v-model.number="isian.ruangAtas" type="number" min="10" max="150"></label>
           <label>Kop surat (gambar atau PDF, opsional)
             <input type="file" accept="image/png,image/jpeg,image/webp,application/pdf,.pdf" @change="unggahKop">
@@ -397,16 +383,19 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
         <p v-if="templatErr" class="err small">{{ templatErr }}</p>
         <p class="small muted">Tema unggahan: unggah contoh invoice PDF yang sudah jadi. Tampilan, kop, dan tata letaknya dipakai apa adanya; yang diganti per invoice hanya isian Kepada, nomor dan tanggal invoice, rencana keberangkatan, rincian (keterangan, pax, harga, total), diskon, dan total. Note pembayaran ditulis sebagai Rekap Pembayaran di ruang kosong kiri bawah tabel, dan footer contoh diturunkan ke dekat tepi bawah halaman. Kop surat dan tata letak di atas tidak dipakai untuk tema unggahan. Tema tersimpan di browser ini.</p>
         <p class="small muted">Setiap invoice tepat satu halaman A4; note pembayaran yang banyak dibagi beberapa kolom dan dirapatkan supaya muat. Kop surat dibaca otomatis: kertas berkop satu halaman (walau bukan persis A4) direntangkan penuh A4 dan isi invoice diletakkan di antara kop dan footer; kop berbentuk pita dipotong tepi kosongnya lalu dipasang selebar halaman, dan "Ruang kosong atas" diisi sesuai tingginya. Tanpa kop, bagian atas tetap kosong untuk kertas berkop.</p>
-        <p class="small muted">Pola nomor: {n} nomor urut, {bln} bulan Romawi, {bulan} bulan 2 digit, {thn} tahun tanggal invoice. Invoice terbit saat pembayaran: tanggal invoice mengikuti note pembayaran paling awal (tanpa note, tanggal yang diisi). Nomor yang diisi sendiri dipakai apa adanya.<template v-if="sumber === 'sampling'"> Transaksi dengan nama Tagihan ke yang sama digabung jadi satu invoice.</template></p>
+        <p class="small muted">Pola nomor: {n} nomor urut, {bln} bulan Romawi, {bulan} bulan 2 digit, {thn} tahun tanggal invoice. Invoice terbit saat pembayaran: tanggal invoice mengikuti note pembayaran paling awal (tanpa note, tanggal yang diisi). Nomor yang diisi sendiri dipakai apa adanya.</p>
       </div>
 
       <div class="kartu">
         <div class="baris">
           <b>{{ daftar.length }} invoice, total {{ rupiah(total) }}</b>
-          <button type="button" class="utama" :disabled="!daftar.length || sibuk" @click="unduh">{{ sibuk ? 'Membuat PDF…' : 'Unduh PDF (A4)' }}</button>
+          <span class="aksi">
+            <button type="button" class="utama" :disabled="!daftar.length || sibuk" @click="unduh">{{ sibuk ? 'Membuat PDF…' : 'Unduh PDF (A4)' }}</button>
+            <button type="button" class="kedua" :disabled="!daftar.length || sibuk" @click="emit('lanjut')">Unduh semua dokumen →</button>
+          </span>
         </div>
         <p v-if="pdfErr" class="err small">{{ pdfErr }}</p>
-        <div v-if="sumber !== 'sampling'" class="manual">
+        <div class="manual">
           <div v-for="(m, i) in aktif" :key="m.id" class="inv" :class="{ pilih: i === lihat }">
             <div class="baris">
               <b>Invoice {{ i + 1 }}<span class="muted small"> · {{ daftar[i]?.nomor }}</span></b>
@@ -436,49 +425,12 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
           </div>
           <button type="button" class="tambah" @click="tambahInvoice">+ Tambah invoice</button>
         </div>
-        <div v-else class="tbl">
-          <table>
-            <thead><tr><th>Nomor</th><th>Tanggal</th><th>Tagihan ke</th><th>Keterangan</th><th>Pax</th><th class="rp">Harga satuan</th><th>Diskon</th><th class="rp">Total</th><th></th></tr></thead>
-            <tbody>
-              <tr v-for="(x, i) in daftar" :key="x.kunci" :class="{ pilih: i === lihat }">
-                <td><input :value="x.nomor" class="sedang" aria-label="Nomor invoice" @input="ubahI(x, 'nomor', $event.target.value)"></td>
-                <td><input type="date" :value="keIso(x.tgl)" aria-label="Tanggal invoice" @input="ubahI(x, 'tanggal', $event.target.value)"></td>
-                <td class="nw">{{ x.kepada }} <span class="muted small">({{ x.bayar.length }}×)</span></td>
-                <td><input :value="x.uraian" class="lebar" aria-label="Keterangan" @input="ubahI(x, 'uraian', $event.target.value)"></td>
-                <td><input :value="x.pax" type="number" min="1" class="pendek" aria-label="Pax" @input="ubahI(x, 'pax', $event.target.value)"></td>
-                <td class="rp">{{ rupiah(x.harga) }}</td>
-                <td><input :value="x.diskon || ''" type="number" min="0" class="sedang" placeholder="0" aria-label="Diskon" @input="ubahI(x, 'diskon', $event.target.value)"></td>
-                <td class="rp">{{ rupiah(x.total) }}</td>
-                <td><button type="button" class="link" @click="lihat = i">lihat</button></td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
       </div>
 
       <div v-if="pratinjau" class="kartu">
         <span class="small muted">Pratinjau: {{ daftar[Math.min(lihat, daftar.length - 1)]?.kepada }} · tema {{ namaTema(Math.min(lihat, daftar.length - 1)) }}<template v-if="!templatDipilih"> · tata letak {{ tataUntuk(isian.tata, Math.min(lihat, daftar.length - 1)).nama }}</template></span>
         <iframe :src="pratinjau" title="Pratinjau invoice" class="pdf"></iframe>
       </div>
-
-      <details v-if="sumber === 'sampling'" class="kartu">
-        <summary>Transaksi ({{ rows.length }}): pilih yang dipakai dan ganti nama Tagihan ke untuk memindah ke invoice lain</summary>
-        <datalist id="nama-invoice"><option v-for="n in namaInvoice" :key="n" :value="n" /></datalist>
-        <div class="tbl">
-          <table>
-            <thead><tr><th>Pakai</th><th>Tanggal</th><th class="rp">Nominal</th><th>Tagihan ke</th><th>Remark</th></tr></thead>
-            <tbody>
-              <tr v-for="r in rows" :key="kunciTrx(r)" :class="{ mati: !dipakai(r) }">
-                <td><input type="checkbox" :checked="dipakai(r)" aria-label="Pakai transaksi ini" @change="ubahT(r, 'pakai', $event.target.checked)"></td>
-                <td class="nw">{{ tanggalPendek(r.tgl) }}</td>
-                <td class="rp">{{ rupiah(r.nominal) }}</td>
-                <td><input :value="kepadaDari(r)" list="nama-invoice" aria-label="Tagihan ke" @change="ubahT(r, 'kepada', $event.target.value)"></td>
-                <td class="small muted">{{ remarkSingkat(r.ket) }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </details>
   </section>
 </template>
 
@@ -510,8 +462,10 @@ label{display:grid;gap:3px;font:600 12px var(--f-body);color:var(--ink-2)}
 input,select{font:14px var(--f-body);color:var(--ink);background:var(--sheet-2);border:1px solid var(--rule);border-radius:6px;padding:5px 8px}
 input[type=checkbox]{padding:0}
 .link{border:0;background:none;color:var(--accent);cursor:pointer;padding:0;font:inherit;text-decoration:underline}
-.utama{border:1px solid var(--accent);background:var(--accent);color:var(--accent-ink);border-radius:6px;padding:7px 14px;cursor:pointer;font:600 13px var(--f-body)}
-.utama:disabled{opacity:.5;cursor:default}
+.utama,.kedua{border:1px solid var(--accent);border-radius:6px;padding:7px 14px;cursor:pointer;font:600 13px var(--f-body)}
+.utama{background:var(--accent);color:var(--accent-ink)}
+.kedua{background:var(--sheet);color:var(--accent)}
+.utama:disabled,.kedua:disabled{opacity:.5;cursor:default}
 .tbl{overflow:auto;max-height:420px}
 table{width:100%;border-collapse:collapse;font-size:13px}
 th,td{border-bottom:1px solid var(--rule-2);padding:4px 6px;text-align:left}

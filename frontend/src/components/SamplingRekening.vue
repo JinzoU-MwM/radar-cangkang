@@ -223,10 +223,12 @@ const adaTotalD = computed(() => !pakaiSampelD.value || (parseAngka(totalHpp.val
 const adaTotalB = computed(() => !pakaiBeban.value || totalBebanPos.value > 0)
 const siap = computed(() => adaTotalK.value && adaTotalD.value && adaTotalB.value)
 // Hasil sampling dikirim ke tab Invoice (halaman Sampling): null selama belum ada berkas atau target belum diisi.
+const props = defineProps({ namaPt: { type: String, default: '' } })
 const emit = defineEmits(['hasil', 'lanjut', 'ringkas', 'otomatis', 'nama-pt'])
 // Nama PT untuk nama berkas unduhan (Rekening Koran, Pendapatan & HPP, Invoice). Diisi otomatis dari nama folder
-// bila ada bagian jalur yang diawali PT/CV; bisa diketik sendiri.
-const namaPt = ref('')
+// bila ada bagian jalur yang diawali PT/CV; bisa diketik sendiri dan sinkron dengan tab Unduh semua dokumen.
+const namaPt = ref(props.namaPt || '')
+watch(() => props.namaPt, v => { if (v !== namaPt.value) namaPt.value = v || '' })
 watch(() => berkas.value.map(b => b.jalur).join('|'), () => { if (!namaPt.value) namaPt.value = namaPtDariJalur(berkas.value.map(b => b.jalur)) })
 watch(namaPt, v => emit('nama-pt', v.trim()), { immediate: true })
 // Ringkasan untuk tab langkah di halaman induk, mis. "12 berkas · 2 PERIKSA".
@@ -262,7 +264,7 @@ async function salin() {
 <template>
   <section class="smp">
     <header>
-      <p class="small ket">Unggah mutasi rekening koran, hasilnya teks untuk Notepad: pendapatan (tanggal, remark, credit) dan HPP (tanggal, remark, debit), satu per satu urut tanggal. Berkas dibaca di browser ini saja dan tidak dikirim ke server.</p>
+      <p class="small ket">Unggah mutasi rekening koran untuk disaring menjadi Pendapatan (credit), HPP (debit), dan (opsional) Beban Usaha. Hasilnya bisa diunduh sebagai Excel/teks atau langsung diproses ke tab Pendapatan &amp; HPP. Berkas dibaca di browser ini saja dan tidak dikirim ke server.</p>
     </header>
 
     <div class="zona" :class="{ seret }" @dragover.prevent="seret = true" @dragleave.prevent="seret = false" @drop.prevent="lepas">
@@ -451,7 +453,7 @@ async function salin() {
           </table>
         </details>
       </div>
-      <p v-if="!siap" class="err">Isi {{ belumDiisi.join(', ') }} di kotak Target sampel dulu. Hasil sampling muncul setelah ketiganya diisi.</p>
+      <p v-if="!siap" class="err">Isi {{ belumDiisi.join(', ') }} di kotak Target sampel dulu. Hasil sampling muncul setelah semuanya diisi.</p>
       <template v-else>
       <table class="ring small">
         <thead><tr><th></th><th class="num">Lolos saringan</th><th class="num">Sampel</th><th class="num">Target</th><th class="num">% dari total</th></tr></thead>
@@ -482,7 +484,7 @@ async function salin() {
         <button type="button" class="btn" @click="salin">{{ tersalin ? 'Tersalin' : 'Salin teks' }}</button>
         <span class="small muted">{{ nTrx }} transaksi terbaca dari {{ berkas.length }} berkas</span>
         <button type="button" class="btn" title="Susun keberangkatan dari HPP per nama, pendapatan mengikuti, lalu unduh Excel Pendapatan &amp; HPP" @click="emit('otomatis')">Buat otomatis Pendapatan &amp; HPP</button>
-        <button type="button" class="btn lanjut" @click="emit('lanjut')">Kirim ke Pendapatan →</button>
+        <button type="button" class="btn lanjut" @click="emit('lanjut')">Kirim ke Pendapatan &amp; HPP →</button>
       </div>
       <label for="smpteks" class="sr-only">Hasil teks</label>
       <textarea id="smpteks" class="hasil" :value="teks" readonly spellcheck="false" wrap="off"></textarea>

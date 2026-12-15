@@ -805,10 +805,14 @@ export function barisExcel(bagian, { berkas = [], dibuat = new Date(), opsi = {}
   const pos = bagian?.beban?.pos || []
   if (pos.length) {
     const baris = [['Pos', 'Total laporan', 'Target', 'Sampel', '% sampel', 'Transaksi'].map(v => ({ v, s: 1 }))]
-    for (const p of pos) baris.push([p.kategori, p.total, Math.round(p.target), jumlahPos(p), `${(jumlahPos(p) / p.total * 100).toLocaleString('id-ID', { maximumFractionDigits: 1 })}%`, p.rows.length])
-    const n = pos.length + 1, jml = c => ({ rumus: `SUM(${c}2:${c}${n})`, s: 4 })
-    baris.push([{ v: 'TOTAL', s: 1 }, { ...jml('B'), v: pos.reduce((a, p) => a + p.total, 0) }, { ...jml('C'), v: Math.round(pos.reduce((a, p) => a + p.target, 0)) },
-      { ...jml('D'), v: pos.reduce((a, p) => a + jumlahPos(p), 0) }, '', { ...jml('F'), v: pos.reduce((a, p) => a + p.rows.length, 0) }])
+    pos.forEach((p, idx) => {
+      const r = idx + 2, jmlP = jumlahPos(p)
+      baris.push([p.kategori, p.total, Math.round(p.target), jmlP, { rumus: `IF(B${r}>0,D${r}/B${r},"")`, v: p.total > 0 ? jmlP / p.total : 0, s: GAYA_PAX.persenTebal }, p.rows.length])
+    })
+    const n = pos.length + 1, totR = n + 1, jml = c => ({ rumus: `SUM(${c}2:${c}${n})`, s: 4 })
+    const totB = pos.reduce((a, p) => a + p.total, 0), totD = pos.reduce((a, p) => a + jumlahPos(p), 0)
+    baris.push([{ v: 'TOTAL', s: 1 }, { ...jml('B'), v: totB }, { ...jml('C'), v: Math.round(pos.reduce((a, p) => a + p.target, 0)) },
+      { ...jml('D'), v: totD }, { rumus: `IF(B${totR}>0,D${totR}/B${totR},"")`, v: totB > 0 ? totD / totB : 0, s: GAYA_PAX.persenTebal }, { ...jml('F'), v: pos.reduce((a, p) => a + p.rows.length, 0) }])
     lembar.push({ nama: 'Beban per pos', baris, lebar: [36, 18, 18, 18, 10, 10] })
   }
   return lembar
@@ -822,18 +826,65 @@ export const WARNA_XL = ['FFFFFF00', 'FFFFC000', 'FF00B0F0', 'FF92D050', 'FFFF99
   'FF00FF99', 'FFFF3399', 'FFD9D9D9', 'FFBF8F00', 'FFFFCCFF', 'FF70AD47', 'FFDDA0DD', 'FFC6E0B4']
 export const gayaWarna = (i, teks = false) => 5 + 2 * (((i % WARNA_XL.length) + WARNA_XL.length) % WARNA_XL.length) + (teks ? 1 : 0)
 export const GAYA_TANDA = 5 + 2 * WARNA_XL.length
+// Palet pastel lembut & gaya lembar kerja acuan tim (PT Bin Umar Haromain) untuk tab Pendapatan & HPP (lembarPax).
+export const WARNA_PAX = ['FFFFF2CC', 'FFEADCF8', 'FFDDEBF7', 'FFE2EFDA', 'FFFCE4D6', 'FFF2F2F2',
+  'FFFCE4EC', 'FFE0F7FA', 'FFFFF8E1', 'FFE8EAF6', 'FFF1F8E9', 'FFFFEBEE']
+const PAX_BASE = GAYA_TANDA + 1
+export const GAYA_PAX = {
+  inputAngka: PAX_BASE,
+  inputPersen: PAX_BASE + 1,
+  persenTebal: PAX_BASE + 2,
+  statusOk: PAX_BASE + 3,
+  totalAtas: PAX_BASE + 4,
+  tglBiru: PAX_BASE + 5,
+  catatanKecil: PAX_BASE + 6,
+  catatan: PAX_BASE + 7,
+}
+const PAX_WARNA_BASE = PAX_BASE + 8
+export const gayaPax = i => {
+  const b = PAX_WARNA_BASE + 6 * (((i % WARNA_PAX.length) + WARNA_PAX.length) % WARNA_PAX.length)
+  return { angka: b, kepala: b + 1, label: b + 2, bagi: b + 3, paxInput: b + 4, paxLink: b + 5 }
+}
 function stylesXml() {
+  const fillSolid = w => `<fill><patternFill patternType="solid"><fgColor rgb="${w}"/><bgColor indexed="64"/></patternFill></fill>`
   const fills = ['<fill><patternFill patternType="none"/></fill>', '<fill><patternFill patternType="gray125"/></fill>',
-    ...WARNA_XL.map(w => `<fill><patternFill patternType="solid"><fgColor rgb="${w}"/><bgColor indexed="64"/></patternFill></fill>`)]
+    ...WARNA_XL.map(fillSolid), ...WARNA_PAX.map(fillSolid), fillSolid('FFC6EFCE')]
+  const fillPaxBase = 2 + WARNA_XL.length, fillStatusOk = fillPaxBase + WARNA_PAX.length
   const xf = ['<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>', '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>',
     '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>', '<xf numFmtId="3" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>',
     '<xf numFmtId="3" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/>',
     ...WARNA_XL.flatMap((_, i) => [`<xf numFmtId="3" fontId="0" fillId="${i + 2}" borderId="0" xfId="0" applyNumberFormat="1" applyFill="1"/>`,
       `<xf numFmtId="0" fontId="0" fillId="${i + 2}" borderId="0" xfId="0" applyFill="1"/>`]),
-    '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>']
-  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/></numFmts>'
-    + '<fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFC00000"/><name val="Calibri"/></font></fonts>'
-    + `<fills count="${fills.length}">${fills.join('')}</fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>`
+    '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>',
+    '<xf numFmtId="3" fontId="3" fillId="2" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/>',
+    '<xf numFmtId="9" fontId="3" fillId="2" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/>',
+    '<xf numFmtId="166" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/>',
+    `<xf numFmtId="0" fontId="1" fillId="${fillStatusOk}" borderId="0" xfId="0" applyFont="1" applyFill="1"/>`,
+    '<xf numFmtId="3" fontId="1" fillId="0" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1"/>',
+    '<xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1"/>',
+    '<xf numFmtId="0" fontId="5" fillId="0" borderId="0" xfId="0" applyFont="1"/>',
+    '<xf numFmtId="0" fontId="6" fillId="0" borderId="0" xfId="0" applyFont="1"/>',
+    ...WARNA_PAX.flatMap((_, i) => {
+      const f = fillPaxBase + i
+      return [
+        `<xf numFmtId="3" fontId="0" fillId="${f}" borderId="0" xfId="0" applyNumberFormat="1" applyFill="1"/>`,
+        `<xf numFmtId="0" fontId="1" fillId="${f}" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/>`,
+        `<xf numFmtId="0" fontId="1" fillId="${f}" borderId="0" xfId="0" applyFont="1" applyFill="1"/>`,
+        `<xf numFmtId="3" fontId="1" fillId="${f}" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/>`,
+        `<xf numFmtId="165" fontId="3" fillId="${f}" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/>`,
+        `<xf numFmtId="165" fontId="4" fillId="${f}" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/>`,
+      ]
+    })]
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+    + '<numFmts count="3"><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/><numFmt numFmtId="165" formatCode="0\\ &quot;pax&quot;"/><numFmt numFmtId="166" formatCode="0.0%"/></numFmts>'
+    + '<fonts count="7"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFC00000"/><name val="Calibri"/></font>'
+    + '<font><sz val="11"/><color rgb="FF0000FF"/><name val="Calibri"/></font><font><sz val="11"/><color rgb="FF008000"/><name val="Calibri"/></font>'
+    + '<font><i/><sz val="9"/><color rgb="FF777777"/><name val="Calibri"/></font><font><i/><sz val="11"/><color rgb="FF777777"/><name val="Calibri"/></font></fonts>'
+    + `<fills count="${fills.length}">${fills.join('')}</fills>`
+    + '<borders count="3"><border><left/><right/><top/><bottom/><diagonal/></border>'
+    + '<border><left/><right/><top/><bottom style="thin"><color rgb="FF999999"/></bottom><diagonal/></border>'
+    + '<border><left/><right/><top style="thin"><color rgb="FF999999"/></top><bottom/><diagonal/></border></borders>'
+    + '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
     + `<cellXfs count="${xf.length}">${xf.join('')}</cellXfs></styleSheet>`
 }
 // Berkas .xlsx dari daftar lembar { nama, baris, lebar, beku }; dipakai juga oleh tab Penggabungan.

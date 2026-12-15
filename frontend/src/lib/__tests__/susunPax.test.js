@@ -304,11 +304,18 @@ describe('lembarPax & invoicePax perbaikan versi 2', () => {
     }
     const lembar = lembarPax(hasil, P, H, {})
     const pSheet = lembar.find(l => l.nama === 'Pendapatan')
-    const barisDiskon = pSheet.baris.find(r => r[5] === 'diskon')
-    const barisBagi = pSheet.baris.find(r => String(r[5] || '').startsWith('pembagian'))
+    const hSheet = lembar.find(l => l.nama === 'HPP')
+    const teksSel = c => (c && typeof c === 'object' ? c.v : c)
+    const barisDiskon = pSheet.baris.find(r => teksSel(r[5]) === 'diskon')
+    const barisBagi = pSheet.baris.find(r => String(teksSel(r[5]) || '').startsWith('pembagian'))
     expect(barisDiskon?.[6]).toMatchObject({ v: 500_000 })
     expect(barisBagi?.[6]?.rumus).toMatch(/^\(G\d+\+G\d+\)\/H\d+$/)
     expect(barisBagi?.[6]?.v).toBe(32_000_000)
+    // Acuan PT Bin Umar Haromain: kolom I bersih dari nama panjang (hanya header/cek), dan baris transaksi kolom G putih (s: 3).
+    expect(pSheet.baris[4][8] || '').toBe('')
+    expect(pSheet.baris[5][8] || '').toBe('')
+    expect(pSheet.baris[5][6].s).toBe(3)
+    expect(hSheet.baris[4][8] || '').toBe('')
 
     const sheets = await bacaSemua(Buffer.from(xlsxDariLembar(lembar)))
     const dariDataInv = invoiceDariExcel(sheets)
@@ -317,6 +324,22 @@ describe('lembarPax & invoicePax perbaikan versi 2', () => {
     const dariKotak = invoiceDariKotak(sheets.filter(s => s.sheet !== 'Data invoice'))
     expect(dariKotak).toHaveLength(1)
     expect(dariKotak[0]).toMatchObject({ pax: 10, harga: '32000000', diskon: '500000' })
+  })
+
+  it('mode dariHpp (kelipatanHpp <= 1) tidak memakai MOD pada rumus cek HPP sehingga tetap OK dalam rentang', () => {
+    const P = [{ id: 1, tgl: '05/02/2025', nominal: 320_000_000, nama: 'BUDI', bank: 'BRI' }]
+    const H = [{ id: 2, tgl: '01/02/2025', nominal: 300_000_000, nama: 'AGEN', bank: 'BRI' }]
+    const hasil = {
+      keberangkatan: [{
+        bulan: 2025 * 12 + 2, kunci: '24302-0', nama: '31 Maret 2025', tanggal: '31/03/2025',
+        pax: 11, harga: 32_000_000, diskon: 0, hppPax: 27_272_727,
+        totalPendapatan: 320_000_000, totalHpp: 300_000_000, pendapatan: P, hpp: H,
+      }],
+      target: { pendapatan: 0, hpp: 0 }, total: { pendapatan: 320_000_000, hpp: 300_000_000 }, capai: { pendapatan: null, hpp: null },
+    }
+    const hSheet = lembarPax(hasil, P, H, { kelipatanHpp: 1 }).find(l => l.nama === 'HPP')
+    const barisBagi = hSheet.baris.find(r => String((r[5]?.v ?? r[5]) || '').startsWith('pembagian'))
+    expect(barisBagi?.[8]?.rumus).toBe('IF(AND(G8>=$K$2,G8<=$K$3),"OK","cek")')
   })
 
   it('keberangkatan tanpaPendapatan tidak membuat rumus SUM mundur dan tidak masuk invoicePax/Data invoice', () => {
@@ -353,5 +376,32 @@ describe('lembarPax & invoicePax perbaikan versi 2', () => {
     expect(new Set(feb.map(k => k.tanggal)).size).toBe(feb.length)
     const inv = invoicePax(h)
     expect(new Set(inv.map(x => x.kepada)).size).toBe(inv.length)
+  })
+
+  it('pasangPendapatan mengutamakan pax yang pas tanpa diskon sebelum memakai diskon', async () => {
+    const { pasangPendapatan } = await import('../penggabungan.js')
+    // Total HPP 300 jt: nTengah = 10 (HPP 30 jt, hMin 32 jt), n = 11 (HPP 27,27 jt, hMin 30 jt).
+    // Pendapatan tersedia: 319,5 jt (untuk n=10 butuh diskon 500 rb) dan 341 jt (pas 11 x 31 jt TANPA diskon, bukan kelipatan 10).
+    const H = [{ id: 1, tgl: '10/01/2025', nominal: 300_000_000, nama: 'Agen' }]
+    const P = [
+      { id: 2, tgl: '12/01/2025', nominal: 319_500_000, nama: 'Jamaah A' },
+      { id: 3, tgl: '15/01/2025', nominal: 341_000_000, nama: 'Jamaah B' },
+    ]
+    const h = pasangPendapatan([{ bulan: 2025 * 12 + 1, hpp: H }], P, {})
+    expect(h.keberangkatan[0]).toMatchObject({ pax: 11, harga: 31_000_000, diskon: 0, totalPendapatan: 341_000_000 })
+  })
+
+  it('susunDariHpp menghormati paxTetap (mengunci pax > 0 dan melewati bila 0)', () => {
+    // Tgl 20/01/2025 (> tanggal 15) → siap berangkat Februari 2025 (bFeb).
+    const H = [{ id: 1, tgl: '20/01/2025', nominal: 300_000_000, nama: 'Agen' }]
+    const P = [
+      { id: 2, tgl: '12/01/2025', nominal: 320_000_000, nama: 'Jamaah A' },
+      { id: 3, tgl: '15/01/2025', nominal: 341_000_000, nama: 'Jamaah B' },
+    ]
+    const bFeb = 2025 * 12 + 1
+    const h1 = susunDariHpp(P, H, { paxTetap: { [`${bFeb}-0`]: 11 } })
+    expect(h1.keberangkatan[0].pax).toBe(11)
+    const h0 = susunDariHpp(P, H, { paxTetap: { [`${bFeb}-0`]: 0 } })
+    expect(h0.keberangkatan).toHaveLength(0)
   })
 })

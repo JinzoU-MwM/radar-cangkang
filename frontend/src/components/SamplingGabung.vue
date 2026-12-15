@@ -205,9 +205,9 @@ const aturanPax = reactive({ ...PAX }), paxTetap = reactive({}), hasilPax = ref(
 // Pilihan jenis per nama diingat di browser ini (localStorage) dan jadi bawaan untuk unggahan berikutnya.
 const SIMPAN_JENIS = 'radar.sampling.namaJenis'
 const perNama = ref(false), hanyaHpp = ref(false)
-// Susun dari HPP (alur 14 Des 2026, contoh PT Kasab Jaya): HPP per nama utuh ke beberapa keberangkatan, pendapatan
-// mengikuti. Jumlah keberangkatan diisi tim (bawaan 3).
-const dariHpp = ref(false), jumlahBerangkat = ref(3)
+// Susun dari HPP (alur 14 Des 2026): HPP disusun urut tanggal per keberangkatan, pendapatan mengikuti.
+const dariHpp = ref(false)
+watch(dariHpp, () => { for (const k of Object.keys(paxTetap)) delete paxTetap[k] })
 const namaJenis = reactive((() => { try { return JSON.parse(localStorage.getItem(SIMPAN_JENIS) || '{}') } catch { return {} } })())
 watch(namaJenis, v => { try { localStorage.setItem(SIMPAN_JENIS, JSON.stringify(v)) } catch { /* penyimpanan penuh: pilihan tetap dipakai sesi ini */ } }, { deep: true })
 function lupakanJenis() { for (const k of Object.keys(namaJenis)) delete namaJenis[k] }
@@ -244,7 +244,7 @@ const angkaRp = v => Number(String(v ?? '').replace(/[^\d]/g, '')) || 0
 const lkPakai = computed(() => ({ pendapatan: angkaRp(lkIsi.pendapatan) || angkaRp(totalPendapatan.value) || lapkeu.value.pendapatan, hpp: angkaRp(lkIsi.hpp) || angkaRp(totalHppTeks.value) || lapkeu.value.hpp }))
 const opsiPax = () => ({ ...aturanPax, totalPendapatan: lkPakai.value.pendapatan, totalHpp: lkPakai.value.hpp, paxTetap: { ...paxTetap },
   naikOtomatis: !Object.keys(paxTetap).length,
-  perNama: perNama.value, hanyaHpp: hanyaHpp.value, dariHpp: dariHpp.value, jumlahKeberangkatan: jumlahBerangkat.value, namaJenis: { ...namaJenis }, aturan: JSON.parse(JSON.stringify(aturanLain)) })
+  perNama: perNama.value, hanyaHpp: hanyaHpp.value, dariHpp: dariHpp.value, namaJenis: { ...namaJenis }, aturan: JSON.parse(JSON.stringify(aturanLain)) })
 // Dihitung di Web Worker (lib/susunPax.worker.js) supaya halaman tetap bisa dipakai; baris hasil dipetakan kembali
 // ke transaksi asli lewat id. Tombol Batal menghentikannya.
 let pekerja = null
@@ -336,14 +336,14 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
         <span v-if="memuat" class="small muted">{{ memuat }}</span>
       </div>
       <p v-if="err" class="err small">{{ err }}</p>
-      <p v-if="!hasil && !sumber" class="small muted">Dari rekening koran bisa dipakai setelah tab Rekening Koran punya hasil (Kirim ke Pendapatan), atau unggah Excel hasil unduhan tab Rekening Koran (sheet {{ J.nama }} per bank).</p>
+      <p v-if="!hasil && !sumber" class="small muted">Dari rekening koran bisa dipakai setelah tab Rekening Koran punya hasil (Kirim ke Pendapatan &amp; HPP), atau unggah Excel hasil unduhan tab Rekening Koran (sheet {{ J.nama }} per bank).</p>
       <p v-if="sumber" class="small">Sumber: <b>{{ sumber === 'excel' ? namaBerkas : 'hasil tab Rekening Koran' }}</b> ·
         <span v-for="b in ringkasBank" :key="b.bank" class="bank">{{ b.bank }}: {{ b.n }} transaksi, {{ rupiah(b.total) }}</span></p>
     </div>
 
     <div v-if="versi === 'pax'" class="kartu">
       <b>2. Susun keberangkatan per pax</b>
-      <p class="small muted">Tanpa rekap keberangkatan. Dari {{ trx.length }} transaksi pendapatan dan {{ trxHpp.length }} transaksi HPP, disusun keberangkatan bulanan yang jumlahnya tepat pax × harga per pax: transaksi dibayar sebelum bulan keberangkatan, pembayaran satu nama di beberapa bulan masuk satu keberangkatan (pelunasannya boleh s.d. tanggal 15 bulan keberangkatan, berangkat akhir bulan), paling banyak {{ aturanPax.perBulan || 1 }} keberangkatan per bulan (untuk agen dengan banyak mutasi, naikkan di Aturan), pax pendapatan dan HPP sama.</p>
+      <p class="small muted">Tanpa rekap keberangkatan. Dari {{ trx.length }} transaksi pendapatan dan {{ trxHpp.length }} transaksi HPP, disusun keberangkatan yang jumlahnya pas pax × harga per pax (di mode Susun dari HPP boleh diskon maks. Rp5 juta bila tidak ada kombinasi pas, maks. 45 pax per keberangkatan): transaksi dibayar sebelum keberangkatan, pembayaran satu nama tetap diutamakan utuh, dan pax pendapatan dan HPP sama.</p>
       <div class="baris small">
         <span>Laporan keuangan<template v-if="lapkeu.pendapatan || lapkeu.hpp"> (dari {{ lapkeu.asal }})</template>:</span>
         <label>Pendapatan <input v-model="lkIsi.pendapatan" inputmode="numeric" :placeholder="lapkeu.pendapatan ? lapkeu.pendapatan.toLocaleString('id-ID') : 'isi total pendapatan'"></label>
@@ -359,7 +359,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
           </fieldset>
         </div>
       </details>
-      <label class="small"><input v-model="dariHpp" type="checkbox"> Susun dari HPP per nama, pendapatan mengikuti: semua pembayaran satu nama masuk satu keberangkatan</label>
+      <label class="small"><input v-model="dariHpp" type="checkbox"> Susun dari HPP urut tanggal, pendapatan mengikuti (maks. 45 pax per keberangkatan)</label>
       <label v-if="!dariHpp" class="small"><input v-model="hanyaHpp" type="checkbox"> Susun dari HPP saja (pendapatan dicocokkan belakangan)</label>
       <label v-if="!dariHpp" class="small"><input v-model="perNama" type="checkbox"> HPP dikelompokkan per nama di transaksi (agen): tiap keberangkatan dari satu nama, harga per pax sesuai jenisnya</label>
       <template v-if="perNama && !dariHpp && daftarNama.length">
@@ -438,7 +438,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
               </tbody>
             </table>
           </div>
-          <p class="small muted">Klik bulan untuk melihat transaksinya. Jumlah pax bisa diubah (mis. sesuai keberangkatan sebenarnya), lalu klik Proses lagi; isi 0 supaya bulan itu tidak dipakai.</p>
+          <p class="small muted">Klik tanggal/bulan untuk melihat transaksinya. Jumlah pax bisa diubah (mis. sesuai keberangkatan sebenarnya), lalu klik Proses lagi; isi 0 supaya keberangkatan itu tidak dipakai.</p>
         </template>
       </template>
     </div>
