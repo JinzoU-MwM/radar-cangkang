@@ -659,7 +659,7 @@ export function lembarGabung(hasil, trx, opsi = {}) {
 // Jumlah dicari dengan subset sum per satuan (pendapatan Rp1.000, HPP Rp10.000); transaksi yang bukan kelipatan
 // satuan itu tidak dipakai.
 export const PAX = { hargaMin: 29_000_000, hargaMaks: 35_000_000, kelipatanHarga: 1_000_000, hppMin: 27_000_000, hppMaks: 33_000_000,
-  kelipatanHpp: 50_000, selisih: 2_000_000, paxMin: 10, persen: 50, perBulan: 1 }
+  kelipatanHpp: 50_000, selisih: 2_000_000, paxMin: 10, paxMaks: 45, persen: 50, perBulan: 1 }
 export const bulanKe = t => { const m = String(t || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); return m ? +m[3] * 12 + (+m[2] - 1) : NaN }
 export const namaBulan = i => `${BULAN[i % 12]} ${Math.floor(i / 12)}`
 
@@ -1132,8 +1132,9 @@ function susunDariHppBatas(P, H, opsi, batasNama) {
     if (!c.tanpaPendapatan) { const u = new Set(c.pendapatan); Psisa = Psisa.filter(r => !u.has(r)) }
   }
   const bulanSiap = grup.map(g => g.siap)
+  const ulang = new Map()
   for (let b = Math.min(...bulanSiap); grup.length && b <= Math.max(...bulanSiap); b++) {
-    antre.push(...grup.filter(g => g.siap === b))
+    if (!ulang.has(b)) antre.push(...grup.filter(g => g.siap === b))
     // Pembayaran HPP yang sudah lebih dari 3 bulan menunggu tidak dipakai (jamaah tidak membayar jauh sebelum berangkat).
     for (const g of antre.filter(g => b - g.siap > 3)) tidakDipakai.push({ nama: g.nama, total: g.total, alasan: 'lebih dari 3 bulan sebelum keberangkatan' })
     antre = antre.filter(g => b - g.siap <= 3)
@@ -1143,9 +1144,13 @@ function susunDariHppBatas(P, H, opsi, batasNama) {
     antre.sort((x, y) => hariKe(x.rows[0].tgl) - hariKe(y.rows[0].tgl))
     let k = null, ambil = 0
     const langkah = Math.max(1, Math.ceil(antre.length / 8))
+    // Satu keberangkatan paling banyak paxMaks (bawaan 45) pax: antrean yang lebih besar dipotong, sisanya bergulir
+    // ke keberangkatan berikutnya (permintaan tim 15 Des 2026: jangan satu keberangkatan hampir separuh setahun).
+    const maksHpp = (Number(a.paxMaks) || Infinity) * a.hppMin
     for (let n = antre.length; n > 0 && !k; n -= langkah) {
       const isi = antre.slice(0, n)
       if (isi.reduce((s, g) => s + g.total, 0) < minHpp) break
+      if (isi.length > 1 && isi.reduce((s, g) => s + g.total, 0) > maksHpp) continue
       const br = [{ bulan: b, nama: [...new Set(isi.map(g => g.nama))].join(', '), hpp: isi.flatMap(g => g.rows) }]
       const c = pasangPendapatan(br, Psisa, opsi).keberangkatan[0]
       if (c && !c.tanpaPendapatan) { k = c; ambil = n }
@@ -1153,6 +1158,10 @@ function susunDariHppBatas(P, H, opsi, batasNama) {
     if (!k) continue
     keberangkatan.push(k); antre = antre.slice(ambil)
     const pakaiP = new Set(k.pendapatan); Psisa = Psisa.filter(r => !pakaiP.has(r))
+    // Antrean dipotong karena batas pax: sisanya boleh menjadi keberangkatan berikutnya di bulan yang sama (paling
+    // banyak 3 per bulan), supaya HPP tidak terbuang.
+    ulang.set(b, (ulang.get(b) || 0) + 1)
+    if (ambil && antre.reduce((s, g) => s + g.total, 0) >= minHpp && ulang.get(b) < 3) { b--; continue }
   }
   keberangkatan.push(...kPasti)
   keberangkatan.sort((x, y) => hariKe(x.tanggal || tanggalBerangkat(x.bulan)) - hariKe(y.tanggal || tanggalBerangkat(y.bulan)))
