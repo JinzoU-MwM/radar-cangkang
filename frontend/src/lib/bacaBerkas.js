@@ -59,6 +59,17 @@ export async function pilihHalaman(halaman, lapor) {
   return pilih.flat()
 }
 
+// Pesan gagal baca PDF (pdf.js) dalam bahasa Indonesia; pesan asli pdf.js berbahasa Inggris. `sandi`: kata sandi yang
+// sudah diisi (PDF terkunci dengan sandi terisi berarti sandinya salah).
+export function pesanGagalPdf(e, { sandi = '' } = {}) {
+  const nama = e?.name || ''
+  if (nama === 'PasswordException') return sandi ? 'Kata sandi PDF salah: periksa kata sandi lalu klik Baca ulang.' : 'PDF dikunci kata sandi: isi kata sandi lalu klik Baca ulang.'
+  if (nama === 'InvalidPDFException') return 'Berkas bukan PDF yang utuh (rusak atau terpotong). Unduh ulang berkasnya.'
+  if (nama === 'MissingPDFException') return 'Berkas PDF tidak ditemukan atau kosong.'
+  const pesan = String(e?.message || e || '')
+  return `Gagal dibaca: ${pesan || 'kesalahan tidak dikenal'}`
+}
+
 // Hasil baca per berkas disimpan di memori selama tab terbuka (bukan di disk): unggah ulang berkas yang sama atau
 // "Baca ulang" tidak perlu OCR lagi. Kunci: nama, ukuran, dan waktu ubah berkas.
 const cacheBaca = new Map()

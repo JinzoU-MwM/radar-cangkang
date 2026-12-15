@@ -9,6 +9,7 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { namaUnduhan } from '../lib/daftarBerkas.js'
 import { rupiah } from '../lib/rekeningKoran.js'
 import { invoiceManual } from '../lib/invoice.js'
+import { pesanGagalPdf } from '../lib/bacaBerkas.js'
 import { TEMA, temaUntuk, TATA, tataUntuk, bacaKop, ruangUntukKop } from '../lib/invoicePdf.js'
 import { petaTemplat, blokBawah, areaMutasi, tepiKanan } from '../lib/invoiceTemplat.js'
 import { invoiceDariExcel, invoiceDariKotak, invoiceDariExcelWarna, cekInvoiceRekening, trxDariHasil } from '../lib/penggabungan.js'
@@ -50,6 +51,9 @@ async function kanvasKop(file) {
   g.drawImage(gb, 0, 0, c.width, c.height)
   return c
 }
+// Pesan gagal unggah: galat pdf.js (bahasa Inggris) diganti pesan Indonesia. PDF berkata sandi tidak bisa dibuka di sini.
+const pesanUnggah = x => x?.name === 'PasswordException' ? 'PDF dikunci kata sandi: simpan ulang tanpa kata sandi (mis. cetak ke PDF) lalu unggah lagi.'
+  : /PDFException$/.test(x?.name || '') ? pesanGagalPdf(x) : x?.message || String(x)
 async function unggahKop(e) {
   const file = e.target.files?.[0]
   e.target.value = ''
@@ -82,7 +86,7 @@ async function unggahKop(e) {
     const kop = { data: kanvas.toDataURL('image/jpeg', 0.92), w: kanvas.width, h: kanvas.height, nama: file.name, mode: hasil.mode, bawah: hasil.bawah, kiri: hasil.kiri, kanan: hasil.kanan }
     isian.kop = kop
     isian.ruangAtas = hasil.mode === 'halaman' ? hasil.atas : ruangUntukKop(kop)
-  } catch (x) { kopErr.value = x.message || String(x) } finally { kopProses.value = false }
+  } catch (x) { kopErr.value = pesanUnggah(x) } finally { kopProses.value = false }
 }
 function hapusKop() { isian.kop = null; isian.ruangAtas = 40 }
 
@@ -222,7 +226,7 @@ async function unggahTemplat(e) {
     templatList.value = [...templatList.value, t]
     simpanTemplat()
     isian.tema = 'u:' + t.id
-  } catch (x) { templatErr.value = x.message || String(x) } finally { templatProses.value = false }
+  } catch (x) { templatErr.value = pesanUnggah(x) } finally { templatProses.value = false }
 }
 function hapusTemplat() {
   const t = templatDipilih.value
@@ -276,7 +280,7 @@ async function unggahExcelPendapatan(e) {
     excelInfo.value = `${list.length} invoice dimuat dari ${file.name}.`
   } catch (x) { excelErr.value = x.message || String(x); excelInfo.value = '' }
 }
-watch(() => props.kiriman, k => { if (k?.daftar?.length) { muatGabung(k.daftar); sumber.value = 'gabung' } })
+watch(() => props.kiriman, k => { if (k?.daftar?.length) { muatGabung(k.daftar); sumber.value = 'gabung' } }, { immediate: true })
 // Tersambung ke langkah 2: begitu tab Pendapatan punya keberangkatan cocok, sumber "Dari pendapatan" dipakai
 // (kecuali isi manual sudah disentuh atau sumber itu sedang dibuka).
 watch(() => props.dariGabung.length, n => { if (n && sumber.value !== 'gabung' && !manualDiubah.value) { muatGabung(); sumber.value = 'gabung' } }, { immediate: true })

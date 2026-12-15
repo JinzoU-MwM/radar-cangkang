@@ -778,7 +778,7 @@ function sheetXml(baris, lebar, beku = 1) {
 }
 // Isi sheet sebagai baris sel (untuk diuji tanpa membuka zip).
 export function barisExcel(bagian, { berkas = [], dibuat = new Date(), opsi = {}, kelengkapan = null } = {}) {
-  const kepala = notepadSampling({}, { berkas, dibuat, opsi, kelengkapan }).split('\r\n').filter(Boolean)
+  const kepala = notepadSampling({ beban: bagian?.beban === null ? null : undefined }, { berkas, dibuat, opsi, kelengkapan }).split('\r\n').filter(Boolean)
   const lembar = [{ nama: 'Info', baris: kepala.map(l => [l]), lebar: [120] }]
   for (const [k, nama, kol] of [['pendapatan', 'Pendapatan', 'Credit'], ['hpp', 'HPP', 'Debit'], ['beban', 'Beban Usaha', 'Debit']]) {
     if (bagian && bagian[k] === null) continue   // bagian tidak dipakai (mis. beban usaha tidak dicentang)

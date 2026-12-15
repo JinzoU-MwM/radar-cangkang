@@ -262,6 +262,8 @@ const adaDiskonPax = computed(() => !!hasilPax.value?.keberangkatan?.some(k => N
 const transferSendiriPax = computed(() => cekTransferSendiri((hasilPax.value?.keberangkatan || []).flatMap(k => k.pendapatan || []), props.namaPt))
 function proses(lalu) {
   batalProses()
+  // Pesan gagal dari proses sebelumnya tidak boleh tertinggal di samping hasil baru.
+  err.value = ''
   prosesPax.value = 'Menyusun keberangkatan…'
   const P = trx.value, H = trxHpp.value
   const idP = new Map(P.map(r => [r.id, r])), idH = new Map(H.map(r => [r.id, r]))
@@ -295,7 +297,7 @@ const warnaPax = i => ({ background: '#' + WARNA_XL[i % WARNA_XL.length].slice(2
 const isiExcel = () => xlsxDariLembar(lembarGabung(hasilGabung.value, trxPakai.value, { ...aturanPakai.value, jenis: jenis.value, totalPendapatan: parseAngka(totalPendapatan.value), persenSampel: pakaiSampel.value ? persenSampel.value : 0 }))
 // Untuk tab "Unduh semua dokumen": Excel hasil Pendapatan (null bila belum dihitung) dan Excel rekening koran yang
 // diunggah di sini (dipakai bila tab Rekening Koran tidak punya hasil).
-// Tombol "Buat otomatis" di tab Rekening Koran: versi 2, sumber rekening koran, susun dari HPP per nama, lalu
+// Tombol "Buat otomatis" di tab Rekening Koran: versi 2, sumber rekening koran, susun dari HPP urut tanggal, lalu
 // Excel Pendapatan & HPP per keberangkatan langsung diunduh.
 async function otomatis() {
   versi.value = 'pax'; sumber.value = 'tab'; dariHpp.value = true; err.value = ''
@@ -422,7 +424,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
                   <tr>
                     <td><span class="warna" :style="warnaPax(i)" aria-hidden="true"></span></td>
                     <td class="nw"><button type="button" class="link" @click="bukaPax = bukaPax === (k.kunci ?? k.bulan) ? null : (k.kunci ?? k.bulan)">{{ k.tanggal || k.nama }}</button><span v-if="k.agen" class="small muted"> · {{ k.agen }} ({{ JENIS_PAX[k.jenis] }})</span></td>
-                    <td class="rp"><input :value="paxTetap[k.kunci ?? k.bulan] ?? k.pax" type="number" min="0" class="kecil" :aria-label="`Pax ${k.nama}`" @change="kunciPax(k.kunci ?? k.bulan, $event.target.value)"></td>
+                    <td class="rp"><input :value="paxTetap[k.kunci ?? k.bulan] ?? k.pax" type="number" min="0" class="kecil" :aria-label="`Pax ${k.tanggal || k.nama}`" @change="kunciPax(k.kunci ?? k.bulan, $event.target.value)"></td>
                     <td class="rp">{{ k.harga ? rupiah(k.totalPendapatan) : '–' }}</td>
                     <td v-if="adaDiskonPax" class="rp">{{ k.diskon ? rupiah(k.diskon) : '–' }}</td>
                     <td class="rp">{{ k.harga ? rupiah(k.harga) : '–' }}</td>
@@ -488,7 +490,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
       <b>3. Aturan</b>
       <fieldset class="isian">
         <legend class="small">Target sampel</legend>
-        <label class="cek small">Total {{ J.kecil }} <input v-model="totalPendapatan" class="field angka" :class="{ wajib: !(parseAngka(totalPendapatan) > 0) }" inputmode="numeric" :placeholder="jenis === 'hpp' ? '22.800.930.196' : '24.461.797.500'" :aria-label="`Total ${J.kecil} laporan keuangan`"></label>
+        <label class="cek small">Total {{ J.kecil }} <input v-model="totalPendapatan" class="field angka" :class="{ wajib: !(parseAngka(totalPendapatan) > 0) }" inputmode="numeric" :placeholder="jenis === 'hpp' ? 'mis. 9.000.000.000' : 'mis. 10.000.000.000'" :aria-label="`Total ${J.kecil} laporan keuangan`"></label>
         <label class="cek small"><input v-model="pakaiSampel" type="checkbox" :aria-label="`Pakai sampel persen ${J.kecil}`"> Sampel</label>
         <span class="cek small"><input v-model.number="persenSampel" type="number" min="1" max="100" class="field pct" :disabled="!pakaiSampel" :aria-label="`Persen sampel ${J.kecil}`"> %</span>
         <label class="cek small"><input v-model="pakaiMinimal" type="checkbox" :aria-label="`Pakai nominal minimal ${J.kecil}`"> Minimal Rp</label>
@@ -497,7 +499,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
         <select v-model.number="kelipatan" class="field pilih" :disabled="!pakaiBulat" :aria-label="`Pola bulat ${J.kecil}`"><option v-for="[v, l] in POLA_WAJIB" :key="v" :value="v">{{ l }}</option></select>
         <label class="cek small" title="Mutasi lain dari nama yang sudah lolos minimal ikut walau di bawah nominal minimal, paling kecil Rp5 juta"><input v-model="pendSatuNama" type="checkbox" :disabled="!pakaiMinimal" aria-label="Pendapatan nama sama ikut walau di bawah minimal"> Nama sama ikut</label>
         <span class="pisah-baris" aria-hidden="true"></span>
-        <label class="cek small">Total HPP <input v-model="totalHppTeks" class="field angka" :class="{ wajib: !(parseAngka(totalHppTeks) > 0) }" inputmode="numeric" placeholder="22.800.930.196" aria-label="Total HPP laporan keuangan"></label>
+        <label class="cek small">Total HPP <input v-model="totalHppTeks" class="field angka" :class="{ wajib: !(parseAngka(totalHppTeks) > 0) }" inputmode="numeric" placeholder="mis. 9.000.000.000" aria-label="Total HPP laporan keuangan"></label>
         <label class="cek small"><input v-model="pakaiSampelH" type="checkbox" aria-label="Pakai sampel persen HPP"> Sampel</label>
         <span class="cek small"><input v-model.number="persenSampelH" type="number" min="1" max="100" class="field pct" :disabled="!pakaiSampelH" aria-label="Persen sampel HPP"> %</span>
         <label class="cek small"><input v-model="pakaiMinimalH" type="checkbox" aria-label="Pakai nominal minimal HPP"> Minimal Rp</label>
@@ -517,7 +519,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
       <p class="small muted">{{ pakaiAcak
         ? 'Tiap keberangkatan mulai dari harga acak antara harga terendah dan tertinggi, berbeda dari keberangkatan sebelumnya dan dari keberangkatan lain di bulan yang sama.'
         : 'Semua keberangkatan mulai dari harga tertinggi.' }}
-        Diskon = pax × diskon per pax (mis. Rp50.000 × 25 pax = Rp1.250.000), ditambah sisa yang tidak tertutup transaksi. Bila dana belum cukup (sisa melebihi diskon dasar), harga diturunkan sebesar "turun harga per langkah" (mis. 35 jt → 34 jt → 33 jt) sampai harga terendah. Bila di harga terendah tetap kurang, keberangkatan ditandai TIDAK CUKUP.</p>
+        Diskon = pax × diskon per pax (mis. Rp50.000 × 25 pax = Rp1.250.000), ditambah sisa yang tidak tertutup transaksi. Bila dana belum cukup (sisa melebihi diskon dasar), harga diturunkan sebesar "turun harga per langkah" (mis. 35 jt → 34,5 jt → 34 jt) sampai harga terendah. Bila di harga terendah tetap kurang, keberangkatan ditandai TIDAK CUKUP.</p>
       <p class="small muted">Transaksi hanya diambil mundur: sisa periode sebelumnya boleh dipakai keberangkatan berikutnya, tetapi keberangkatan tidak mengambil transaksi sesudah batasnya. Satu transaksi hanya untuk satu keberangkatan. Yang tidak cukup tetap dicatat (TIDAK CUKUP) dan transaksinya ikut dipakai.</p>
       <p class="small muted">Nama yang sama (sapaan dan keterangan seperti IBU, AN, PELUNASAN diabaikan, nama terpotong ikut nama lengkapnya) selalu masuk satu keberangkatan dan satu warna, berapa pun totalnya. Dalam satu keberangkatan, baris dikelompokkan per nama.</p>
     </div>
