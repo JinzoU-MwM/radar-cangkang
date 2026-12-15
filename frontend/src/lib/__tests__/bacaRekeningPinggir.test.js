@@ -48,3 +48,12 @@ describe('setoran teller BRI', () => {
     expect(alasanBuang({ ket: 'Usaha ; ESB:INDS:0002800D:def456 7654321', arah: 'K', nominal: 175_000_000 })).toBe('setoran tunai')
   })
 })
+
+describe('angsuran dan rekening pinjaman dibuang (data fiktif)', () => {
+  it('ANGSURAN dan FROM…TO…LN0063 termasuk pinjaman', async () => {
+    const { PINJAMAN_RX } = await import('../rekeningKoran.js')
+    expect(PINJAMAN_RX.test('ANGSURAN 0439161')).toBe(true)
+    expect(PINJAMAN_RX.test('FROM:043901001842301 TO:043901000885152 LN0063')).toBe(true)
+    expect(PINJAMAN_RX.test('Transfer BI-Fast ke BANK CENTRAL ASIA - 8890407 NAMA FIKTIF')).toBe(false)
+  })
+})
