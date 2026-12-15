@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest'
+import { parseAngka, bacaTanggal, alasanBuang, kategoriBeban, betulTahun, bacaRekening } from '../rekeningKoran.js'
+
+// Data fiktif: kasus pinggir pembacaan rekening koran.
+describe('pembacaan rekening koran: kasus pinggir', () => {
+  it('debet dalam kurung atau minus di belakang', () => {
+    expect(parseAngka('(1.000,00)')).toBe(-1000)
+    expect(parseAngka('1.000,00-')).toBe(-1000)
+    expect(parseAngka('1.000,00')).toBe(1000)
+    const baris = ['05/01/2025 Transfer ke ANI (200.000,00)', '06/01/2025 Transfer ke BUDI 100.000,00-', '07/01/2025 Transfer dari CICI 300.000,00 CR']
+      .map((text, i) => ({ text, y: i * 10, page: 1, items: [] }))
+    const { trx } = bacaRekening(baris, { tahun: 2025 })
+    expect(trx.map(t => t.arah)).toEqual(['D', 'D', 'K'])
+    expect(trx[0].ket).not.toMatch(/\(\s*\)/)
+  })
+  it('singkatan bulan Agt', () => {
+    expect(bacaTanggal('5 Agt 2025 transfer')?.tgl).toBe('05/08/2025')
+  })
+  it('gelar Haji pada nama pengirim tidak dibuang, pembayaran haji dan BPIH dibuang', () => {
+    expect(alasanBuang({ ket: 'TRSF E-BANKING CR 0501/FTSCY/WS95031 HAJI ROHLY', arah: 'K', nominal: 10_000_000 })).not.toBe('haji')
+    expect(alasanBuang({ ket: 'PELUNASAN BPIH ANI', arah: 'K', nominal: 10_000_000 })).toBe('haji')
+    expect(alasanBuang({ ket: 'PELUNASAN HAJI ANI', arah: 'K', nominal: 10_000_000 })).toBe('haji')
+    expect(alasanBuang({ ket: 'PAKET HAJI PLUS 2026', arah: 'K', nominal: 10_000_000 })).toBe('haji')
+    expect(alasanBuang({ ket: 'DP UMROH DAN HAJI', arah: 'K', nominal: 10_000_000 })).not.toBe('haji')
+  })
+  it('beban HALO terbaca', () => {
+    expect(kategoriBeban('BAYAR HALO 0812')).toBe('Beban Listrik dan Telekomunikasi')
+  })
+  it('periode lintas tahun memindah baris Januari ke tahun berikutnya', () => {
+    const trx = [{ tgl: '20/12/2024' }, { tgl: '05/01/2024' }]
+    expect(betulTahun(trx, { dari: '15/12/2024', sampai: '14/01/2025' }).map(t => t.tgl)).toEqual(['20/12/2024', '05/01/2025'])
+    expect(betulTahun(trx, { dari: '01/12/2024', sampai: '31/12/2024' })).toBe(trx)
+  })
+})

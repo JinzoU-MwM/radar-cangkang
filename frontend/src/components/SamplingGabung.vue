@@ -422,7 +422,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
                   <tr>
                     <td><span class="warna" :style="warnaPax(i)" aria-hidden="true"></span></td>
                     <td class="nw"><button type="button" class="link" @click="bukaPax = bukaPax === (k.kunci ?? k.bulan) ? null : (k.kunci ?? k.bulan)">{{ k.tanggal || k.nama }}</button><span v-if="k.agen" class="small muted"> · {{ k.agen }} ({{ JENIS_PAX[k.jenis] }})</span></td>
-                    <td class="rp"><input :value="paxTetap[k.kunci ?? k.bulan] ?? k.pax" type="number" min="0" class="kecil" :aria-label="`Pax ${k.tanggal || k.nama}`" @change="kunciPax(k.kunci ?? k.bulan, $event.target.value)"></td>
+                    <td class="rp"><input :value="paxTetap[k.kunci ?? k.bulan] ?? k.pax" type="number" min="0" class="kecil" :aria-label="`Pax ${k.tanggal || k.nama || 'keberangkatan'}`" @change="kunciPax(k.kunci ?? k.bulan, $event.target.value)"></td>
                     <td class="rp">{{ k.harga ? rupiah(k.totalPendapatan) : '–' }}</td>
                     <td v-if="adaDiskonPax" class="rp">{{ k.diskon ? rupiah(k.diskon) : '–' }}</td>
                     <td class="rp">{{ k.harga ? rupiah(k.harga) : '–' }}</td>
