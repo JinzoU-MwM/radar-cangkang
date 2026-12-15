@@ -823,11 +823,11 @@ export const berkasXlsx = (bagian, info = {}) => xlsxDariLembar(barisExcel(bagia
 // sama dengan contoh lembar kerja tim. Lebih dari 24 keberangkatan baru berulang.
 export const WARNA_XL = ['FFFFFF00', 'FFFFC000', 'FF00B0F0', 'FF92D050', 'FFFF99CC', 'FFB4A7D6', 'FFF4B183', 'FF8EA9DB',
   'FF66FFFF', 'FFFF6666', 'FFCCFF66', 'FFCC99FF', 'FFFFE699', 'FF33CCCC', 'FFFF9966', 'FF99CCFF',
-  'FF00FF99', 'FFFF3399', 'FFD9D9D9', 'FFBF8F00', 'FFFFCCFF', 'FF70AD47', 'FFDDA0DD', 'FFC6E0B4']
+  'FF00FF99', 'FFFF3399', 'FFFF7C80', 'FFBF8F00', 'FFFFCCFF', 'FF70AD47', 'FFDDA0DD', 'FFC6E0B4']
 export const gayaWarna = (i, teks = false) => 5 + 2 * (((i % WARNA_XL.length) + WARNA_XL.length) % WARNA_XL.length) + (teks ? 1 : 0)
 export const GAYA_TANDA = 5 + 2 * WARNA_XL.length
 // Palet pastel lembut & gaya lembar kerja acuan tim (PT Bin Umar Haromain) untuk tab Pendapatan & HPP (lembarPax).
-export const WARNA_PAX = ['FFFFF2CC', 'FFEADCF8', 'FFDDEBF7', 'FFE2EFDA', 'FFFCE4D6', 'FFF2F2F2',
+export const WARNA_PAX = ['FFFFF2CC', 'FFEADCF8', 'FFDDEBF7', 'FFE2EFDA', 'FFFCE4D6', 'FFC9F0F0',
   'FFFCE4EC', 'FFE0F7FA', 'FFFFF8E1', 'FFE8EAF6', 'FFF1F8E9', 'FFFFEBEE']
 const PAX_BASE = GAYA_TANDA + 1
 export const GAYA_PAX = {
