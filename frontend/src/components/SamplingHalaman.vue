@@ -38,7 +38,7 @@ async function kumpulkan() {
   const g = rGabung.value?.dokumen?.() || {}, inv = (await rInvoice.value?.dokumen?.()) || {}
   const rk = rRk.value?.dokumen?.() || (g.unggahan ? new Uint8Array(await g.unggahan.arrayBuffer()) : null)
   const pend = g.hasil || (inv.unggahan ? new Uint8Array(await inv.unggahan.arrayBuffer()) : null)
-  return [['Rekening Koran.xlsx', rk], ['Hasil Pendapatan & HPP.xlsx', pend], ['Invoice.pdf', inv.pdf]].map(([j, d]) => ({ nama: namaBerkas(j), data: d ? new Uint8Array(d) : null }))
+  return [['Rekening Koran.xlsx', rk], ['Pendapatan & HPP.xlsx', pend], ['Invoice.pdf', inv.pdf]].map(([j, d]) => ({ nama: namaBerkas(j), data: d ? new Uint8Array(d) : null }))
 }
 async function periksaZip() { try { isiZip.value = await kumpulkan() } catch { isiZip.value = [] } }
 async function unduhSemua() {
@@ -64,7 +64,7 @@ const nHasil = computed(() => hasil.value?.pendapatan?.rows?.length || 0)
 // Keterangan singkat di bawah nama tab: apa yang sudah siap dipakai langkah berikutnya.
 const status = computed(() => ({
   rk: ringkasRk.value || 'belum ada berkas',
-  gabung: invoiceGabung.value.length ? `${invoiceGabung.value.length} keberangkatan cocok` : mutasi.value.length ? `${mutasi.value.length} mutasi, isi rekap` : 'tunggu langkah 1',
+  gabung: invoiceGabung.value.length ? `${invoiceGabung.value.length} keberangkatan cocok` : mutasi.value.length ? `${mutasi.value.length} mutasi, siap diproses` : 'tunggu langkah 1',
   invoice: nInvoice.value ? `${nInvoice.value} invoice siap diunduh` : 'tunggu langkah 2',
 }))
 const selesai = k => (k === 'rk' ? nHasil.value > 0 : k === 'gabung' ? invoiceGabung.value.length > 0 : nInvoice.value > 0)
@@ -84,9 +84,9 @@ const selesai = k => (k === 'rk' ? nHasil.value > 0 : k === 'gabung' ? invoiceGa
         <span class="no">↓</span>Unduh semua dokumen<small>satu berkas ZIP</small>
       </button>
     </div>
-    <SamplingRekening ref="rRk" v-show="tab === 'rk'" @hasil="hasil = $event" @ringkas="ringkasRk = $event" @lanjut="tab = 'gabung'" @otomatis="buatOtomatis" @nama-pt="namaPt = $event" />
+    <SamplingRekening ref="rRk" v-show="tab === 'rk'" :nama-pt="namaPt" @hasil="hasil = $event" @ringkas="ringkasRk = $event" @lanjut="tab = 'gabung'" @otomatis="buatOtomatis" @nama-pt="namaPt = $event" />
     <SamplingGabung ref="rGabung" v-show="tab === 'gabung'" nama="Pendapatan" :nama-pt="namaPt" :hasil="hasil" @ke-invoice="keInvoice" @invoice="invoiceGabung = $event" @mutasi="mutasi = $event" @rekening-asli="keRekening" />
-    <SamplingInvoice ref="rInvoice" v-show="tab === 'invoice'" :nama-pt="namaPt" :hasil="hasil" :kiriman="kiriman" :dari-gabung="invoiceGabung" :mutasi="mutasi" @jumlah="nInvoice = $event" />
+    <SamplingInvoice ref="rInvoice" v-show="tab === 'invoice'" :nama-pt="namaPt" :hasil="hasil" :kiriman="kiriman" :dari-gabung="invoiceGabung" :mutasi="mutasi" @jumlah="nInvoice = $event" @lanjut="bukaUnduh" />
     <section v-show="tab === 'unduh'" class="kartu-unduh">
       <b>Unduh semua dokumen</b>
       <p class="small">Satu berkas ZIP berisi hasil ketiga tahap. Dibuat di browser ini, tidak dikirim ke server.</p>

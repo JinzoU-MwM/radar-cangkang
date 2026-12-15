@@ -9,6 +9,7 @@ import { bacaBerkasRekening, JENIS_DITERIMA, AKSEN_TERIMA } from '../lib/bacaBer
 import { kelompokBerkas, lengkapiDariFolder, perluPeriksa, teksCatatan, teksRingkas, namaPtDariJalur, namaUnduhan } from '../lib/daftarBerkas.js'
 import { SAMPLING, KATEGORI_HPP, KATEGORI_BEBAN, POLA_BULAT, akunDari, saldoTahun, cocokLapkeu,
   saringSampling, pilihPerPos, pilihPerNama, BATAS_SATU_NAMA, urutkan, notepadSampling, berkasXlsx, periksaRekening, barisTerlewat, deteksiBank, ringkasPeriksa, butirPeriksa, teksSelisih, rincianBuang, buangGanda, bulanKosong, namaBulan, rupiah, parseAngka } from '../lib/rekeningKoran.js'
+import { cekTransferSendiri } from '../lib/penggabungan.js'
 
 // Nominal minimal diketik (mis. 5.000.000); kosong atau tidak terbaca = 0, semua nominal yang bulat masuk.
 // Pola bulat per bagian: pendapatan bawaan ribuan (3 angka terakhir 000), HPP bawaan tidak harus bulat.
@@ -25,8 +26,9 @@ const batasD = computed(() => pakaiD.value ? Math.max(0, parseAngka(batasDTeks.v
 const teksMinimal = n => n > 0 ? `≥ ${rupiah(n)}` : 'tanpa minimal'
 const dari = ref(SAMPLING.dari), sampai = ref(SAMPLING.sampai)
 const persenPendapatan = ref(SAMPLING.persen), persenHpp = ref(SAMPLING.persen), persenBeban = ref(SAMPLING.persen)
-// Centang "Sampel": tidak dicentang = semua transaksi yang lolos saringan diambil (tanpa target %), total laporan tidak wajib.
-const pakaiSampelK = ref(true), pakaiSampelD = ref(true)
+// Centang "Sampel": bawaan tidak dicentang = semua transaksi yang lolos saringan diambil di tab Rekening Koran;
+// pemilihan sampel 50%–65% dilakukan di tab Pendapatan & HPP (Total LK tetap diteruskan ke tab berikutnya).
+const pakaiSampelK = ref(false), pakaiSampelD = ref(false)
 // HPP: mutasi lain dari nama yang sudah terpilih ikut walau di bawah nominal minimal (min Rp5 juta). Bisa dimatikan
 // bila HPP sudah jauh melewati target.
 const hppSatuNama = ref(true), pendSatuNama = ref(true)
@@ -223,10 +225,12 @@ const adaTotalD = computed(() => !pakaiSampelD.value || (parseAngka(totalHpp.val
 const adaTotalB = computed(() => !pakaiBeban.value || totalBebanPos.value > 0)
 const siap = computed(() => adaTotalK.value && adaTotalD.value && adaTotalB.value)
 // Hasil sampling dikirim ke tab Invoice (halaman Sampling): null selama belum ada berkas atau target belum diisi.
+const props = defineProps({ namaPt: { type: String, default: '' } })
 const emit = defineEmits(['hasil', 'lanjut', 'ringkas', 'otomatis', 'nama-pt'])
 // Nama PT untuk nama berkas unduhan (Rekening Koran, Pendapatan & HPP, Invoice). Diisi otomatis dari nama folder
-// bila ada bagian jalur yang diawali PT/CV; bisa diketik sendiri.
-const namaPt = ref('')
+// bila ada bagian jalur yang diawali PT/CV; bisa diketik sendiri dan sinkron dengan tab Unduh semua dokumen.
+const namaPt = ref(props.namaPt || '')
+watch(() => props.namaPt, v => { if (v !== namaPt.value) namaPt.value = v || '' })
 watch(() => berkas.value.map(b => b.jalur).join('|'), () => { if (!namaPt.value) namaPt.value = namaPtDariJalur(berkas.value.map(b => b.jalur)) })
 watch(namaPt, v => emit('nama-pt', v.trim()), { immediate: true })
 // Ringkasan untuk tab langkah di halaman induk, mis. "12 berkas · 2 PERIKSA".
@@ -236,6 +240,7 @@ const belumDiisi = computed(() => [['Total pendapatan', adaTotalK.value], ['Tota
   .filter(x => !x[1]).map(x => x[0]))
 const teks = computed(() => berkas.value.length && siap.value ? notepadSampling(bagian.value, { berkas: berkas.value, opsi: opsi.value, kelengkapan: kelengkapan.value }) : '')
 const nTrx = computed(() => berkas.value.reduce((s, b) => s + b.jumlah, 0))
+const transferSendiri = computed(() => cekTransferSendiri(bagian.value.pendapatan?.rows || [], namaPt.value))
 const jumlahDari = rows => rows.reduce((s, r) => s + r.nominal, 0)
 const pct = (a, b) => b > 0 ? `${(a / b * 100).toLocaleString('id-ID', { maximumFractionDigits: 1 })}%` : ''
 
@@ -262,7 +267,7 @@ async function salin() {
 <template>
   <section class="smp">
     <header>
-      <p class="small ket">Unggah mutasi rekening koran, hasilnya teks untuk Notepad: pendapatan (tanggal, remark, credit) dan HPP (tanggal, remark, debit), satu per satu urut tanggal. Berkas dibaca di browser ini saja dan tidak dikirim ke server.</p>
+      <p class="small ket">Unggah mutasi rekening koran untuk disaring menjadi Pendapatan (credit), HPP (debit), dan (opsional) Beban Usaha. Hasilnya bisa diunduh sebagai Excel/teks atau langsung diproses ke tab Pendapatan &amp; HPP. Berkas dibaca di browser ini saja dan tidak dikirim ke server.</p>
     </header>
 
     <div class="zona" :class="{ seret }" @dragover.prevent="seret = true" @dragleave.prevent="seret = false" @drop.prevent="lepas">
@@ -411,7 +416,7 @@ async function salin() {
         <label v-for="[k] in KATEGORI_BEBAN" :key="k" class="cek small">{{ k.replace(/^Beban /, '') }}
           <input v-model="totalPos[k]" class="field angka" :class="{ wajib: !adaTotalB }" inputmode="numeric" placeholder="0" :aria-label="`Total ${k}`"></label>
       </div>
-      <span class="small muted">Pendapatan, HPP, dan beban usaha dihitung sendiri-sendiri: masing-masing diambil tersebar per bulan sampai mencapai persentasenya dari totalnya, atau sedikit di atasnya (tidak kurang). Total wajib diisi bila sampel dicentang; beban usaha opsional (centang untuk memakainya), isi pos yang ada di laporan (pos kosong tidak diambil). Beban penyusutan tidak ada di rekening koran.</span>
+      <span class="small muted">Bawaan tab Rekening Koran mengambil semua transaksi yang lolos kriteria (tanpa potong %); pemilihan sampel 50%–65% dilakukan di tab Pendapatan &amp; HPP. Tetap isi Total pendapatan dan Total HPP laporan keuangan supaya target otomatis terisi di tab berikutnya (centang Sampel di sini hanya bila ingin membatasi % sejak awal). Beban usaha opsional: isi pos yang ada di laporan.</span>
     </fieldset>
     <div class="alat">
       <label class="small cek">Periode <input v-model="dari" type="date" class="field tgl" aria-label="Periode dari"> s.d. <input v-model="sampai" type="date" class="field tgl" aria-label="Periode sampai"> <span class="muted">(transaksi Desember setelah tanggal 15 tidak dimasukkan)</span></label>
@@ -451,7 +456,7 @@ async function salin() {
           </table>
         </details>
       </div>
-      <p v-if="!siap" class="err">Isi {{ belumDiisi.join(', ') }} di kotak Target sampel dulu. Hasil sampling muncul setelah ketiganya diisi.</p>
+      <p v-if="!siap" class="err">Isi {{ belumDiisi.join(', ') }} di kotak Target sampel dulu. Hasil sampling muncul setelah semuanya diisi.</p>
       <template v-else>
       <table class="ring small">
         <thead><tr><th></th><th class="num">Lolos saringan</th><th class="num">Sampel</th><th class="num">Target</th><th class="num">% dari total</th></tr></thead>
@@ -476,13 +481,17 @@ async function salin() {
         {{ p.kategori }}: yang terbaca di rekening koran {{ rupiah(p.layak) }}, kurang dari target {{ rupiah(p.target) }}. Cek remark pos ini atau tambahkan rekening koran lain.</p>
       <p v-for="k in ['pendapatan', 'hpp']" v-show="bagian[k].total && bagian[k].layak < bagian[k].target" :key="k" class="small err">
         Transaksi {{ k === 'beban' ? 'beban usaha' : k }} yang lolos saringan ({{ rupiah(bagian[k].layak) }}) kurang dari target {{ rupiah(bagian[k].target) }}: tambahkan rekening koran lain atau longgarkan kriteria.</p>
+      <details v-if="transferSendiri.length" class="small err">
+        <summary>Perhatian audit KAP: {{ transferSendiri.length }} transaksi masuk ({{ rupiah(jumlahDari(transferSendiri)) }}) memakai nama pengirim mirip {{ namaPt }} — pastikan bukan pindah buku antar rekening sendiri</summary>
+        <ul><li v-for="(t, i) in transferSendiri.slice(0, 15)" :key="i">{{ t.tgl }} · {{ rupiah(t.nominal) }} · {{ (t.ket || '').slice(0, 70) }}</li></ul>
+      </details>
       <div class="alat">
         <button type="button" class="btn" @click="unduhExcel">Unduh Excel</button>
         <button type="button" class="btn" @click="unduh">Unduh .txt</button>
         <button type="button" class="btn" @click="salin">{{ tersalin ? 'Tersalin' : 'Salin teks' }}</button>
         <span class="small muted">{{ nTrx }} transaksi terbaca dari {{ berkas.length }} berkas</span>
         <button type="button" class="btn" title="Susun keberangkatan dari HPP per nama, pendapatan mengikuti, lalu unduh Excel Pendapatan &amp; HPP" @click="emit('otomatis')">Buat otomatis Pendapatan &amp; HPP</button>
-        <button type="button" class="btn lanjut" @click="emit('lanjut')">Kirim ke Pendapatan →</button>
+        <button type="button" class="btn lanjut" @click="emit('lanjut')">Kirim ke Pendapatan &amp; HPP →</button>
       </div>
       <label for="smpteks" class="sr-only">Hasil teks</label>
       <textarea id="smpteks" class="hasil" :value="teks" readonly spellcheck="false" wrap="off"></textarea>
