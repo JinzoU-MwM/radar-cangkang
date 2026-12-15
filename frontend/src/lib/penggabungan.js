@@ -1670,3 +1670,49 @@ export function ringkasKeberangkatan(keberangkatan) {
     pendapatan: baris.map(k => sisi(k.pendapatan, k.totalPendapatan, k)),
   }
 }
+
+// Susun kumulatif (usulan tim 15 Des 2026, contoh Kifayatul PT Krisma): HPP dikumpulkan bulan demi bulan. Tiap
+// bulan dicari kumpulan HPP terpanjang, dari bulan tertua, yang bisa ditutup pendapatan untuk keberangkatan bulan
+// berikutnya (pax sama, pendapatan lebih besar Rp2–3 jt per pax, dibayar sebelum tanggal berangkat). Kumpulan itu
+// berangkat; sisanya (termasuk sisa pembayaran nama yang sama) bergulir. Potongan hanya di batas bulan, jadi satu
+// nama besar bisa menjadi beberapa keberangkatan berurutan (Jan–Mei, Agu–Sep, Okt–Des).
+export function susunKumulatif(P, H, opsi = {}) {
+  const a = { ...PAX, ...opsi }
+  const desemberLewat = r => { const [d, m] = String(r.tgl).split('/').map(Number); return m === 12 && d > (opsi.akhirDesember ?? 15) }
+  const tidakDipakai = []
+  const Hok = (H || []).filter(r => r.nominal > 0 && !(desemberLewat(r) && tidakDipakai.push({ nama: r.nama || namaPihak(r.ket || ''), total: r.nominal, alasan: 'sesudah pertengahan Desember' })))
+  const bulanH = [...new Set(Hok.map(r => bulanKe(r.tgl)))].sort((x, y) => x - y)
+  const keberangkatan = []
+  let kumpul = [], Psisa = (P || []).filter(r => r.nominal > 0)
+  const coba = (rows, d) => {
+    if (rows.reduce((s, r) => s + r.nominal, 0) < a.paxMin * a.hppMin) return null
+    const akhir = rows.reduce((m, r) => (!m || hariKe(r.tgl) > hariKe(m) ? r.tgl : m), '')
+    const tgl = tanggalPasti(d, akhir)
+    if (hariKe(tgl) <= hariKe(akhir)) return null
+    const nama = [...new Set(rows.map(r => r.nama || namaPihak(r.ket || '')))].join(', ')
+    const c = pasangPendapatan([{ bulan: d, tanggal: tgl, nama, hpp: rows }], Psisa, { ...opsi, paxMin: 1, paxMaks: Infinity, jarakBayar: Infinity }).keberangkatan[0]
+    return c && !c.tanpaPendapatan ? c : null
+  }
+  if (bulanH.length) for (let b = bulanH[0]; b <= bulanH[bulanH.length - 1]; b++) {
+    kumpul.push(...Hok.filter(r => bulanKe(r.tgl) === b))
+    if (!kumpul.length) continue
+    const d = b % 12 === 11 ? b : b + 1
+    const bulanK = [...new Set(kumpul.map(r => bulanKe(r.tgl)))].sort((x, y) => x - y)
+    // Kumpulan terpanjang dulu (sampai bulan ini), lalu dipendekkan dari bulan terbaru.
+    let hasil = null, pakai = null
+    for (let j = bulanK.length - 1; j >= 0 && !hasil; j--) {
+      const rows = kumpul.filter(r => bulanKe(r.tgl) <= bulanK[j])
+      hasil = coba(rows, d); if (hasil) pakai = rows
+    }
+    if (!hasil) continue
+    hasil.kunci = `${d}-k${keberangkatan.length}`
+    keberangkatan.push(hasil)
+    const u = new Set(hasil.pendapatan); Psisa = Psisa.filter(r => !u.has(r))
+    const dipakai = new Set(pakai); kumpul = kumpul.filter(r => !dipakai.has(r))
+  }
+  const sisa = new Map(); for (const r of kumpul) { const n = r.nama || namaPihak(r.ket || ''); sisa.set(n, (sisa.get(n) || 0) + r.nominal) }
+  for (const [nama, total] of sisa) tidakDipakai.push({ nama, total, alasan: 'pendapatan sebelum tanggal keberangkatan tidak cukup' })
+  const hp = pasangPendapatan([], P, opsi)
+  const total = { pendapatan: keberangkatan.reduce((s, x) => s + x.totalPendapatan, 0), hpp: keberangkatan.reduce((s, x) => s + x.totalHpp, 0) }
+  return { ...hp, keberangkatan, total, dariHpp: true, capai: { pendapatan: hp.target.pendapatan > 0 ? total.pendapatan >= hp.target.pendapatan : null, hpp: hp.target.hpp > 0 ? total.hpp >= hp.target.hpp : null }, tidakDipakai }
+}
