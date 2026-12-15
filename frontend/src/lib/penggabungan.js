@@ -1074,14 +1074,24 @@ export function lembarPax(hasil, pendapatan, hpp, opsi = {}) {
 //   Pembayaran pendapatan satu nama tetap masuk satu keberangkatan.
 // Tanggal keberangkatan dari keterangan HPP ("tiket tgl 23 feb", "lunas tanggal 3"): tanggal itu yang terdekat sejak
 // tanggal pembayaran (bulan yang sama bila belum lewat, kalau sudah lewat bulan berikutnya).
+const BULAN_RX = { jan: 0, feb: 1, peb: 1, mar: 2, apr: 3, mei: 4, may: 4, jun: 5, jul: 6, agu: 7, ags: 7, aug: 7, sep: 8, okt: 9, oct: 9, nov: 10, nop: 10, des: 11, dec: 11 }
+// Tanggal keberangkatan dari keterangan: "tgl 13", "tanggal 13", "13/08", "13-8", "13 agustus", "tgl 23 feb".
+// Tanpa bulan: tanggal itu terdekat sesudah pembayaran. Dengan bulan: bulan itu, tahun berikutnya bila sudah lewat.
 export function tglDariRemark(r) {
-  const m = /\b(?:tgl|tanggal)\.?\s*(\d{1,2})\b/i.exec(String(r?.ket || ''))
+  const ket = String(r?.ket || '')
   const [d, mo, y] = String(r?.tgl || '').split('/').map(Number)
-  if (!m || !y) return null
-  const n = +m[1]
-  if (n < 1 || n > 31) return null
-  let bl = mo - 1, th = y
-  if (n < d) { bl++; if (bl > 11) { bl = 0; th++ } }
+  if (!y) return null
+  let n = null, bl = null
+  const mBulan = /(?:^|[^\d])(\d{1,2})\s*(?:-|\s)\s*(jan|feb|peb|mar|apr|mei|may|jun|jul|agu|ags|aug|sep|okt|oct|nov|nop|des|dec)[a-z]*\b/i.exec(ket)
+  const mAngka = /(?:^|[^\d/.-])(\d{1,2})[/-](\d{1,2})(?![\d/.-])/.exec(ket)
+  const mTgl = /\b(?:tgl|tanggal)\.?\s*(\d{1,2})\b/i.exec(ket)
+  if (mBulan) { n = +mBulan[1]; bl = BULAN_RX[mBulan[2].toLowerCase().slice(0, 3)] }
+  else if (mAngka && +mAngka[2] >= 1 && +mAngka[2] <= 12) { n = +mAngka[1]; bl = +mAngka[2] - 1 }
+  else if (mTgl) n = +mTgl[1]
+  if (n == null || n < 1 || n > 31) return null
+  let th = y
+  if (bl == null) { bl = mo - 1; if (n < d) { bl++; if (bl > 11) { bl = 0; th++ } } }
+  else if (bl < mo - 1 || (bl === mo - 1 && n < d)) th++
   const maks = new Date(Date.UTC(th, bl + 1, 0)).getUTCDate()
   return tglDariDate(new Date(Date.UTC(th, bl, Math.min(n, maks))))
 }
@@ -1139,6 +1149,7 @@ export function tempelNamaSama(keberangkatan, P, H, a, tidakDipakai = []) {
     if (!tp.length && !th.length) continue
     const sp = k.pendapatan.reduce((t, r) => t + r.nominal, 0), sh = k.totalHpp
     const jp = tp.reduce((t, r) => t + r.nominal, 0), jh = th.reduce((t, r) => t + r.nominal, 0)
+    let ditempel = false
     for (const [ap, ah] of [[tp, th], [tp, []], [[], th]]) {
       if (!ap.length && !ah.length) continue
       const nP = sp + (ap === tp ? jp : 0), nH = sh + (ah === th ? jh : 0)
@@ -1148,8 +1159,31 @@ export function tempelNamaSama(keberangkatan, P, H, a, tidakDipakai = []) {
       const urut = (x, y) => hariKe(x.tgl) - hariKe(y.tgl)
       k.pendapatan = [...k.pendapatan, ...ap].sort(urut); k.hpp = [...k.hpp, ...ah].sort(urut)
       Object.assign(k, { pax: c.n, harga: c.h, diskon: c.dk, totalPendapatan: nP, totalHpp: nH, hppPax: Math.round(nH / c.n) })
+      ditempel = true
       break
     }
+    if (ditempel || !th.length) continue
+    // HPP nama sama butuh pax tambahan: pendapatan diambil dari nama lain yang sama sekali belum terpakai (satu nama
+    // utuh, tidak pernah terpecah ke keberangkatan lain), dibayar sebelum tanggal keberangkatan.
+    const dipakaiNama = r => [...pakaiP].some(x => samaNama(x, r))
+    const units = satukanNama((P || []).filter(r => !pakaiP.has(r) && r.nominal > 0 && !dipakaiNama(r)), Infinity, 3)
+      .filter(u => (u.isi || [u]).every(r => dalam(r, k)))
+    if (!units.length) continue
+    const nH = sh + jh, kel = a.kelipatanHarga || 1_000_000, dMaks = Number(a.diskonMaks) || 0
+    const j = jangkauan(units, [10_000, 1_000], (a.paxMaks || 45) * a.hargaMaks)
+    let pilih = null
+    for (let n = Math.max(k.pax, Math.ceil(nH / a.hppMaks)); n <= Math.min(a.paxMaks || Infinity, Math.floor(nH / a.hppMin)) && !pilih; n++) {
+      if (Number(a.totalPendapatan) > 0 && n * a.hargaMin > Number(a.totalPendapatan) * 0.2) break
+      for (let h = Math.max(a.hargaMin, Math.ceil((nH / n + a.selisih) / kel) * kel); h <= a.hargaMaks && !pilih; h += kel)
+        for (let dk = 0; dk <= dMaks && !pilih; dk += 1_000) { const kurang = n * h - dk - sp; if (kurang > 0 && j.ada(kurang)) pilih = { n, h, dk, u: j.ambil(kurang) } }
+    }
+    if (!pilih) continue
+    const tambah = pilih.u.flatMap(u => u.isi || [u])
+    tambah.forEach(r => pakaiP.add(r)); th.forEach(r => pakaiH.add(r))
+    const urut = (x, y) => hariKe(x.tgl) - hariKe(y.tgl)
+    k.pendapatan = [...k.pendapatan, ...tambah].sort(urut); k.hpp = [...k.hpp, ...th].sort(urut)
+    const nP = k.pendapatan.reduce((t, r) => t + r.nominal, 0)
+    Object.assign(k, { pax: pilih.n, harga: pilih.h, diskon: pilih.dk, totalPendapatan: nP, totalHpp: nH, hppPax: Math.round(nH / pilih.n) })
   }
   return keberangkatan
 }
@@ -1322,7 +1356,7 @@ function susunDariHppBatas(P, H, opsi, batasNama) {
       keberangkatan.length = 0; keberangkatan.push(...dipilih)
     }
   }
-  tempelNamaSama(keberangkatan, P, Hok, a, tidakDipakai)
+  tempelNamaSama(keberangkatan, P, Hok, { ...a, totalPendapatan: opsi.totalPendapatan }, tidakDipakai)
   keberangkatan.forEach((k, idx) => { k.kunci = `${k.bulan}-${idx}` })
   const sisa = new Map(); for (const g of antre) sisa.set(g.nama, (sisa.get(g.nama) || 0) + g.total)
   for (const [nama, total] of sisa) tidakDipakai.push({ nama, total, alasan: 'sisa akhir tahun: belum cukup untuk keberangkatan atau pendapatan sebelum tanggalnya tidak cukup' })

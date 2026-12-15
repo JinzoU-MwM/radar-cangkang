@@ -427,3 +427,14 @@ describe('lembarPax & invoicePax perbaikan versi 2', () => {
     expect(sendiri[0].nama).toBe('PTKRISMAMAKK')
   })
 })
+
+describe('tglDariRemark: angka seperti tanggal', () => {
+  it('membaca tgl, dd/mm, dd-mm, dan dd bulan', async () => {
+    const { tglDariRemark } = await import('../penggabungan.js')
+    expect(tglDariRemark({ tgl: '01/08/2025', ket: 'umroh tgl 13 H SAIPULLAH' })).toBe('13/08/2025')
+    expect(tglDariRemark({ tgl: '20/01/2025', ket: 'tiket lion 23 feb MOH HARIS' })).toBe('23/02/2025')
+    expect(tglDariRemark({ tgl: '05/11/2025', ket: 'umroh 12/12 rombongan' })).toBe('12/12/2025')
+    expect(tglDariRemark({ tgl: '05/11/2025', ket: 'umroh 3-1 rombongan' })).toBe('03/01/2026')
+    expect(tglDariRemark({ tgl: '05/11/2025', ket: 'Transfer BI-Fast 8890401 1850100507' })).toBe(null)
+  })
+})
