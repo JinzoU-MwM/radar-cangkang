@@ -772,10 +772,13 @@ function kelompokNamaMirip(rows) {
 // tidak pernah terpecah ke keberangkatan berbeda.
 // jendela (bulan): pembayaran satu nama yang terentang lebih lama dipecah per rentang itu (mis. agen yang membayar
 // sepanjang tahun), supaya tetap bisa dipakai beberapa keberangkatan.
+// Jamaah perorangan selalu utuh satu keberangkatan; yang dipecah per jendela hanya vendor/badan usaha (agen, PT).
+export const perorangan = rows => rows.every(r => /perorangan/i.test(r.kategori || '') || (!r.kategori && !/\b(PT|CV)\b/i.test(r.nama || '')))
 export function satukanNama(rows, maks = SATU_NAMA_MAKS, jendela = Infinity) {
   const g = new Map(), lepas = [], kunciDari = kelompokNamaMirip(rows)
   for (const r of rows) { const k = kunciDari(r); if (k === '(tanpa nama)') lepas.push(r); else g.set(k, [...(g.get(k) || []), r]) }
   if (jendela < Infinity) for (const [k, isi] of [...g]) {
+    if (perorangan(isi)) continue
     g.delete(k); isi.sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl))
     let n = 0, awal = null
     for (const r of isi) { if (!awal || bulanKe(r.tgl) - bulanKe(awal.tgl) >= jendela) { awal = r; n++ } g.set(`${k}#${n}`, [...(g.get(`${k}#${n}`) || []), r]) }
@@ -1157,7 +1160,8 @@ function hitungPax(totalP, totalH, a) {
 }
 export function tempelNamaSama(keberangkatan, P, H, a, tidakDipakai = []) {
   const pakaiP = new Set(keberangkatan.flatMap(k => k.pendapatan)), pakaiH = new Set(keberangkatan.flatMap(k => k.hpp))
-  const dalam = (r, k) => { const t = hariKe(r.tgl), d = hariKe(k.tanggal); return t < d && d - t <= 92 }
+  const dalam = (r, k) => hariKe(r.tgl) < hariKe(k.tanggal)
+  const dekat = (u, k) => { const d = hariKe(k.tanggal) - hariKe(u.tgl); return d > 0 && d <= 92 }
   for (const k of keberangkatan) {
     if (k.tanpaPendapatan || k.dariRemark) continue
     const tp = (P || []).filter(r => !pakaiP.has(r) && r.nominal > 0 && dalam(r, k) && k.pendapatan.some(x => samaNama(x, r)))
@@ -1183,7 +1187,7 @@ export function tempelNamaSama(keberangkatan, P, H, a, tidakDipakai = []) {
     // utuh, tidak pernah terpecah ke keberangkatan lain), dibayar sebelum tanggal keberangkatan.
     const dipakaiNama = r => [...pakaiP].some(x => samaNama(x, r))
     const units = satukanNama((P || []).filter(r => !pakaiP.has(r) && r.nominal > 0 && !dipakaiNama(r)), Infinity, 3)
-      .filter(u => (u.isi || [u]).every(r => dalam(r, k)))
+      .filter(u => dekat(u, k))
     if (!units.length) continue
     const nH = sh + jh, kel = a.kelipatanHarga || 1_000_000, dMaks = Number(a.diskonMaks) || 0
     const j = jangkauan(units, [10_000, 1_000], (a.paxMaks || 45) * a.hargaMaks)
@@ -1243,14 +1247,13 @@ function susunDariHppBatas(P, H, opsi, batasNama) {
   for (const g of per.values()) {
     if (g.total < a.hargaMin) { tidakDipakai.push({ nama: g.nama, total: g.total, alasan: 'di bawah harga paket umroh' }); continue }
     if (g.total < batasNama) { tidakDipakai.push({ nama: g.nama, total: g.total, alasan: `di bawah ${rupiah(batasNama)}, dikurangi supaya pendapatan cukup` }); continue }
-    // HPP diisi urut tanggal (permintaan tim 14 Des 2026): tiap pembayaran masuk keberangkatan terdekat sesudahnya,
-    // jadi keberangkatan pertama menghabiskan pembayaran paling awal, sisanya ke keberangkatan berikutnya; warna
-    // keberangkatan berikutnya tidak pernah mendahului yang sebelumnya. Satu nama boleh terbagi bila dibayar
-    // berbulan-bulan.
-    for (const r of g.rows) {
-      const hari = Number(String(r.tgl).split('/')[0]) || 0
-      grup.push({ nama: g.nama, rows: [r], total: r.nominal, siap: bulanKe(r.tgl) + (hari <= HARI_AWAL ? 0 : 1) })
-    }
+    // Jamaah perorangan: satu nama selalu satu keberangkatan, siap sesudah pembayaran terakhirnya (permintaan tim
+    // 15 Des 2026). Vendor/badan usaha (agen, hotel, tiket) diisi per pembayaran urut tanggal seperti sebelumnya.
+    const siapDari = r => bulanKe(r.tgl) + ((Number(String(r.tgl).split('/')[0]) || 0) <= HARI_AWAL ? 0 : 1)
+    if (perorangan(g.rows)) {
+      const akhir = g.rows.reduce((x, r) => (hariKe(r.tgl) > hariKe(x.tgl) ? r : x))
+      grup.push({ nama: g.nama, rows: g.rows, total: g.total, siap: siapDari(akhir) })
+    } else for (const r of g.rows) grup.push({ nama: g.nama, rows: [r], total: r.nominal, siap: siapDari(r) })
   }
   const minHpp = a.paxMin * a.hppMin
   // Bulan demi bulan (permintaan tim 14 Des 2026): pembayaran HPP dipakai keberangkatan bulan sesudahnya. Bila
@@ -1413,7 +1416,7 @@ export function tanggalDesember(th, tglTerakhir) {
 export function pasangPendapatan(berangkat, P, opsi = {}) {
   const a = { ...PAX, ...opsi }, persen = Number(a.persen) || 0
   const target = { pendapatan: (Number(opsi.totalPendapatan) || 0) * persen / 100, hpp: (Number(opsi.totalHpp) || 0) * persen / 100 }
-  // Satu nama tetap satu keberangkatan, kecuali pembayarannya terentang lebih dari 3 bulan (agen sepanjang tahun).
+  // Jamaah satu nama selalu satu keberangkatan walau membayar berbulan-bulan; agen/badan usaha dipecah per 3 bulan.
   const units = satukanNama((P || []).filter(r => r.nominal > 0), Infinity, 3)
   const tengah = (a.hppMin + a.hppMaks) / 2
   const data = berangkat.map((x, i) => {
@@ -1433,11 +1436,14 @@ export function pasangPendapatan(berangkat, P, opsi = {}) {
   }).filter(d => !d.lewati)
   // Satu kali pengisian: keberangkatan diisi menurut `urutan`, kolam pembayaran diurutkan `urut` (yang di depan lebih
   // dulu dipakai). Pembayaran satu nama tetap satu unit, jadi tidak pernah terpecah ke keberangkatan lain.
+  const jarakBayar = Number(opsi.jarakBayar) > 0 ? Number(opsi.jarakBayar) : 92
   const isi = (urutan, urut) => {
     const pil = [], pakai = new Set()
     for (const k of urutan) {
       const d = data[k]
-      const pool = units.filter(u => !pakai.has(u) && hariKe(u.tgl) < d.hari)
+      // Pembayaran (terakhir) jamaah paling lama 3 bulan sebelum keberangkatan: Januari untuk Februari–April, bukan Mei.
+      // Nama yang membayar berbulan-bulan tetap satu keberangkatan sesudah pembayaran terakhirnya.
+      const pool = units.filter(u => !pakai.has(u) && hariKe(u.tgl) < d.hari && d.hari - hariKe(u.tgl) <= jarakBayar)
       const sisaK = urutan.length - pil.filter(Boolean).length
       const bag = Math.max(0, target.pendapatan - pil.reduce((t, c) => t + (c ? c.n * c.h - c.diskon : 0), 0)) / Math.max(1, sisaK)
       const j = jangkauan(pool, [10_000, 1_000], d.daftarN.reduce((m, n) => Math.max(m, n), 0) * a.hargaMaks, urut(d))
