@@ -2043,6 +2043,9 @@ export function susunPotongNama(P, H, opsi = {}) {
     while (n > batas + 1 && (terpakai.has(dariHari(n)) || !kerja(n))) n--
     if (n <= batas || terpakai.has(dariHari(n)) || !kerja(n)) { n = hariKe(k.tanggal); while (terpakai.has(dariHari(n)) || !kerja(n)) n++ }
     k.tanggal = dariHari(n); terpakai.add(k.tanggal)
+    // Label tanggal ikut tanggal yang sudah digeser (sebelumnya label tetap tanggal lama, dua keberangkatan tampak sama).
+    const [dd, mm, yy] = k.tanggal.split('/').map(Number)
+    k.nama = `${String(dd).padStart(2, '0')} ${BULAN[mm - 1]} ${yy}`
   }
   keberangkatan.sort((x, y) => hariKe(x.tanggal) - hariKe(y.tanggal))
   keberangkatan.forEach((k, i) => { k.kunci = `${k.bulan}-k${i}` })

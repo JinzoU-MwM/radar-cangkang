@@ -116,3 +116,15 @@ describe('pasangan nama pendapatan dan HPP (data fiktif)', () => {
     expect(k[0].totalPendapatan - k[0].totalHpp).toBeGreaterThanOrEqual(k[0].pax * 2_000_000)
   })
 })
+
+describe('dua keberangkatan di tanggal yang sama (data fiktif)', () => {
+  it('label tanggal ikut tanggal yang digeser', () => {
+    const t = (tgl, nominal, nama) => ({ tgl, nominal, nama, ket: nama, kategori: 'perorangan' })
+    const H = [t('10/11/2025', 300_000_000, 'Ani Contoh'), t('12/11/2025', 300_000_000, 'Budi Contoh')]
+    const P = [t('05/11/2025', 325_000_000, 'ANI CONTOH'), t('06/11/2025', 325_000_000, 'BUDI CONTOH')]
+    const h = susunDariHpp(P, H, {})
+    const tgl = h.keberangkatan.map(k => k.tanggal)
+    expect(new Set(tgl).size).toBe(tgl.length)
+    for (const k of h.keberangkatan) { const [d, m, y] = k.tanggal.split('/').map(Number); expect(k.nama).toBe(`${String(d).padStart(2, '0')} ${['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'][m - 1]} ${y}`) }
+  })
+})
