@@ -320,7 +320,8 @@ function urutPerNama(rows, kunci) {
   return [...rows].sort((a, b) => awal.get(kunci(a)) - awal.get(kunci(b)) || kunci(a).localeCompare(kunci(b)) || hariKe(a.tgl) - hariKe(b.tgl))
 }
 
-export function gabungKeberangkatan(trx, rekap, opsi = {}) {
+export function gabungKeberangkatan(trx, rekapMentah, opsi = {}) {
+  const rekap = (rekapMentah || []).map(k => ({ ...k, tgl: tglBaku(String(k.tgl || '').trim()) || k.tgl }))
   const o = { ...GABUNG, ...Object.fromEntries(Object.entries(opsi).filter(([, v]) => v !== '' && v != null && !Number.isNaN(Number(v))).map(([k, v]) => [k, Number(v)])) }
   const terpakai = new Set()
   // Kunci unit: nama dengan total transaksi paling banyak batasNama (bawaan 105 jt = 3 pax x 35 jt) wajib satu
@@ -451,7 +452,9 @@ export function pesanPendapatan(c, jenis = 'pendapatan') {
 export const STATUS = { cocok: 'cocok', kurang: 'TIDAK CUKUP', dilewati: 'dilewati' }
 export function keteranganStatus(h, hargaMin = GABUNG.hargaMin) {
   if (h.status === 'cocok') return `${rupiah(h.harga)}/pax, diskon ${rupiah(h.diskon)}`
-  if (h.status === 'kurang') return `dana ${rupiah(h.tersedia)} (rata-rata ${rupiah(h.rataPax)}/pax) di bawah ${rupiah(hargaMin)}/pax, tidak dilanjutkan`
+  if (h.status === 'kurang') return h.rataPax < hargaMin
+    ? `dana ${rupiah(h.tersedia)} (rata-rata ${rupiah(h.rataPax)}/pax) di bawah ${rupiah(hargaMin)}/pax, tidak dilanjutkan`
+    : `dana ${rupiah(h.tersedia)} cukup, tetapi tidak ada kombinasi transaksi yang pas dengan pax x harga, tidak dilanjutkan`
   return 'tidak dihitung'
 }
 // Warna tiap keberangkatan yang memakai transaksi (cocok dan tidak cukup), urut tanggal: indeks warna Excel/layar.
@@ -979,7 +982,7 @@ export function lembarPax(hasil, pendapatan, hpp, opsi = {}) {
       // (mode susun dari HPP), rumus cek memeriksa rentang saja tanpa MOD agar HPP non-bulat tidak salah bertanda "cek".
       const [kel, mn, mx, sel] = lain ? [a.kelipatanHpp, a.hppMin, a.hppMaks] : ['$K$4', '$K$2', '$K$3', '$K$7']
       const cekKel = isP || (lain ? a.kelipatanHpp : o.kelipatanHpp) > 1
-      const syarat = [cekKel ? `MOD(G${q},${kel})=0` : '', `G${q}>=${mn}`, `G${q}<=${mx}`, isP && paxHpp ? `G${q}>=HPP!G${paxHpp[w]}+${sel}` : ''].filter(Boolean).join(',')
+      const syarat = [cekKel ? `MOD(G${q},${kel})=0` : '', `G${q}>=${mn}`, `G${q}<=${mx}`, isP && paxHpp ? `G${t}/H${q}>=HPP!G${paxHpp[w]}+${sel}` : '', isP && paxHpp && hasil.dariHpp ? `G${t}/H${q}<=HPP!G${paxHpp[w]}+${o.selisihMaks || 3_000_000}` : ''].filter(Boolean).join(',')
       isi(q, 8, { rumus: `IF(AND(${syarat}),"OK","cek")`, v: rs.length ? 'OK' : 'cek', s: 1 })
       totalSel.push(`G${t}`); paxSel.push(q); diskonSel.push(d)
       n = q + 2

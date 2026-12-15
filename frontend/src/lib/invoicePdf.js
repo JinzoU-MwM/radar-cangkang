@@ -414,7 +414,7 @@ function halaman(doc, inv, isian, y0, t, L, bawah = BAWAH) {
     y += 4
   }
   // Ringkasan dan tanda tangan (BLOK mm) diletakkan tepat di bawah note.
-  const xL = 118
+  const xL = X(118)
   y += 4
   // Sub total dan diskon gaya akuntansi (seperti contoh tim): "Rp" / "(Rp" mulai di kolom yang sama, angka rata
   // kanan di tepi yang sama; diskon diakhiri ")" di tepi itu, kosong ditulis "-".
