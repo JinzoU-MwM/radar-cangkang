@@ -659,7 +659,7 @@ export function lembarGabung(hasil, trx, opsi = {}) {
 // Jumlah dicari dengan subset sum per satuan (pendapatan Rp1.000, HPP Rp10.000); transaksi yang bukan kelipatan
 // satuan itu tidak dipakai.
 export const PAX = { hargaMin: 29_000_000, hargaMaks: 35_000_000, kelipatanHarga: 1_000_000, hppMin: 27_000_000, hppMaks: 33_000_000,
-  kelipatanHpp: 50_000, selisih: 2_000_000, paxMin: 10, paxMaks: 45, persen: 50, perBulan: 1 }
+  kelipatanHpp: 50_000, selisih: 2_000_000, paxMin: 10, paxMaks: 45, diskonMaks: 5_000_000, persen: 50, perBulan: 1 }
 export const bulanKe = t => { const m = String(t || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); return m ? +m[3] * 12 + (+m[2] - 1) : NaN }
 export const namaBulan = i => `${BULAN[i % 12]} ${Math.floor(i / 12)}`
 
@@ -1224,21 +1224,27 @@ export function pasangPendapatan(berangkat, P, opsi = {}) {
       const d = data[k]
       const pool = units.filter(u => !pakai.has(u) && hariKe(u.tgl) < d.hari)
       const sisaK = urutan.length - pil.filter(Boolean).length
-      const bag = Math.max(0, target.pendapatan - pil.reduce((t, c) => t + (c ? c.n * c.h : 0), 0)) / Math.max(1, sisaK)
+      const bag = Math.max(0, target.pendapatan - pil.reduce((t, c) => t + (c ? c.n * c.h - c.diskon : 0), 0)) / Math.max(1, sisaK)
       const j = jangkauan(pool, [10_000, 1_000], d.daftarN.reduce((m, n) => Math.max(m, n), 0) * a.hargaMaks, urut(d))
       let c = null
       for (const n of d.daftarN) {
         const hMin = Math.max(a.hargaMin, Math.ceil((d.totalHpp / n + a.selisih) / a.kelipatanHarga) * a.kelipatanHarga)
         let pilihH = null
         for (let h = hMin; h <= a.hargaMaks; h += a.kelipatanHarga) if (j.ada(n * h) && (pilihH == null || (bag > 0 && Math.abs(n * h - bag) < Math.abs(n * pilihH - bag)))) pilihH = h
-        if (pilihH != null) { c = { n, h: pilihH, pilih: j.ambil(n * pilihH) }; break }
+        if (pilihH != null) { c = { n, h: pilihH, diskon: 0, pilih: j.ambil(n * pilihH) }; break }
+        // Tidak ada yang pas: pendapatan boleh di bawah pax x harga paling banyak diskonMaks (Rp5 juta); selisihnya jadi
+        // diskon di invoice, supaya pembayaran yang tidak bulat tetap terpakai (permintaan tim 15 Des 2026).
+        const dMaks = Number(a.diskonMaks) || 0
+        for (let h = hMin; h <= a.hargaMaks && !c && dMaks > 0; h += a.kelipatanHarga)
+          for (let dk = 1_000; dk <= dMaks; dk += 1_000) if (j.ada(n * h - dk)) { c = { n, h, diskon: dk, pilih: j.ambil(n * h - dk) }; break }
+        if (c) break
       }
       if (c) c.pilih.forEach(u => pakai.add(u))
       pil[k] = c
     }
     return pil
   }
-  const nilai = pil => { const ada = pil.filter(Boolean).length, tp = pil.reduce((t, c) => t + (c ? c.n * c.h : 0), 0)
+  const nilai = pil => { const ada = pil.filter(Boolean).length, tp = pil.reduce((t, c) => t + (c ? c.n * c.h - c.diskon : 0), 0)
     return ada * 1e15 - (target.pendapatan > 0 ? Math.abs(tp - target.pendapatan) : -tp) }
   const maju = data.map((_, k) => k), mundur = [...maju].reverse()
   // Pembayaran terdekat sebelum tanggal keberangkatan didahulukan; variasi lain bila belum semua terisi.
@@ -1263,7 +1269,7 @@ export function pasangPendapatan(berangkat, P, opsi = {}) {
     }
     const [dd, m, y] = tglK.split('/').map(Number)
     return { bulan: d.b, kunci: `${d.b}-${d.i}`, nama: `${String(dd).padStart(2, '0')} ${BULAN[m - 1]} ${y}`, tanggal: tglK, jenis: 'umroh', agen: d.x.nama || '',
-      pax: n, harga: c?.h ?? 0, hppPax: Math.round(d.totalHpp / n), totalPendapatan: c ? n * c.h : 0, totalHpp: d.totalHpp, pendapatan, hpp: d.hpp, tanpaPendapatan: !c }
+      pax: n, harga: c?.h ?? 0, diskon: c?.diskon || 0, hppPax: Math.round(d.totalHpp / n), totalPendapatan: c ? n * c.h - c.diskon : 0, totalHpp: d.totalHpp, pendapatan, hpp: d.hpp, tanpaPendapatan: !c }
   })
   const total = { pendapatan: keberangkatan.reduce((s, x) => s + x.totalPendapatan, 0), hpp: keberangkatan.reduce((s, x) => s + x.totalHpp, 0) }
   return { keberangkatan, target, total, dariHpp: true,
@@ -1280,7 +1286,7 @@ export function invoicePax(hasil) {
     const akhirBln = [...k.pendapatan, ...k.hpp].some(r => bulanKe(r.tgl) === k.bulan)
     return { ...k, tgl: `${String(akhirBln ? 24 + n : n).padStart(2, '0')}/${String(k.bulan % 12 + 1).padStart(2, '0')}/${Math.floor(k.bulan / 12)}` } })
   const grup = namaGrup(ks.map(k => ({ tgl: k.tgl, status: 'cocok' })))
-  return ks.map(k => ({ kepada: grup.get(k.tgl) || '', tanggal: isoTgl(k.tgl), uraian: `Paket Umrah ${tanggalNama(k.tanggal || tanggalPasti(k.bulan, terakhir(k.pendapatan)))}` /* pendapatan selalu paket umroh, walau HPP-nya tiket/hotel */, pax: k.pax, harga: String(k.harga), diskon: '',
+  return ks.map(k => ({ kepada: grup.get(k.tgl) || '', tanggal: isoTgl(k.tgl), uraian: `Paket Umrah ${tanggalNama(k.tanggal || tanggalPasti(k.bulan, terakhir(k.pendapatan)))}` /* pendapatan selalu paket umroh, walau HPP-nya tiket/hotel */, pax: k.pax, harga: String(k.harga), diskon: k.diskon ? String(k.diskon) : '',
     bayar: k.pendapatan.map(r => ({ tanggal: isoTgl(r.tgl), ket: namaBank(r.bank || ''), nominal: String(r.nominal) })) }))
 }
 
