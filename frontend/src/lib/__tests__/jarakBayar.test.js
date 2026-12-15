@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { susunDariHpp, tanggalPasti, ringkasKeberangkatan } from '../penggabungan.js'
+import { susunDariHpp, tanggalPasti, ringkasKeberangkatan, potongNama, susunPotongNama } from '../penggabungan.js'
 
 // Data fiktif: aturan 15 Des 2026 — jamaah satu nama utuh, pembayaran paling lama 3 bulan sebelum berangkat.
 const t = (tgl, nominal, nama, kategori = 'perorangan') => ({ tgl, nominal, nama, kategori, ket: `Transfer ${nama}` })
@@ -61,5 +61,32 @@ describe('ringkasan keberangkatan', () => {
       hpp: [{ akhir: '10/11/2025', keberangkatan: '28/11/2025', total: 360_000_000, pax: 12 }],
       pendapatan: [{ akhir: '20/11/2025', keberangkatan: '28/11/2025', total: 390_000_000, pax: 12 }],
     })
+  })
+})
+
+describe('potongan per nama (contoh tim, data fiktif)', () => {
+  const t = (tgl, nominal, nama = 'Nama Contoh') => ({ tgl, nominal, nama, ket: nama, kategori: 'perorangan' })
+  it('nama kecil utuh walau ada jeda panjang', () => {
+    const p = potongNama([t('12/01/2025', 300_000_000), t('14/09/2025', 300_000_000), t('14/12/2025', 180_000_000)])
+    expect(p).toHaveLength(1)
+  })
+  it('nama besar dipotong di jeda 2 bulan kosong dan saat lewat 30 pax', () => {
+    const p = potongNama([
+      t('16/01/2025', 600_000_000), t('03/02/2025', 50_000_000), t('26/04/2025', 7_000_000), t('28/05/2025', 50_000_000),
+      t('06/08/2025', 300_000_000), t('03/09/2025', 500_000_000), t('28/10/2025', 80_000_000),
+      t('10/11/2025', 40_000_000), t('01/12/2025', 30_000_000),
+    ])
+    expect(p.map(x => x.total)).toEqual([707_000_000, 880_000_000, 70_000_000])
+  })
+  it('keberangkatan akhir bulan pembayaran terakhir, potongan sebulan digabung, pax HPP = pax pendapatan', () => {
+    const H = [t('20/01/2025', 150_000_000, 'Agen A'), t('10/02/2025', 160_000_000, 'Agen A'), t('05/02/2025', 140_000_000, 'Jamaah B')]
+    const P = [t('03/01/2025', 260_000_000, 'Jamaah C'), t('04/02/2025', 230_000_000, 'Jamaah D')]
+    const h = susunPotongNama(P, H, {})
+    expect(h.keberangkatan).toHaveLength(1)
+    const k = h.keberangkatan[0]
+    expect(k.tanggal).toBe('28/02/2025')
+    expect(k.hpp).toHaveLength(3)
+    const m = (k.totalPendapatan - k.totalHpp) / k.pax
+    expect(m).toBeGreaterThanOrEqual(2_000_000); expect(m).toBeLessThanOrEqual(3_000_000)
   })
 })
