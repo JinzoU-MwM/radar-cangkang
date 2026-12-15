@@ -827,8 +827,13 @@ export const WARNA_XL = ['FFFFFF00', 'FFFFC000', 'FF00B0F0', 'FF92D050', 'FFFF99
 export const gayaWarna = (i, teks = false) => 5 + 2 * (((i % WARNA_XL.length) + WARNA_XL.length) % WARNA_XL.length) + (teks ? 1 : 0)
 export const GAYA_TANDA = 5 + 2 * WARNA_XL.length
 // Palet pastel lembut & gaya lembar kerja acuan tim (PT Bin Umar Haromain) untuk tab Pendapatan & HPP (lembarPax).
-export const WARNA_PAX = ['FFFFF2CC', 'FFEADCF8', 'FFDDEBF7', 'FFE2EFDA', 'FFFCE4D6', 'FFC9F0F0',
-  'FFFCE4EC', 'FFE0F7FA', 'FFFFF8E1', 'FFE8EAF6', 'FFF1F8E9', 'FFFFEBEE']
+// 20 warna terang yang jelas berbeda: 10 muda (kuning, oranye, merah muda, ungu, biru, mint, limau, toska, salem,
+// lavender) lalu 10 lebih tegas (emas, jingga, merah, violet, biru, hijau, limau, cyan, cokelat muda, magenta), supaya
+// sampai 20 keberangkatan tidak ada warna yang berulang (permintaan tim 15 Des 2026).
+export const WARNA_PAX = ['FFFFFF99', 'FFFFCC99', 'FFFF99CC', 'FFCC99FF', 'FF99CCFF',
+  'FF99FFCC', 'FFCCFF99', 'FF99FFFF', 'FFFFCCCC', 'FFCCCCFF',
+  'FFFFE066', 'FFFFB366', 'FFFF8080', 'FFB380FF', 'FF66B3FF',
+  'FF66FFB3', 'FFB3FF66', 'FF66FFFF', 'FFD9B38C', 'FFFF80FF']
 const PAX_BASE = GAYA_TANDA + 1
 export const GAYA_PAX = {
   inputAngka: PAX_BASE,
