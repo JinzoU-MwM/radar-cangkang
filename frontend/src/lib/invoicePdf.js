@@ -450,5 +450,5 @@ function halaman(doc, inv, isian, y0, t, L, bawah = BAWAH) {
 }
 
 export const invoicePdfName = daftar => (daftar.length === 1
-  ? `Invoice-${daftar[0].nomor.replace(/[\\/:*?"<>|]+/g, '-')}.pdf`
-  : `Invoice-${daftar.length}-tagihan.pdf`)
+  ? `Sampling - Invoice ${daftar[0].nomor.replace(/[\\/:*?"<>|]+/g, '-')}.pdf`
+  : `Sampling - Invoice (${daftar.length} tagihan).pdf`)

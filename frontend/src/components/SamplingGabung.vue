@@ -517,7 +517,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
       <p class="small muted">{{ pakaiAcak
         ? 'Tiap keberangkatan mulai dari harga acak antara harga terendah dan tertinggi, berbeda dari keberangkatan sebelumnya dan dari keberangkatan lain di bulan yang sama.'
         : 'Semua keberangkatan mulai dari harga tertinggi.' }}
-        Diskon = pax × diskon per pax (mis. Rp50.000 × 25 pax = Rp1.250.000), ditambah sisa yang tidak tertutup transaksi. Bila dana belum cukup (sisa melebihi diskon dasar), harga diturunkan sebesar "turun harga per langkah" (mis. 35 jt → 34 jt → 33 jt) sampai harga terendah. Bila di harga terendah tetap kurang, keberangkatan ditandai TIDAK CUKUP.</p>
+        Diskon = pax × diskon per pax (mis. Rp50.000 × 25 pax = Rp1.250.000), ditambah sisa yang tidak tertutup transaksi. Bila dana belum cukup (sisa melebihi diskon dasar), harga diturunkan sebesar "turun harga per langkah" (mis. 35 jt → 34,5 jt → 34 jt) sampai harga terendah. Bila di harga terendah tetap kurang, keberangkatan ditandai TIDAK CUKUP.</p>
       <p class="small muted">Transaksi hanya diambil mundur: sisa periode sebelumnya boleh dipakai keberangkatan berikutnya, tetapi keberangkatan tidak mengambil transaksi sesudah batasnya. Satu transaksi hanya untuk satu keberangkatan. Yang tidak cukup tetap dicatat (TIDAK CUKUP) dan transaksinya ikut dipakai.</p>
       <p class="small muted">Nama yang sama (sapaan dan keterangan seperti IBU, AN, PELUNASAN diabaikan, nama terpotong ikut nama lengkapnya) selalu masuk satu keberangkatan dan satu warna, berapa pun totalnya. Dalam satu keberangkatan, baris dikelompokkan per nama.</p>
     </div>

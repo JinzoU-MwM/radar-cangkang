@@ -119,7 +119,7 @@ describe('invoice', () => {
     const banyak = susunInvoice(Array.from({ length: 60 }, (_, i) => trx(`${(i % 28) + 1}/0${(i % 9) + 1}/2025`, 'Grup Contoh', 1_000_000 + i)))
     expect(banyak).toHaveLength(1)
     expect(invoicePdf(banyak, { isian: { ruangAtas: 60 } }, jsPDF).getNumberOfPages()).toBe(1)
-    expect(invoicePdfName(daftar.slice(0, 1))).toBe('Invoice-INV-001-VI-2025.pdf')
+    expect(invoicePdfName(daftar.slice(0, 1))).toBe('Sampling - Invoice INV-001-VI-2025.pdf')
     expect(rp(266_000_000)).toBe('Rp 266.000.000')
     // Tema: pilihan tetap, atau bergiliran per invoice; semua tema bisa dipakai.
     expect(temaUntuk('marun', 3).k).toBe('marun')
