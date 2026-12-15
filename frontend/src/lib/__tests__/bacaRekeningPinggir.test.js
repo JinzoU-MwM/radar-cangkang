@@ -82,3 +82,11 @@ describe('nama pengirim di kelompok dan Excel (data fiktif)', () => {
     expect(k.get(rows[0]).kunci).not.toBe(k.get(rows[1]).kunci)
   })
 })
+
+describe('pengirim NBMB dengan awalan jam/koma (data fiktif)', () => {
+  it('remark diawali jam atau koma tetap terbaca', async () => {
+    const { pengirimMasuk } = await import('../rekeningKoran.js')
+    expect(pengirimMasuk({ arah: 'K', ket: '10:47:39 NBMB SITI CONTOH TO PT FIKTIF WIS 8888478' })).toBe('SITI CONTOH')
+    expect(pengirimMasuk({ arah: 'K', ket: ', NBMB SITI CONTOH TO PT FIKTIF WIS 8888478' })).toBe('SITI CONTOH')
+  })
+})
