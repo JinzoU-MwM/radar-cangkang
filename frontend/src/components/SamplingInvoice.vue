@@ -309,7 +309,7 @@ watch([daftar, () => ({ ...isian }), lihat], () => {
     pratinjau.value = ''
     if (!inv) return
     const i = daftar.value.indexOf(inv)
-    try { pratinjau.value = String((await buatPdf([inv], temaUntuk(isian.tema, i).k, tataUntuk(isian.tata, i).k)).doc.output('bloburl')) + '#toolbar=0&view=FitH' } catch (e) { pdfErr.value = 'Pratinjau gagal: ' + (e.message || e) }
+    try { pdfErr.value = ''; pratinjau.value = String((await buatPdf([inv], temaUntuk(isian.tema, i).k, tataUntuk(isian.tata, i).k)).doc.output('bloburl')) + '#toolbar=0&view=FitH' } catch (e) { pdfErr.value = 'Pratinjau gagal: ' + (e.message || e) }
   }, 400)
 }, { deep: true, immediate: true })
 // Untuk tab "Unduh semua dokumen": PDF invoice (null bila belum ada invoice bertotal) dan Excel hasil Pendapatan yang
@@ -324,7 +324,8 @@ defineExpose({
 async function unduh() {
   sibuk.value = true
   pdfErr.value = ''
-  try { const { doc, nama } = await buatPdf(daftar.value); doc.save(props.namaPt ? namaUnduhan(props.namaPt, 'Invoice', 'pdf') : nama) } catch (e) { pdfErr.value = 'PDF gagal dibuat: ' + (e.message || e) } finally { sibuk.value = false }
+  // Sama dengan isi ZIP: invoice tanpa total (isian manual kosong) tidak ikut, supaya tidak ada halaman kosong.
+  try { const { doc, nama } = await buatPdf(daftar.value.filter(x => x.total > 0)); doc.save(props.namaPt ? namaUnduhan(props.namaPt, 'Invoice', 'pdf') : nama) } catch (e) { pdfErr.value = 'PDF gagal dibuat: ' + (e.message || e) } finally { sibuk.value = false }
 }
 onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjectURL(pratinjau.value) })
 </script>
@@ -390,7 +391,7 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
         <div class="baris">
           <b>{{ daftar.length }} invoice, total {{ rupiah(total) }}</b>
           <span class="aksi">
-            <button type="button" class="utama" :disabled="!daftar.length || sibuk" @click="unduh">{{ sibuk ? 'Membuat PDF…' : 'Unduh PDF (A4)' }}</button>
+            <button type="button" class="utama" :disabled="!total || sibuk" @click="unduh">{{ sibuk ? 'Membuat PDF…' : 'Unduh PDF (A4)' }}</button>
             <button type="button" class="kedua" :disabled="!daftar.length || sibuk" @click="emit('lanjut')">Unduh semua dokumen →</button>
           </span>
         </div>
