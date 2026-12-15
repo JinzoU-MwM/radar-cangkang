@@ -7,7 +7,7 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { namaUnduhan } from '../lib/daftarBerkas.js'
 import { AKSEN_TERIMA } from '../lib/bacaBerkas.js'
 import { rupiah, xlsxDariLembar, WARNA_XL, bacaCsv, parseAngka, SAMPLING, POLA_BULAT } from '../lib/rekeningKoran.js'
-import { GABUNG, invoiceGabung, namaGrup, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, bacaRekap, totalRekap, teksDariTabel, teksDariPdf, trxDariExcel, trxDariHasil, JENIS, PAX, PAX_JENIS, JENIS_PAX, namaHpp, susunPax, lembarPax, invoicePax, lapkeuDariExcel, daftarBank, gabungKeberangkatan, lembarGabung, warnaKeberangkatan, keteranganStatus, tanggalNama, STATUS, kelompokKurang, cobaPilih } from '../lib/penggabungan.js'
+import { GABUNG, invoiceGabung, namaGrup, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, bacaRekap, totalRekap, teksDariTabel, teksDariPdf, trxDariExcel, trxDariHasil, JENIS, PAX, PAX_JENIS, JENIS_PAX, namaHpp, susunPax, lembarPax, invoicePax, lapkeuDariExcel, daftarBank, gabungKeberangkatan, lembarGabung, warnaKeberangkatan, keteranganStatus, tanggalNama, STATUS, kelompokKurang, cobaPilih, cekTransferSendiri } from '../lib/penggabungan.js'
 
 // nama: nama tab (Pendapatan atau HPP), dipakai untuk nama berkas unduhan.
 const props = defineProps({ hasil: { type: Object, default: null }, nama: { type: String, default: 'Pendapatan' }, namaPt: { type: String, default: '' } })
@@ -259,6 +259,7 @@ function resetPax() {
 watch(() => [sumber.value, sumber.value === 'tab' ? props.hasil : null], () => resetPax())
 onBeforeUnmount(batalProses)
 const adaDiskonPax = computed(() => !!hasilPax.value?.keberangkatan?.some(k => Number(k.diskon) > 0))
+const transferSendiriPax = computed(() => cekTransferSendiri((hasilPax.value?.keberangkatan || []).flatMap(k => k.pendapatan || []), props.namaPt))
 function proses(lalu) {
   batalProses()
   prosesPax.value = 'Menyusun keberangkatan…'
@@ -406,6 +407,10 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
           </div>
           <p v-if="hasilPax.tidakDipakai?.length" class="small muted">HPP tidak dipakai: {{ hasilPax.tidakDipakai.map(x => `${x.nama} ${rupiah(x.total)} (${x.alasan})`).join('; ') }}.</p>
           <p v-if="hasilPax.keberangkatan.some(k => k.tanpaPendapatan)" class="err small">Pendapatan untuk sebagian keberangkatan tidak ketemu (tidak ada pembayaran sebelum tanggalnya yang pas dengan pax x harga umroh).</p>
+          <details v-if="transferSendiriPax.length" class="small err">
+            <summary>Perhatian audit KAP: {{ transferSendiriPax.length }} transaksi pendapatan di sampel ({{ rupiah(transferSendiriPax.reduce((s, r) => s + r.nominal, 0)) }}) memakai nama pengirim mirip {{ namaPt }} — pastikan bukan pindah buku antar rekening sendiri</summary>
+            <ul><li v-for="(t, i) in transferSendiriPax.slice(0, 15)" :key="i">{{ t.tgl }} · {{ rupiah(t.nominal) }} · {{ (t.ket || '').slice(0, 70) }}</li></ul>
+          </details>
           <p v-if="hasilPax.perBulanDari" class="small muted">Supaya target tercapai, keberangkatan maksimal per bulan dinaikkan otomatis dari {{ hasilPax.perBulanDari }} menjadi {{ hasilPax.perBulanDipakai }}.</p>
           <p v-for="[j, nama] in (hasilPax.hanyaHpp ? [['hpp', 'HPP']] : [['pendapatan', 'Pendapatan'], ['hpp', 'HPP']])" :key="j" :class="['info', hasilPax.capai[j] === false ? 'lebih' : 'ok']">
             {{ nama }} sampel {{ rupiah(hasilPax.total[j]) }}<template v-if="hasilPax.target[j] > 0">, target {{ aturanPax.persen }}% {{ rupiah(hasilPax.target[j]) }}: {{ hasilPax.capai[j] ? 'tercapai' : `belum tercapai (kurang ${rupiah(hasilPax.target[j] - hasilPax.total[j])})` }}</template><template v-else> (isi total laporan keuangan untuk cek target)</template>.</p>

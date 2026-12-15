@@ -1018,11 +1018,32 @@ export function lembarPax(hasil, pendapatan, hpp, opsi = {}) {
     const a = rentangHpp(j, opsi.aturan)
     info.push([`HPP ${JENIS_PAX[j]}${j === 'gabungan' ? ' (satu vendor tiket ditambah satu vendor hotel)' : ''}: HPP per pax ${rupiah(a.hppMin)}–${rupiah(a.hppMaks)}, kelipatan ${rupiah(a.kelipatanHpp)}; pendapatan tetap aturan umroh.`])
   }
-  for (const [j, nama] of [['pendapatan', 'Pendapatan'], ['hpp', 'HPP']]) {
-    info.push([hasil.target[j] > 0
-      ? `${nama}: sampel ${rupiah(hasil.total[j])}, target ${rupiah(hasil.target[j])}, ${hasil.capai[j] ? 'tercapai' : `belum tercapai (kurang ${rupiah(hasil.target[j] - hasil.total[j])})`}.`
-      : `${nama}: sampel ${rupiah(hasil.total[j])}; total laporan keuangan belum ada, target tidak dicek.`])
-  }
+  const lkP = Number(o.totalPendapatan) || 0, lkH = Number(o.totalHpp) || 0
+  const sTotP = hasil.total.pendapatan || 0, sTotH = hasil.total.hpp || 0
+  const jmlBerangkat = hasil.keberangkatan.length
+  const jmlPax = hasil.keberangkatan.reduce((s, k) => s + (k.pax || 0), 0)
+  const jmlDiskon = hasil.keberangkatan.filter(k => Number(k.diskon) > 0).length
+  const totDiskon = hasil.keberangkatan.reduce((s, k) => s + (Number(k.diskon) || 0), 0)
+  info.push([])
+  info.push([tebal('RINGKASAN AUDIT (LAPORAN KEUANGAN VS SAMPEL)')])
+  info.push(['Komponen', 'Laporan Keuangan', 'Sampel', '% Cakupan', 'Keterangan'].map(tebal))
+  const rP = info.length + 1, rH = rP + 1, rLK = rP + 2
+  const ketTarget = j => hasil.target[j] > 0 ? (hasil.capai[j] ? `Target ${o.persen}% tercapai` : `Belum tercapai (kurang ${rupiah(hasil.target[j] - hasil.total[j])})`) : 'Isi total LK untuk cek target'
+  info.push(['Pendapatan', lkP > 0 ? { v: lkP, s: 3 } : '', { rumus: 'Pendapatan!K11', v: sTotP, s: 3 },
+    { rumus: `IF(B${rP}>0,C${rP}/B${rP},"")`, v: lkP > 0 ? sTotP / lkP : 0, s: GAYA_PAX.persenTebal }, ketTarget('pendapatan')])
+  info.push(['HPP', lkH > 0 ? { v: lkH, s: 3 } : '', { rumus: 'HPP!K11', v: sTotH, s: 3 },
+    { rumus: `IF(B${rH}>0,C${rH}/B${rH},"")`, v: lkH > 0 ? sTotH / lkH : 0, s: GAYA_PAX.persenTebal }, ketTarget('hpp')])
+  info.push([tebal('Laba Kotor'),
+    lkP > 0 && lkH > 0 ? { rumus: `B${rP}-B${rH}`, v: lkP - lkH, s: 4 } : '',
+    { rumus: `C${rP}-C${rH}`, v: sTotP - sTotH, s: 4 },
+    { rumus: `IF(B${rLK}>0,C${rLK}/B${rLK},"")`, v: lkP - lkH > 0 ? (sTotP - sTotH) / (lkP - lkH) : 0, s: GAYA_PAX.persenTebal },
+    'Selisih Pendapatan − HPP'])
+  info.push(['Margin Laba Kotor',
+    lkP > 0 && lkH > 0 ? { rumus: `IF(B${rP}>0,B${rLK}/B${rP},"")`, v: (lkP - lkH) / lkP, s: GAYA_PAX.persenTebal } : '',
+    { rumus: `IF(C${rP}>0,C${rLK}/C${rP},"")`, v: sTotP > 0 ? (sTotP - sTotH) / sTotP : 0, s: GAYA_PAX.persenTebal },
+    '', 'Perbandingan margin LK vs sampel'])
+  info.push(['Keberangkatan & Pax', '', `${jmlBerangkat} keberangkatan, ${jmlPax} pax`, '',
+    jmlDiskon ? `${jmlDiskon} keberangkatan berdiskon (total ${rupiah(totDiskon)})` : 'Tanpa diskon'])
   // Data invoice: pax, harga per pax, dan diskon merujuk sel sheet HPP/Pendapatan supaya ikut bila diubah.
   const dataInvoice = [KOLOM_INVOICE.map(tebal)]
   const validIdx = (hasil?.keberangkatan || []).map((k, w) => (!k.tanpaPendapatan && k.harga > 0 ? w : -1)).filter(w => w >= 0)
@@ -1033,7 +1054,7 @@ export function lembarPax(hasil, pendapatan, hpp, opsi = {}) {
       { rumus: `HPP!H${q}`, v: inv.pax, s: 3 }, { rumus: `Pendapatan!G${sP.paxSel[w]}`, v: Number(inv.harga), s: 3 }, selDiskon,
       { v: tgl(b.tanggal.split('-').reverse().join('/')), s: 2 }, b.ket, Number(b.nominal)])
   })
-  return [{ nama: 'Info', baris: info, lebar: [120] }, sP.lembar, sHpp.lembar, { nama: 'Data invoice', baris: dataInvoice, lebar: [22, 14, 30, 6, 14, 12, 14, 10, 16], beku: 1 }]
+  return [{ nama: 'Info', baris: info, lebar: [28, 22, 24, 14, 48] }, sP.lembar, sHpp.lembar, { nama: 'Data invoice', baris: dataInvoice, lebar: [22, 14, 30, 6, 14, 12, 14, 10, 16], beku: 1 }]
 }
 
 // Invoice dari susun per pax (versi 2): satu invoice per keberangkatan, tanggal keberangkatan = tanggal 1 bulan itu
@@ -1066,12 +1087,29 @@ export function susunDariHpp(P, H, opsi = {}) {
   // Bila ada keberangkatan yang pendapatannya tidak cukup, nama HPP kecil dikeluarkan bertahap (batas total per nama
   // naik: Rp50 juta, Rp100 juta, ...) supaya keberangkatan lebih sedikit tapi semuanya berpendapatan (permintaan
   // tim 14 Des 2026, contoh PT Kasab Jaya).
+  // Batas pax wajar per keberangkatan dimulai dari 15% omzet LK (audit KAP: hindari 1 keberangkatan >Rp1 M pada omzet
+  // Rp5 M); bila target 50% belum tercapai karena ada pembayar tunggal besar, dilonggarkan bertahap ke 18%, 22%, lalu
+  // plafon bawaan (45 pax).
   const kosong = h => h.keberangkatan.filter(k => k.tanpaPendapatan).length
-  let terbaik = susunDariHppBatas(P, H, opsi, 0)
-  for (const batas of [50e6, 100e6, 150e6, 200e6]) {
-    if (!kosong(terbaik)) break
-    const h = susunDariHppBatas(P, H, opsi, batas)
-    if (kosong(h) < kosong(terbaik) || (kosong(h) === kosong(terbaik) && h.total.pendapatan > terbaik.total.pendapatan)) terbaik = h
+  const capaiSemua = h => h.capai.pendapatan !== false && h.capai.hpp !== false
+  const cobaBatas = opsiPakai => {
+    let best = susunDariHppBatas(P, H, opsiPakai, 0)
+    for (const batas of [50e6, 100e6, 150e6, 200e6]) {
+      if (!kosong(best)) break
+      const h = susunDariHppBatas(P, H, opsiPakai, batas)
+      if (kosong(h) < kosong(best) || (kosong(h) === kosong(best) && h.total.pendapatan > best.total.pendapatan)) best = h
+    }
+    return best
+  }
+  const porsiList = Number(opsi.totalPendapatan) > 0 ? [0.15, 0.18, 0.22, 1] : [1]
+  let terbaik = null
+  for (const porsiOmzet of porsiList) {
+    const h = cobaBatas({ ...opsi, porsiOmzet })
+    if (!terbaik || (capaiSemua(h) && !capaiSemua(terbaik))
+      || (!capaiSemua(terbaik) && h.total.pendapatan + h.total.hpp > terbaik.total.pendapatan + terbaik.total.hpp)) {
+      terbaik = h
+    }
+    if (capaiSemua(h) && !kosong(h)) break
   }
   return terbaik
 }
@@ -1150,9 +1188,15 @@ function susunDariHppBatas(P, H, opsi, batasNama) {
     antre.sort((x, y) => hariKe(x.rows[0].tgl) - hariKe(y.rows[0].tgl))
     let k = null, ambil = 0
     const langkah = antre.length <= 24 ? 1 : Math.ceil(antre.length / 24)
-    // Satu keberangkatan paling banyak paxMaks (bawaan 45) pax: antrean yang lebih besar dipotong, sisanya bergulir
-    // ke keberangkatan berikutnya (permintaan tim 15 Des 2026: jangan satu keberangkatan hampir separuh setahun).
-    const maksHpp = (Number(a.paxMaks) || Infinity) * a.hppMin
+    // Batas pax wajar mengikuti skala omzet LK (audit KAP): porsiOmzet bertahap (15% → 18% → 22% → 45 pax)
+    // agar travel omzet Rp5 M tidak menumpuk > Rp1 M di satu keberangkatan selama target 50% tetap tercapai.
+    const hargaRata = (a.hargaMin + a.hargaMaks) / 2
+    const porsi = Number(opsi.porsiOmzet) || 1
+    const paxBatasOmzet = Number(opsi.totalPendapatan) > 0 && porsi < 1
+      ? Math.max(Math.max(a.paxMin, 15), Math.floor((Number(opsi.totalPendapatan) * porsi) / hargaRata))
+      : (Number(a.paxMaks) || Infinity)
+    const paxMaksPakai = Math.min(Number(a.paxMaks) || Infinity, paxBatasOmzet)
+    const maksHpp = paxMaksPakai * a.hppMin
     const kunciCalon = `${b}-${keberangkatan.length}`
     const paxKunci = opsi.paxTetap?.[kunciCalon] ?? opsi.paxTetap?.[b]
     if (paxKunci === 0) { antre = []; continue }
@@ -1161,7 +1205,7 @@ function susunDariHppBatas(P, H, opsi, batasNama) {
       if (isi.reduce((s, g) => s + g.total, 0) < minHpp) break
       if (isi.length > 1 && isi.reduce((s, g) => s + g.total, 0) > maksHpp) continue
       const br = [{ bulan: b, kunci: kunciCalon, nama: [...new Set(isi.map(g => g.nama))].join(', '), hpp: isi.flatMap(g => g.rows) }]
-      const c = pasangPendapatan(br, Psisa, opsi).keberangkatan[0]
+      const c = pasangPendapatan(br, Psisa, { ...opsi, paxMaks: paxMaksPakai }).keberangkatan[0]
       if (c && !c.tanpaPendapatan) { k = c; ambil = n }
     }
     if (!k) continue
@@ -1199,6 +1243,44 @@ function susunDariHppBatas(P, H, opsi, batasNama) {
   }
   keberangkatan.push(...kPasti)
   keberangkatan.sort((x, y) => hariKe(x.tanggal || tanggalBerangkat(x.bulan)) - hariKe(y.tanggal || tanggalBerangkat(y.bulan)))
+  // Zona ideal sampling audit KAP: bila target Pendapatan & HPP terisi dan hasil jauh melebihi target (> 1,3x),
+  // pilih subset keberangkatan yang tetap mencapai kedua target, tersebar antar bulan, dan meminimalkan diskon.
+  const terkunci = new Set(Object.keys(opsi.paxTetap || {}).filter(k => opsi.paxTetap[k] > 0))
+  const totPAwal = keberangkatan.reduce((s, x) => s + x.totalPendapatan, 0), totHAwal = keberangkatan.reduce((s, x) => s + x.totalHpp, 0)
+  if (target.pendapatan > 0 && target.hpp > 0 && !terkunci.size && keberangkatan.length > 3 && keberangkatan.length <= 16
+    && totPAwal > target.pendapatan * 1.3 && totHAwal > target.hpp * 1.3) {
+    const wajibMask = keberangkatan.reduce((m, k, i) => (k.dariRemark ? m | (1 << i) : m), 0)
+    const minBulan = Math.min(3, new Set(keberangkatan.map(k => k.bulan)).size)
+    let bestMask = (1 << keberangkatan.length) - 1, bestSkor = Infinity
+    const batasIdealP = target.pendapatan * 1.3, batasIdealH = target.hpp * 1.3
+    for (let mask = 1; mask < (1 << keberangkatan.length); mask++) {
+      if ((mask & wajibMask) !== wajibMask) continue
+      let sp = 0, sh = 0, nDiskon = 0, totDiskon = 0
+      const bln = new Set()
+      for (let i = 0; i < keberangkatan.length; i++) if (mask & (1 << i)) {
+        const k = keberangkatan[i]
+        sp += k.totalPendapatan; sh += k.totalHpp; bln.add(k.bulan)
+        if (k.diskon > 0) { nDiskon++; totDiskon += k.diskon }
+      }
+      if (sp < target.pendapatan || sh < target.hpp || bln.size < minBulan) continue
+      // Prioritas: (1) hindari keberangkatan melebihi 20% omzet LK bila ada pilihan wajar, (2) sesedikit mungkin
+      // keberangkatan berdiskon, (3) total diskon terkecil, (4) dalam zona 50–65% LK dan tersebar antar bulan.
+      const batasWajarK = Number(opsi.totalPendapatan) > 0 ? Number(opsi.totalPendapatan) * 0.2 : Infinity
+      let nBesar = 0
+      for (let i = 0; i < keberangkatan.length; i++) if ((mask & (1 << i)) && keberangkatan[i].totalPendapatan > batasWajarK) nBesar++
+      const lewatP = Math.max(0, sp - batasIdealP), lewatH = Math.max(0, sh - batasIdealH)
+      const skor = nBesar * 1e14 + nDiskon * 1e13 + totDiskon * 1e4 + (lewatP + lewatH) * 2 + (sp - target.pendapatan) + (sh - target.hpp) - bln.size * 5e7
+      if (skor < bestSkor) { bestSkor = skor; bestMask = mask }
+    }
+    if (bestMask !== (1 << keberangkatan.length) - 1) {
+      const dipilih = []
+      keberangkatan.forEach((k, i) => {
+        if (bestMask & (1 << i)) dipilih.push(k)
+        else tidakDipakai.push({ nama: k.agen || k.nama, total: k.totalHpp, alasan: 'target sampel sudah tercapai (dipangkas agar di zona ideal 50–65%)' })
+      })
+      keberangkatan.length = 0; keberangkatan.push(...dipilih)
+    }
+  }
   keberangkatan.forEach((k, idx) => { k.kunci = `${k.bulan}-${idx}` })
   const sisa = new Map(); for (const g of antre) sisa.set(g.nama, (sisa.get(g.nama) || 0) + g.total)
   for (const [nama, total] of sisa) tidakDipakai.push({ nama, total, alasan: 'sisa akhir tahun: belum cukup untuk keberangkatan atau pendapatan sebelum tanggalnya tidak cukup' })
@@ -1246,7 +1328,9 @@ export function pasangPendapatan(berangkat, P, opsi = {}) {
     const hpp = [...x.hpp].sort((p, q) => hariKe(p.tgl) - hariKe(q.tgl))
     const totalHpp = hpp.reduce((s, r) => s + r.nominal, 0)
     const tgl = x.tanggal || tanggalBerangkat(b)
-    const nMin = Math.max(a.paxMin, Math.ceil(totalHpp / a.hppMaks)), nMaks = Math.max(nMin, Math.floor(totalHpp / a.hppMin))
+    const nMin = Math.max(a.paxMin, Math.ceil(totalHpp / a.hppMaks))
+    const nMaksRaw = Math.max(nMin, Math.floor(totalHpp / a.hppMin))
+    const nMaks = Number(a.paxMaks) > 0 && nMin <= Number(a.paxMaks) ? Math.min(nMaksRaw, Number(a.paxMaks)) : nMaksRaw
     const nTengah = Math.min(nMaks, Math.max(nMin, Math.round(totalHpp / tengah)))
     const kunci = x.kunci || `${b}-${i}`
     const tetap = opsi.paxTetap?.[kunci] ?? opsi.paxTetap?.[b]
@@ -1423,4 +1507,24 @@ export function invoiceDariKotak(sheets) {
   return ks.sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl)).map(k => ({ kepada: grup.get(k.tgl) || '', tanggal: isoTgl(k.tgl),
     uraian: `Paket Umrah ${tanggalNama(k.tgl.startsWith('01/') ? tanggalPasti(bulanKe(k.tgl), terakhir(k.bayar)) : k.tgl)}`,
     pax: k.pax, harga: String(k.harga), diskon: k.diskon ? String(k.diskon) : '', bayar: k.bayar.sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl)).map(b => ({ tanggal: isoTgl(b.tgl), ket: k.bank, nominal: String(b.nominal) })) }))
+}
+
+// Peringatan audit KAP: deteksi transaksi pendapatan yang nama pengirim/keterangannya mirip Nama PT sendiri
+// (berpotensi pindah buku antar rekening sendiri / double counting bila kedua rekening ikut diunggah).
+export function cekTransferSendiri(trx, namaPt) {
+  const inti = String(namaPt || '').toUpperCase()
+    .replace(/\b(PT|CV|UD|PD|YAYASAN|KOPERASI|TBK|PERSERO)\b/g, ' ')
+    .replace(/[^A-Z0-9]+/g, ' ').trim()
+  const kata = inti.split(/\s+/).filter(w => w.length >= 3)
+  if (!kata.length) return []
+  const gabung = kata.join('')
+  const prefix = gabung.slice(0, Math.min(gabung.length, 10))
+  const cocok = s => {
+    const u = String(s || '').toUpperCase().replace(/[^A-Z0-9]+/g, '')
+    if (!u) return false
+    if (prefix.length >= 8 && u.includes(prefix)) return true
+    if (kata.length >= 2 && kata.slice(0, 2).every(w => u.includes(w))) return true
+    return false
+  }
+  return (trx || []).filter(r => cocok(r.nama) || cocok(r.ket))
 }

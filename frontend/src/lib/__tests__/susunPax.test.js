@@ -404,4 +404,26 @@ describe('lembarPax & invoicePax perbaikan versi 2', () => {
     const h0 = susunDariHpp(P, H, { paxTetap: { [`${bFeb}-0`]: 0 } })
     expect(h0.keberangkatan).toHaveLength(0)
   })
+
+  it('rekomendasi KAP: batas pax wajar mengikuti skala omzet LK dan ringkasan audit tampil di sheet Info', async () => {
+    const { cekTransferSendiri } = await import('../penggabungan.js')
+    // Omzet Rp5 M → maks ~23 pax per keberangkatan (tidak menumpuk > Rp1 M di satu keberangkatan).
+    const H = Array.from({ length: 4 }, (_, i) => ({ tgl: `${16 + i}/01/2025`, nominal: 290_000_000, nama: `Vendor ${i}`, ket: `Vendor ${i}` }))
+    const P = Array.from({ length: 40 }, (_, i) => ({ tgl: `${String(1 + (i % 20)).padStart(2, '0')}/01/2025`, nominal: 32_000_000, nama: `Jamaah ${i}`, ket: `Jamaah ${i}` }))
+    const h = susunDariHpp(P, H, { totalPendapatan: 5_000_000_000, totalHpp: 4_500_000_000 })
+    expect(h.keberangkatan.length).toBeGreaterThanOrEqual(2)
+    for (const k of h.keberangkatan) expect(k.totalPendapatan).toBeLessThan(1_000_000_000)
+
+    const info = lembarPax(h, P, H, { totalPendapatan: 5_000_000_000, totalHpp: 4_500_000_000 }).find(l => l.nama === 'Info')
+    expect(JSON.stringify(info.baris)).toContain('RINGKASAN AUDIT')
+    expect(JSON.stringify(info.baris)).toContain('Pendapatan!K11')
+    expect(JSON.stringify(info.baris)).toContain('HPP!K11')
+
+    const sendiri = cekTransferSendiri([
+      { tgl: '11/01/2025', nominal: 250_000_000, nama: 'PTKRISMAMAKK', ket: 'Transfer BI-Fast dari BSI - PTKRISMAMAKK' },
+      { tgl: '12/01/2025', nominal: 100_000_000, nama: 'SITI MUTHMAI', ket: 'Transfer BI-Fast dari BCA - SITI MUTHMAI' },
+    ], 'PT KRISMA MAKKAH WISATA')
+    expect(sendiri).toHaveLength(1)
+    expect(sendiri[0].nama).toBe('PTKRISMAMAKK')
+  })
 })
