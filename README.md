@@ -9,7 +9,7 @@ radar-cangkang/
 ├── jalankan-radar.sh            Bangun frontend bila perlu, lalu jalankan server
 ├── stockbit-token-watcher.py    Perbarui token Stockbit otomatis (systemd timer)
 ├── frontend/                    Aplikasi Vue 3 (Vite)
-│   ├── src/views/               Monitor, Kandidat, Berita, Emiten
+│   ├── src/views/               Monitor, Berita, Rekomendasi, Bandingkan, Emiten
 │   ├── src/components/          Komponen (tab emiten, panel alur saham, dll)
 │   ├── src/lib/                 Logika murni: tahap, skor, indikator teknikal, analisa, sinkronisasi
 │   └── CONTRACTS.md             Kontrak antarmodul
@@ -23,8 +23,6 @@ radar-cangkang/
 │   ├── .cache.sqlite            Cache respons Stockbit, aman dihapus
 │   ├── .stockbit-token          token Bearer Stockbit, JANGAN dibagikan
 │   └── .stockbit-refresh        refresh token Stockbit, JANGAN dibagikan
-└── versi-claude/
-    └── radar-cangkang.html      Sumber versi artifact Claude (database tim)
 ```
 
 ## Menjalankan
@@ -71,13 +69,6 @@ Sumber, kata kunci, dan pola URL diatur di `website/stockbit.config.json` bagian
 ## Alur saham
 
 `website/relasi-verified.json` berisi pihak-pihak dalam tiap kasus (orang, badan hukum, aset), garis hubungan (kepemilikan, jabatan, transaksi rencana, batal), dan profil per pihak dengan sumber. Dibuka lewat tombol **Alur saham** di halaman emiten; posisi kotak yang digeser disimpan di server per emiten.
-
-## Versi Claude
-
-Versi dengan database bersama: https://claude.ai/artifact/G3idsMaViH1CKpKyory3mE
-Sumbernya `versi-claude/radar-cangkang.html`.
-
-Data di versi `website/` tersimpan di `website/.radar.sqlite`, terpisah dari versi Claude.
 
 ## Token Stockbit otomatis
 

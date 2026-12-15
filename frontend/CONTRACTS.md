@@ -55,8 +55,9 @@ Tiap modul punya tes vitest di `src/lib/__tests__/<nama>.test.js` untuk logika b
 
 ## Rute (`src/router.js`, sudah ada)
 - `/` → `views/MonitorView.vue`
-- `/kandidat` → `views/KandidatView.vue`
 - `/berita` → `views/BeritaView.vue`
+- `/rekomendasi` → `views/RekomendasiView.vue`
+- `/bandingkan` → `views/CompareView.vue`
 - `/emiten/:ticker` → `views/EmitenView.vue` (tab lewat query `?tab=ringkasan|story|teknikal|spekulasi|berita|analisa`)
 
 ## Komponen bersama (`src/components/`, sudah ada)

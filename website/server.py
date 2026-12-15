@@ -768,56 +768,6 @@ def radar_tickers() -> set[str]:
     return t
 
 
-# ---- Data intel pasar dari tradersaham.com (snapshot JSON statis) ----------------
-_TSA_MEMO: dict[str, tuple[float, dict]] = {}
-TSA_DIR = ROOT  # tempat tsa-*.json (ditulis tsa_refresh.py)
-
-
-def tsa_load(name: str) -> dict:
-    """Muat tsa-<name>.json dengan memo 5 menit; bila file hilang, kembalikan {}."""
-    now = time.time()
-    hit = _TSA_MEMO.get(name)
-    if hit and now - hit[0] < 300:
-        return hit[1]
-    try:
-        data = json.loads((TSA_DIR / f"tsa-{name}.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        data = {}
-    _TSA_MEMO[name] = (now, data)
-    return data
-
-
-TSA_SETS = ("signals", "gems", "foreign-flow", "broker-scanner")
-
-
-def tsa_full(name: str) -> dict:
-    """Dataset penuh satu sumber tradersaham sebagai daftar baris + meta (halaman Intel Pasar)."""
-    d = tsa_load(name)
-    rows = list(d.values()) if isinstance(d, dict) and name in ("signals", "gems") else \
-        d.get("stocks", []) if isinstance(d, dict) else d
-    return {"name": name, "meta": tsa_load("meta"), "rows": rows}
-
-
-def tsa_summary(ticker: str) -> dict:
-    """Gabungkan seluruh data tradersaham untuk satu emiten: teknikal+broker (signals),
-    skor gems, arus asing list, dan net broker scanner bila tersedia."""
-    ticker = ticker.upper()
-    sig = tsa_load("signals").get(ticker)
-    gm = tsa_load("gems").get(ticker)
-    ff = next((x for x in tsa_load("foreign-flow") if x.get("stock_code") == ticker), None)
-    bs = next((x for x in tsa_load("broker-scanner").get("stocks", [])
-               if x.get("stockCode") == ticker), None)
-    return {
-        "ticker": ticker,
-        "meta": tsa_load("meta"),
-        "ada": bool(sig or gm or ff or bs),
-        "signals": sig,
-        "gems": gm,
-        "foreignFlow": ff,
-        "brokerScanner": bs,
-    }
-
-
 # Jeda per sumber. Google News membalas 429 bila dicari terlalu sering: semua pencarian Google berhenti GNEWS_JEDA,
 # berlipat dua bila kena lagi tak lama setelah jeda selesai (maks GNEWS_JEDA_MAKS); selama jeda salinan lama dipakai.
 # Stockbit membalas 402 bila kuota akses bulanan akun habis: KUOTA_402_N kali dalam KUOTA_402_JENDELA detik dianggap
@@ -2125,32 +2075,6 @@ def snapshot_loop() -> None:
             print(f"[snapshot] gagal: {e}", file=sys.stderr)
         nxt = (datetime.now() + timedelta(days=1)).replace(hour=0, minute=5, second=0, microsecond=0)
         time.sleep(max(60, (nxt - datetime.now()).total_seconds()))
-
-
-def tsa_loop(interval: int = 3600) -> None:
-    """Segarkan data intel pasar tradersaham tiap `interval` detik (default 1 jam).
-
-    Menjalankan tsa_refresh.py sebagai proses anak; kegagalan jaringan/auth
-    tidak mematikan loop — dicatat ke stderr dan dicoba lagi pada siklus
-    berikutnya. File tsa-*.json ditimpa di tempat oleh script, dan pembacaan
-    di sisi server pakai memo 5 menit, jadi tidak perlu restart.
-    """
-    script = ROOT / "tsa_refresh.py"
-    if not script.exists():
-        print("[tsa] tsa_refresh.py tidak ada — loop dimatikan", file=sys.stderr)
-        return
-    while True:
-        try:
-            r = subprocess.run([sys.executable, str(script)], capture_output=True, text=True,
-                               timeout=600)
-            if r.returncode == 0:
-                print(f"[tsa] refresh OK: {r.stdout.strip().splitlines()[-1] if r.stdout.strip() else ''}")
-            else:
-                print(f"[tsa] refresh gagal ({r.returncode}): {(r.stderr or r.stdout).strip()[-300:]}",
-                      file=sys.stderr)
-        except Exception as e:
-            print(f"[tsa] refresh error: {e}", file=sys.stderr)
-        time.sleep(interval)
 
 
 def get_diff(days: int = 1) -> dict:
@@ -5081,9 +5005,9 @@ def season_data() -> dict:
 
 
 def season_universe() -> list[str]:
-    """Saham yang dihitung: data tradersaham (likuid) + radar + kandidat, ditambah saham Pola Broker (akumulasi/
-    distribusi) dan saham berkapitalisasi >= Rp1 T dari Key Stats agar tetap lengkap tanpa token tradersaham."""
-    t = set(tsa_load("signals").keys()) | radar_tickers()
+    """Saham yang dihitung: radar + kandidat, ditambah saham Pola Broker (akumulasi/distribusi) dan saham
+    berkapitalisasi >= Rp1 T dari Key Stats."""
+    t = set(radar_tickers())
     for b in (broker_data().get("broker") or {}).values():
         for x in (b.get("bulan") or {}).values():
             t |= {r["s"] for r in (x.get("beli") or []) + (x.get("jual") or [])}
@@ -5510,17 +5434,16 @@ def recovery_ctx(month: int) -> tuple[dict, dict, int | None]:
 
 
 def nama_saham(t: str, srow: dict | None = None) -> str:
-    """Nama perusahaan: baris Seasonality, data Seasonality lengkap, lalu snapshot tradersaham (signals/gems)."""
+    """Nama perusahaan: baris Seasonality, lalu data Seasonality lengkap."""
     se = (srow or {}).get(t) or {}
-    return (se.get("nama") or ((season_data().get("stock") or {}).get(t) or {}).get("name")
-            or (tsa_load("signals").get(t) or {}).get("companyName") or (tsa_load("gems").get(t) or {}).get("stockName") or "")
+    return se.get("nama") or ((season_data().get("stock") or {}).get(t) or {}).get("name") or ""
 
 
 _nama_memo: tuple = (0.0, {})
 
 
 def nama_semua() -> dict:
-    """{kode: nama perusahaan} dari Seasonality + snapshot tradersaham (signals/gems); memo 30 menit."""
+    """{kode: nama perusahaan} dari HSC + Seasonality; memo 30 menit."""
     global _nama_memo
     if time.time() - _nama_memo[0] < 1800 and _nama_memo[1]:
         return _nama_memo[1]
@@ -5529,12 +5452,6 @@ def nama_semua() -> dict:
         out.update(json.loads((ROOT / "hsc.json").read_text(encoding="utf-8")).get("nama") or {})
     except (OSError, ValueError):
         pass
-    for t, x in (tsa_load("gems") or {}).items():
-        if isinstance(x, dict) and x.get("stockName"):
-            out[t] = x["stockName"]
-    for t, x in (tsa_load("signals") or {}).items():
-        if isinstance(x, dict) and x.get("companyName"):
-            out[t] = x["companyName"]
     for t, x in (season_data().get("stock") or {}).items():
         if x.get("name"):
             out[t] = x["name"]
@@ -7450,7 +7367,7 @@ def season_api(month: int, years: int) -> dict:
     if not data:
         return {"error": "Data seasonality sedang disiapkan (pembaruan otomatis Senin-Sabtu pukul 00.01 WIB). Coba lagi beberapa menit lagi."}
     kd = {k["ticker"] for k in (_kd_memo[1].get("items", []) if _kd_memo else [])}
-    return SZ.analyze(data, month, years, tsa_load("signals"), {i["ticker"] for i in items_all()}, kd)
+    return SZ.analyze(data, month, years, {}, {i["ticker"] for i in items_all()}, kd)
 
 
 def pov_loop() -> None:
@@ -8417,13 +8334,6 @@ class Handler(BaseHTTPRequestHandler):
                 ],
                 "generated": int(time.time()),
             })
-        elif path.startswith("api/tsa/") and path.rsplit("/", 1)[1] in TSA_SETS:
-            # Dataset penuh dari file lokal (tidak memanggil tradersaham per pengunjung).
-            self.reply_json(tsa_full(path.rsplit("/", 1)[1]))
-        elif path == "api/tsa/summary":
-            # Data intel pasar dari tradersaham.com (snapshot tsa-*.json) untuk emiten radar.
-            if not self.guard_ticker(ticker):
-                self.reply_json(tsa_summary(ticker))
         elif path == "api/raw":
             if self.guard_ticker(ticker):
                 return
@@ -8627,7 +8537,6 @@ def main() -> int:
     threading.Thread(target=lk_loop, daemon=True).start()
     threading.Thread(target=saham50_loop, daemon=True).start()
     threading.Thread(target=snapshot_loop, daemon=True).start()
-    threading.Thread(target=tsa_loop, daemon=True).start()
     print(f"Radar Backdoor berjalan di http://localhost:{args.port}")
     print(f"Token Stockbit: {'terbaca' if get_token() else 'belum ada (tidak wajib untuk mode page)'}")
     if args.lan:

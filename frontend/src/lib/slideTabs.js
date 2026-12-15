@@ -1,5 +1,5 @@
 // Mode Slide halaman emiten: adegan analisa (lib/videoScript.js, versi lengkap) dikelompokkan per tab, plus
-// slide khusus untuk tab Insider Activity dan Intel Pasar yang tidak ada di video. Format adegan sama:
+// slide khusus untuk tab Insider Activity dan Aset yang tidak ada di video. Format adegan sama:
 // { id, bab, judul, visual: { type, ... }, lines: [kalimat] }.
 import { LABELS, prepare } from './insiderFlow.js'
 import { big, fmt, fmtDate } from './domain.js'
@@ -15,7 +15,7 @@ export const TAB_SCENES = {
   spekulasi: ['skenario', 'tindakan'],
 }
 // Tab yang punya mode Slide (Video dan Download sudah berbentuk ringkasan sendiri).
-export const SLIDE_TABS = ['ringkasan', 'profil', 'story', 'aset', 'insider', 'berita', 'analisa', 'teknikal', 'spekulasi', 'intel']
+export const SLIDE_TABS = ['ringkasan', 'profil', 'story', 'aset', 'insider', 'berita', 'analisa', 'teknikal', 'spekulasi']
 
 export const scenesFor = (tab, all) => (TAB_SCENES[tab] || []).map(id => all.find(s => s.id === id)).filter(Boolean)
 
@@ -49,46 +49,6 @@ export function insiderScenes(rows, t) {
     id: 'insider-pemegang', bab: 'Insider Activity', judul: 'Perubahan kepemilikan terbesar',
     visual: { type: 'bars', items: movers.map(g => ({ label: g.name, from: g.from, to: g.to })), max: Math.max(...movers.map(g => Math.max(g.from, g.to)), 1), unit: '%' },
     lines: movers.map(g => `${g.name}: ${pct(g.from)} → ${pct(g.to)} (${g.d > 0 ? '+' : '−'}${fmt(Math.abs(g.d), 2)} poin).`),
-  })
-  return S
-}
-
-// Intel Pasar: ringkasan data tradersaham.com (/api/tsa/summary).
-const REG = { ACCUMULATION: 'akumulasi', ACCUM: 'akumulasi', MILD_ACCUMULATION: 'akumulasi ringan', FLIP_BUY: 'berbalik beli',
-  DISTRIBUTION: 'distribusi', DIST: 'distribusi', MILD_DISTRIBUTION: 'distribusi ringan', FLIP_SELL: 'berbalik jual', NEUTRAL: 'netral' }
-const rpNet = v => v == null ? '–' : (v < 0 ? '−' : '+') + big(Math.abs(v))
-export function intelScenes(data, t) {
-  if (!data || !data.ada) return [{ id: 'intel-kosong', bab: 'Intel Pasar', judul: `Data intel pasar ${t} belum tersedia`, visual: { type: 'list', items: ['Sumber tradersaham.com belum memiliki data untuk emiten ini.'] }, lines: [] }]
-  const sig = data.signals || {}, gems = data.gems || {}, ff = data.foreignFlow || {}, bs = data.brokerScanner || {}
-  const reg = REG[sig.regimeSignal] || sig.regimeSignal || '–'
-  const S = [{
-    id: 'intel-broker', bab: 'Intel Pasar', judul: `Arah broker dominan: ${reg}`,
-    visual: { type: 'kpis', items: [
-      [reg, 'arah broker dominan'],
-      [sig.netAccumulationScore != null ? fmt(sig.netAccumulationScore, 0) : '–', 'skor akumulasi bersih'],
-      [rpNet(sig.foreignNetVal), 'arus asing bersih'],
-      [sig.rsi != null ? fmt(sig.rsi, 0) : '–', 'RSI'],
-    ] },
-    lines: [
-      sig.dominantAccumBroker ? `Broker akumulasi dominan ${sig.dominantAccumBroker}${sig.dominantAccumShare != null ? ` (${fmt(sig.dominantAccumShare, 1)}% porsi)` : ''}.` : null,
-      sig.emaTrend ? `Tren EMA: ${sig.emaTrend}.` : null,
-      sig.priceChangePct != null ? `Perubahan harga ${fmt(sig.priceChangePct, 2)}%${sig.closePrice ? ` ke Rp${fmt(sig.closePrice, 0)}` : ''}.` : null,
-      sig.liquidityTier ? `Tingkat likuiditas: ${sig.liquidityTier}.` : null,
-    ].filter(Boolean),
-  }]
-  const flows = [['Bandar', bs.bandarNet], ['Smart money', bs.smartMoneyNet], ['Whale', bs.whaleNet], ['Retail', bs.retailNet], ['Campuran', bs.mixedNet]].filter(([, v]) => v != null)
-  if (flows.length) S.push({
-    id: 'intel-arus', bab: 'Intel Pasar', judul: 'Arus dana per kelompok pelaku',
-    visual: { type: 'kpis', items: flows.slice(0, 4).map(([l, v]) => [rpNet(v), l]) },
-    lines: [
-      ...flows.map(([l, v]) => `${l}: ${v < 0 ? 'jual bersih' : 'beli bersih'} ${big(Math.abs(v))}.`),
-      ff.net_value != null ? `Arus asing ${ff.days || ''} hari: ${rpNet(ff.net_value)}${ff.streak ? `, beruntun ${ff.streak} hari` : ''}.` : null,
-    ].filter(Boolean),
-  })
-  if (gems.gemScore != null) S.push({
-    id: 'intel-gems', bab: 'Intel Pasar', judul: `Skor gems ${fmt(gems.gemScore, 0)}${gems.gemTier ? ` (${gems.gemTier})` : ''}`,
-    visual: { type: 'kpis', items: [[fmt(gems.gemScore, 0), 'skor gems'], [gems.accumScore != null ? fmt(gems.accumScore, 0) : '–', 'skor akumulasi'], [gems.regimeStreakDays != null ? `${gems.regimeStreakDays} hari` : '–', 'rezim berlangsung']] },
-    lines: [...(gems.evidence || []).slice(0, 4).map(String), data.meta?.tanggal_data ? `Data per ${fmtDate(data.meta.tanggal_data)}.` : null].filter(Boolean),
   })
   return S
 }
