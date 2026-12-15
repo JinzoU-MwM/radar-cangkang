@@ -149,11 +149,15 @@ const kosongkan = () => { berkas.value = [] }
 const adaTerkunci = computed(() => berkas.value.some(b => b.terkunci))
 // Ringkasan daftar berkas: daftarnya terbuka sendiri bila ada berkas yang gagal dibaca atau saldonya putus.
 const nCocok = computed(() => berkas.value.filter(b => b.periksa?.status === 'cocok').length)
+// Berkas catatan (bulan tanpa mutasi) tidak diperiksa saldonya, jadi tidak menghalangi "semua COCOK" (sama dengan teksRingkas).
+const semuaCocok = computed(() => nCocok.value > 0 && nCocok.value + berkas.value.filter(b => b.catatan).length === berkas.value.length)
 const adaMasalah = computed(() => berkas.value.some(b => b.galat || b.periksa?.status === 'periksa'))
 const ringkasBerkas = computed(() => {
   const n = berkas.value.length, masalah = berkas.value.filter(b => b.galat || b.periksa?.status === 'periksa').length
   if (masalah) return `${masalah} berkas perlu diperiksa`
-  if (nCocok.value === n) return 'semua COCOK (saldo nyambung)'
+  if (semuaCocok.value) return 'semua COCOK (saldo nyambung)'
+  const membaca = berkas.value.filter(b => !b.galat && !b.periksa && !b.catatan).length
+  if (membaca) return `${nCocok.value} dari ${n} berkas COCOK, ${membaca} masih dibaca`
   return `${nCocok.value} dari ${n} berkas COCOK, sisanya tidak bisa diperiksa`
 })
 // Daftar dikelompokkan per bank + rekening; saringan "hanya PERIKSA" hanya mengubah tampilan.
@@ -312,7 +316,7 @@ async function salin() {
     <details v-if="berkas.length" class="daftar small" open>
       <summary>
         <b>{{ berkas.length }} berkas</b> · {{ nTrx.toLocaleString('id-ID') }} transaksi terbaca ·
-        <span :class="adaMasalah ? 'err' : nCocok === berkas.length ? 'ok' : 'muted'">{{ ringkasBerkas }}</span>
+        <span :class="adaMasalah ? 'err' : semuaCocok ? 'ok' : 'muted'">{{ ringkasBerkas }}</span>
         <span class="muted">&nbsp;(klik untuk menutup atau membuka daftar)</span>
       </summary>
       <label v-if="nPerluPeriksa" class="small cek saring"><input v-model="hanyaPeriksa" type="checkbox"> Tampilkan hanya yang PERIKSA ({{ nPerluPeriksa }})</label>
@@ -449,7 +453,7 @@ async function salin() {
             <thead><tr><th>Tanggal</th><th>Remark</th><th>Arah</th><th class="num">Nominal</th><th>Alasan</th></tr></thead>
             <tbody>
               <tr v-for="(t, i) in buang.baris" :key="i">
-                <td>{{ t.tgl }}</td><td>{{ (t.ket || '').slice(0, 70) }}</td><td>{{ t.arah === 'K' ? 'credit' : t.arah === 'D' ? 'debit' : '?' }}</td>
+                <td>{{ t.tgl }}</td><td>{{ (t.ket || '').slice(0, 70) }}</td><td>{{ t.arah === 'K' ? 'kredit' : t.arah === 'D' ? 'debit' : '?' }}</td>
                 <td class="num">{{ rupiah(t.nominal) }}</td><td>{{ t.alasanBuang }}</td>
               </tr>
             </tbody>
@@ -495,7 +499,7 @@ async function salin() {
       </div>
       <label for="smpteks" class="sr-only">Hasil teks</label>
       <textarea id="smpteks" class="hasil" :value="teks" readonly spellcheck="false" wrap="off"></textarea>
-      <p class="small muted">Pembacaan otomatis bisa salah pada format bank yang belum dikenal (arah credit/debit). Cocokkan beberapa baris dengan rekening koran aslinya sebelum dipakai.</p>
+      <p class="small muted">Pembacaan otomatis bisa salah pada format bank yang belum dikenal (arah kredit/debit). Cocokkan beberapa baris dengan rekening koran aslinya sebelum dipakai.</p>
       </template>
     </template>
   </section>
