@@ -302,8 +302,8 @@ function kotakTagihan(doc, inv, y, lembut) {
   doc.setFillColor(...lembut)
   doc.rect(KIRI, y, LEBAR, 15, 'F')
   teks(doc, 'TAGIHAN KE', KIRI + 4, y + 5.5, { size: 8, color: ABU })
-  const nama = doc.splitTextToSize(String(inv.kepada || '').toUpperCase(), LEBAR - 8)
-  teks(doc, nama[0] || '', KIRI + 4, y + 11.5, { size: 11, bold: true })
+  // Nama panjang dikecilkan supaya tetap di dalam kotak (dulu dipotong per baris dengan ukuran huruf yang salah).
+  teksMuat(doc, String(inv.kepada || '').toUpperCase(), KIRI + 4, y + 11.5, LEBAR - 8, { size: 11, bold: true })
 }
 
 // Kepala invoice sesuai tata letak; mengembalikan garis dasar kepala tabel rincian.
@@ -322,8 +322,7 @@ function kepalaInvoice(doc, inv, judul, y, t, L) {
     teks(doc, judul, KIRI + 5, y + 11.5, { size: 20, bold: true, color: PUTIH })
     meta(doc, inv, y + 7, PUTIH, PUTIH, KANAN - 5)
     teks(doc, 'TAGIHAN KE', KIRI, y + 25, { size: 8, color: ABU })
-    const nama = doc.splitTextToSize(String(inv.kepada || '').toUpperCase(), LEBAR)
-    teks(doc, nama[0] || '', KIRI, y + 31.5, { size: 11, bold: true })
+    teksMuat(doc, String(inv.kepada || '').toUpperCase(), KIRI, y + 31.5, LEBAR, { size: 11, bold: true })
     doc.setDrawColor(...A)
     doc.setLineWidth(0.4)
     doc.line(KIRI, y + 34.5, KANAN, y + 34.5)
@@ -332,7 +331,10 @@ function kepalaInvoice(doc, inv, judul, y, t, L) {
   if (L.k === 'kolom') {
     // Tagihan ke di kiri, judul beserta tanggal dan nomor di kanan, dipisah garis tipis.
     teks(doc, 'TAGIHAN KE', KIRI, y + 3, { size: 8, color: ABU })
-    const nama = doc.splitTextToSize(String(inv.kepada || '').toUpperCase(), 100)
+    // Dipecah dengan huruf yang dipakai menulis (12 tebal) dan tidak masuk ke ruang tanggal/nomor di kanan.
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(12)
+    const nama = doc.splitTextToSize(String(inv.kepada || '').toUpperCase(), Math.min(100, LEBAR - 66))
+    if (nama.length > 2) nama[1] = nama[1].replace(/\s+\S*$/, '') + ' …'
     teks(doc, nama.slice(0, 2).join('\n'), KIRI, y + 9.5, { size: 12, bold: true })
     teks(doc, judul, KANAN, y + 8, { size: 22, bold: true, color: A, align: 'right' })
     meta(doc, inv, y + 15)
@@ -355,8 +357,15 @@ function halaman(doc, inv, isian, y0, t, L, bawah = BAWAH) {
   let y = kepalaInvoice(doc, inv, (isian.judul || 'INVOICE').toUpperCase(), y0, t, L)
 
   // Rincian: NO, KETERANGAN, PAX, HARGA SATUAN, TOTAL.
-  const kol = [{ t: 'NO', x: KIRI + 2, a: 'left' }, { t: 'KETERANGAN', x: KIRI + 12, a: 'left' }, { t: 'PAX', x: X(120), a: 'center' },
-    { t: 'HARGA SATUAN', x: Math.min(X(158), KANAN - 34), a: 'right' }, { t: 'TOTAL', x: KANAN - 2, a: 'right' }]
+  // Kolom PAX tidak boleh masuk ke kolom harga satuan (tepi sempit kop berbingkai).
+  const xHarga = Math.min(X(158), KANAN - 34)
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5)
+  let lebarHarga = doc.getTextWidth('HARGA SATUAN')
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(10)
+  lebarHarga = Math.max(lebarHarga, doc.getTextWidth(rp(inv.harga)))
+  const xPax = Math.min(X(120), xHarga - lebarHarga - 6)
+  const kol = [{ t: 'NO', x: KIRI + 2, a: 'left' }, { t: 'KETERANGAN', x: KIRI + 12, a: 'left' }, { t: 'PAX', x: xPax, a: 'center' },
+    { t: 'HARGA SATUAN', x: xHarga, a: 'right' }, { t: 'TOTAL', x: KANAN - 2, a: 'right' }]
   if (L.kepala === 'blok') {
     doc.setFillColor(...AKSEN)
     doc.rect(KIRI, y - 5, LEBAR, 8, 'F')
@@ -367,14 +376,14 @@ function halaman(doc, inv, isian, y0, t, L, bawah = BAWAH) {
     doc.setLineWidth(0.6)
     doc.line(KIRI, y + 2.5, KANAN, y + 2.5)
   }
-  const ket = doc.setFontSize(10).splitTextToSize(String(inv.uraian || ''), X(120) - 12 - KIRI - 14).slice(0, 3)
+  const ket = doc.setFontSize(10).splitTextToSize(String(inv.uraian || ''), xPax - 12 - KIRI - 14).slice(0, 3)
   const tinggi = Math.max(1, ket.length) * 5 + 4
   y += 8.5
   teks(doc, '1', KIRI + 2, y)
   doc.setFont('helvetica', 'normal')
   doc.text(ket, KIRI + 12, y)
-  teks(doc, String(inv.pax), X(120), y, { align: 'center' })
-  teks(doc, rp(inv.harga), Math.min(X(158), KANAN - 34), y, { align: 'right' })
+  teks(doc, String(inv.pax), xPax, y, { align: 'center' })
+  teks(doc, rp(inv.harga), xHarga, y, { align: 'right' })
   teks(doc, rp(inv.subtotal), KANAN - 2, y, { align: 'right' })
   y += tinggi - 3
   doc.setDrawColor(...GARIS)
@@ -419,7 +428,15 @@ function halaman(doc, inv, isian, y0, t, L, bawah = BAWAH) {
   // Sub total dan diskon gaya akuntansi (seperti contoh tim): "Rp" / "(Rp" mulai di kolom yang sama, angka rata
   // kanan di tepi yang sama; diskon diakhiri ")" di tepi itu, kosong ditulis "-".
   teks(doc, 'SUB TOTAL', xL, y, { size: 9.5, color: ABU })
-  const nDiskon = Math.round(Number(inv.diskon) || 0), xRpRingkas = xL + 30, xKanan = KANAN - 2
+  // Kolom "Rp" sesudah label terpanjang (TOTAL PEMBAYARAN tebal) supaya tidak menimpa; bila tepi sempit (kop
+  // berbingkai) dan angkanya panjang, kolom "Rp" digeser ke kiri dan label TOTAL PEMBAYARAN dikecilkan seperlunya.
+  const nDiskon = Math.round(Number(inv.diskon) || 0), xKanan = KANAN - 2
+  const angkaTotal = rp(inv.total).replace(/^Rp\s*/, '')
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5)
+  const wLabel = doc.getTextWidth('TOTAL PEMBAYARAN')
+  doc.setFontSize(10.5)
+  const batasRp = xKanan - doc.getTextWidth(angkaTotal) - doc.getTextWidth('Rp') - 1.5
+  const xRpRingkas = Math.min(xL + wLabel + 2, batasRp)
   teks(doc, 'Rp', xRpRingkas, y, { size: 9.5 })
   teks(doc, angkaRp(inv.subtotal), xKanan, y, { size: 9.5, align: 'right' })
   y += 6.5
@@ -437,10 +454,10 @@ function halaman(doc, inv, isian, y0, t, L, bawah = BAWAH) {
     doc.setFillColor(...AKSEN)
     doc.rect(xL - 3, y, KANAN - xL + 3, 10, 'F')
   }
-  teks(doc, 'TOTAL PEMBAYARAN', xL, y + 6.5, { size: 9.5, bold: true, color: warnaTotal })
+  teksMuat(doc, 'TOTAL PEMBAYARAN', xL, y + 6.5, xRpRingkas - xL - 1.5, { size: 9.5, bold: true, color: warnaTotal })
   // "Rp" TOTAL PEMBAYARAN sejajar dengan "Rp" SUB TOTAL dan DISKON di atasnya; angkanya rata kanan di tepi yang sama.
   teks(doc, 'Rp', xRpRingkas, y + 6.5, { size: 10.5, bold: true, color: warnaTotal })
-  teks(doc, rp(inv.total).replace(/^Rp\s*/, ''), xKanan, y + 6.5, { size: 10.5, bold: true, color: warnaTotal, align: 'right' })
+  teks(doc, angkaTotal, xKanan, y + 6.5, { size: 10.5, bold: true, color: warnaTotal, align: 'right' })
   y += 20
   // "Hormat kami," hanya tampil bila nama perusahaan diisi.
   if (String(isian.hormat || '').trim()) {

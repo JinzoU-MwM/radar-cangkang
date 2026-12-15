@@ -177,4 +177,35 @@ describe('garis note presisi', () => {
       expect(Math.abs((g - baris / 2) - (-cap / 2))).toBeLessThan(1e-9)
     }
   })
+  it('PDF: TOTAL PEMBAYARAN, PAX, dan nama panjang tidak menimpa teks lain, juga di kop berbingkai sempit', () => {
+    // Data fiktif; posisi teks direkam lewat jsPDF tiruan lalu dicek tumpang tindihnya.
+    const inv = { nomor: 'INV/001', tanggal: '10 Januari 2025', kepada: 'Kelompok Jamaah Contoh Sejahtera Bersama Kota Fiktif Raya', uraian: 'Paket Umrah Fiktif',
+      pax: 45, harga: 35_000_000, subtotal: 1_575_000_000, diskon: 5_000_000, total: 1_570_000_000, bayar: [{ tanggal: '10 Jan 2025', bank: 'BRI', nominal: 1_570_000_000 }] }
+    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+    for (const kop of [null, { data: png, w: 1, h: 1, mode: 'halaman', kiri: 30, kanan: 160, bawah: 262 }]) {
+      for (const tata of ['klasik', 'tengah', 'pita', 'kolom']) {
+        const kotak = []
+        function Rekam(opt) {
+          const d = new jsPDF(opt), asli = d.text.bind(d)
+          d.text = (t, x, y, o = {}) => {
+            [].concat(t).flatMap(q => String(q).split('\n')).forEach((s, i) => {
+              const w = d.getTextWidth(s), h = d.getFontSize() * 0.3528, yy = y + i * h * 1.15
+              const x0 = o.align === 'right' ? x - w : o.align === 'center' ? x - w / 2 : x
+              if (s.trim()) kotak.push({ s, x0, x1: x0 + w, y0: yy - h * 0.72, y1: yy + h * 0.2 })
+            })
+            return asli(t, x, y, o)
+          }
+          return d
+        }
+        invoicePdf([inv], { isian: { tata, kop, hormat: 'PT Contoh Fiktif' } }, Rekam)
+        const kiri = kop ? 30 : 18, kanan = kop ? 160 : 192
+        for (const a of kotak) expect(a.x0 >= kiri - 0.5 && a.x1 <= kanan + 0.5, `${tata} ${a.s} di luar tepi`).toBe(true)
+        for (let i = 0; i < kotak.length; i++) for (let j = i + 1; j < kotak.length; j++) {
+          const a = kotak[i], b = kotak[j]
+          const tindih = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 0.3 && Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > 0.3
+          expect(tindih, `${tata} "${a.s}" menimpa "${b.s}"`).toBe(false)
+        }
+      }
+    }
+  })
 })
