@@ -1725,21 +1725,22 @@ export function susunPotongNama(P, H, opsi = {}) {
   const keberangkatan = []
   let Psisa = (P || []).filter(r => r.nominal > 0)
   const pakaiP = c => { const u = new Set(c.pendapatan); Psisa = Psisa.filter(r => !u.has(r)) }
-  // Pendapatan atas nama yang sama dengan HPP keberangkatan tanpa batas jarak; nama lain paling lama 3 bulan.
+  // Pendapatan mengikuti HPP (permintaan tim 15 Des 2026): boleh dibayar sejak pembayaran HPP pertama keberangkatan
+  // itu, paling sedikit 3 bulan sebelum berangkat; nama yang sama dengan HPP tanpa batas.
   const pasang = (grup, b, tglTetap) => {
     const rows = grup.flatMap(p => p.rows)
     const akhir = grup.reduce((m, p) => (!m || hariKe(p.akhir) > hariKe(m) ? p.akhir : m), '')
     const tgl = tglTetap || tanggalPasti(b, akhir)
     if (!tglTetap && hariKe(tgl) <= hariKe(akhir)) return null
     const nama = [...new Set(rows.map(r => r.nama || namaPihak(r.ket || '')))].join(', ')
-    return pasangPendapatan([{ bulan: b, tanggal: tgl, nama, hpp: rows }], Psisa, { ...opsi, paxMin: 1, paxMaks: Infinity }).keberangkatan[0] || null
+    const jarak = Math.max(92, hariKe(tgl) - Math.min(...rows.map(r => hariKe(r.tgl))))
+    return pasangPendapatan([{ bulan: b, tanggal: tgl, nama, hpp: rows }], Psisa, { ...opsi, paxMin: 1, paxMaks: Infinity, jarakBayar: jarak }).keberangkatan[0] || null
   }
   const berhasil = c => c && !c.tanpaPendapatan
   for (const [t, rows] of [...pasti].sort((x, y) => hariKe(x[0]) - hariKe(y[0]))) {
     const c = pasang([{ rows, akhir: rows[rows.length - 1].tgl }], bulanKe(t), t)
-    if (!c) continue
-    c.dariRemark = true; keberangkatan.push(c)
-    if (berhasil(c)) pakaiP(c)
+    if (!berhasil(c)) { tidakDipakai.push({ nama: rows[0].nama || namaPihak(rows[0].ket || ''), total: rows.reduce((x, r) => x + r.nominal, 0), alasan: `pendapatan tidak cukup untuk keberangkatan ${t}` }); continue }
+    c.dariRemark = true; keberangkatan.push(c); pakaiP(c)
   }
   const maksPotong = (Number(opsi.paxPotong) || 30) * (a.hppMin + a.hppMaks) / 2
   // Potongan sebulan dikemas ke keberangkatan paling banyak ±30 pax (yang besar dulu, sisanya mengisi).
