@@ -274,3 +274,16 @@ describe('HPP bertanggal di keterangan', () => {
     expect(tgl).toEqual([['18/03/2025', 60_000_000], ['20/03/2025', 300_000_000]])
   })
 })
+
+describe('nama sama ikut walau tidak bulat', () => {
+  it('Rp222.900.000 dari nama yang sama ikut', async () => {
+    const { saringTrx } = await import('../penggabungan.js')
+    const t = [
+      { tgl: '11/01/2025', ket: 'Transfer BI-Fast dari BANK FIKTIF - PTCONTOHFIKTIF', nominal: 250_000_000 },
+      { tgl: '23/01/2025', ket: 'Transfer BI-Fast dari BANK FIKTIF - PTCONTOHFIKTIF', nominal: 222_900_000 },
+      { tgl: '24/01/2025', ket: 'Transfer dari ORANG LAIN FIKTIF', nominal: 22_900_000 },
+    ]
+    expect(saringTrx(t, { minimal: 20_000_000, kelipatan: 1_000_000, satuNama: true }).map(r => r.nominal)).toEqual([250_000_000, 222_900_000])
+    expect(saringTrx(t, { minimal: 20_000_000, kelipatan: 1_000_000 }).map(r => r.nominal)).toEqual([250_000_000])
+  })
+})

@@ -406,18 +406,20 @@ export function cobaPilih(trx, rekap, opsi, tgls, pilih) {
 
 // Saringan transaksi seperti target sampel tab Rekening Koran: nominal minimal dan wajib bulat (kelipatan 1.000,
 // 1.000.000, atau 1.000.000.000). 0/kosong = saringan tidak dipakai.
-// satuNama: mutasi di bawah minimal tetap ikut bila namanya (mirip/terpotong disatukan) sudah lolos minimal,
-// paling kecil BATAS_SATU_NAMA, sama seperti "Nama sama ikut" di tab Rekening Koran.
+// satuNama: mutasi di bawah minimal atau tidak bulat tetap ikut bila namanya sudah lolos, paling kecil
+// BATAS_SATU_NAMA, sama seperti "Nama sama ikut" di tab Rekening Koran.
 export function saringTrx(trx, { minimal = 0, kelipatan = 0, satuNama = false } = {}) {
   const pola = r => !(kelipatan > 0) || bulat(r.nominal, kelipatan)
-  const rows = (trx || []).filter(pola)
-  if (!(minimal > 0)) return rows
-  if (!satuNama) return rows.filter(r => r.nominal >= minimal)
-  // kelompokPihak membaca nama dari keterangan; baris dari Excel/hasil sudah punya kolom nama.
+  const lulus = r => pola(r) && r.nominal >= (minimal > 0 ? minimal : 0)
+  if (!satuNama || !(minimal > 0 || kelipatan > 0)) return (trx || []).filter(lulus)
+  // Nama sama ikut: mutasi di bawah minimal atau tidak bulat tetap ikut bila namanya (mirip/terpotong disatukan)
+  // sudah lolos, paling kecil BATAS_SATU_NAMA. kelompokPihak membaca nama dari keterangan; baris dari Excel/hasil
+  // sudah punya kolom nama.
+  const rows = trx || []
   const wakil = rows.map(r => ({ ket: r.nama || r.ket || '' })), g = kelompokPihak(wakil)
   const kunci = i => g.get(wakil[i])?.kunci
-  const lolos = new Set(rows.map((r, i) => (r.nominal >= minimal ? kunci(i) : null)).filter(Boolean))
-  return rows.filter((r, i) => r.nominal >= minimal || (r.nominal >= BATAS_SATU_NAMA && lolos.has(kunci(i))))
+  const lolos = new Set(rows.map((r, i) => (lulus(r) ? kunci(i) : null)).filter(Boolean))
+  return rows.filter((r, i) => lulus(r) || (r.nominal >= BATAS_SATU_NAMA && lolos.has(kunci(i))))
 }
 
 // Bandingkan hasil penggabungan dengan total pendapatan laporan keuangan (dan target sampel persen bila dipakai).
