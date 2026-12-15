@@ -1690,7 +1690,7 @@ export function potongNama(rows, opsi = {}) {
   if (urut.reduce((s, r) => s + r.nominal, 0) <= maksPotong) return urut.length ? [{ rows: urut, total: urut.reduce((s, r) => s + r.nominal, 0) }] : []
   // Nama besar dibagi menjadi sesedikit mungkin keberangkatan dengan nominal hampir sama (keputusan tim 15 Des 2026:
   // Kifayatul Rp1,65 M dipecah 2, bukan per jeda bulan). Batas potongan di pembayaran yang paling dekat ke bagian rata.
-  const total = urut.reduce((s, r) => s + r.nominal, 0), n = Math.ceil(total / maksPotong)
+  const total = urut.reduce((s, r) => s + r.nominal, 0), n = Math.min(3, Math.ceil(total / maksPotong))
   const potong = Array.from({ length: n }, () => ({ rows: [], total: 0 }))
   let jalan = 0
   for (const r of urut) {
@@ -1702,8 +1702,8 @@ export function potongNama(rows, opsi = {}) {
 // Pasangan nama (keputusan tim 15 Des 2026): nama yang membayar pendapatan dan juga dibayari HPP (Kifayatul, Zumrotul)
 // menjadi keberangkatan sendiri berisi SEMUA transaksi nama itu di kedua sisi, berangkat sesudah pembayaran
 // terakhirnya, tanpa batas 30 pax. Selisih yang kurang/lebih ditutup dengan nama yang hanya ada di satu sisi (utuh,
-// atau sebagian awal/akhir supaya satu nama paling banyak di 2 keberangkatan). Bila satu keberangkatan tidak bisa,
-// nama itu dibagi 2 di satu tanggal. Nama yang tidak bisa dipasangkan diteruskan ke penyusunan biasa.
+// atau sebagian awal/akhir). Bila satu keberangkatan tidak bisa, nama itu dibagi 2 di satu tanggal, lalu 3 di dua
+// akhir bulan (paling banyak 3 keberangkatan per nama). Nama yang tidak bisa dipasangkan diteruskan ke penyusunan biasa.
 function susunPasangan(P0, H0, opsi) {
   const a = { ...PAX, ...opsi }
   let P = (P0 || []).filter(r => r.nominal > 0), H = (H0 || []).filter(r => r.nominal > 0)
@@ -1815,6 +1815,28 @@ function susunPasangan(P0, H0, opsi) {
         if (!x2) continue
         const skor = x1.k.totalPendapatan + x1.k.totalHpp + x2.k.totalPendapatan + x2.k.totalHpp
         if (!best || skor > best.skor) best = { skor, list: [x1, x2] }
+      }
+      hasil = best?.list || null
+    }
+    if (!hasil) {
+      // Dibagi 3 di dua akhir bulan (nama besar, keputusan tim 15 Des 2026: paling banyak 3 keberangkatan).
+      const akhirBulan = [...new Set([...Po, ...Ho].map(r => bulanKe(r.tgl)))].sort((x, y) => x - y)
+        .map(b => Math.max(...[...Po, ...Ho].filter(r => bulanKe(r.tgl) === b).map(r => hariKe(r.tgl)))).slice(0, -1)
+      let best = null
+      for (let i = 0; i < akhirBulan.length; i++) for (let j = i + 1; j < akhirBulan.length; j++) {
+        const batas = [akhirBulan[i], akhirBulan[j], Infinity], list = []
+        let pakai = new Set(), gagal = false
+        for (let q = 0; q < 3 && !gagal; q++) {
+          const bawah = q ? batas[q - 1] : -Infinity, dalam = r => hariKe(r.tgl) > bawah && hariKe(r.tgl) <= batas[q]
+          const Pq = Po.filter(dalam), Hq = Ho.filter(dalam)
+          if (!Pq.length || !Hq.length) { gagal = true; break }
+          const x = buat(Pq, Hq, bebasP.filter(u => !u.rows.some(r => pakai.has(r))), bebasH.filter(u => !u.rows.some(r => pakai.has(r))))
+          if (!x) { gagal = true; break }
+          list.push(x); pakai = new Set([...pakai, ...x.rowsP, ...x.rowsH])
+        }
+        if (gagal) continue
+        const skor = list.reduce((s, x) => s + x.k.totalPendapatan + x.k.totalHpp, 0)
+        if (!best || skor > best.skor) best = { skor, list }
       }
       hasil = best?.list || null
     }
