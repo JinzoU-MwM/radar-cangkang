@@ -15,7 +15,6 @@ import TabTeknikal from '../components/emiten/TabTeknikal.vue'
 import TabSpekulasi from '../components/emiten/TabSpekulasi.vue'
 import TabProfil from '../components/emiten/TabProfil.vue'
 import TabBerita from '../components/emiten/TabBerita.vue'
-import TabIntel from '../components/emiten/TabIntel.vue'
 import TabDownload from '../components/emiten/TabDownload.vue'
 import TabInsider from '../components/emiten/TabInsider.vue'
 import TabVideo from '../components/emiten/TabVideo.vue'
@@ -43,7 +42,6 @@ const TABS = [
   { id: 'analisa', name: 'Analisa' },
   { id: 'teknikal', name: 'Teknikal' },
   { id: 'spekulasi', name: 'Spekulasi' },
-  { id: 'intel', name: 'Intel Pasar' },
   { id: 'video', name: 'Video' },
   { id: 'download', name: 'Download' },
 ]
@@ -209,7 +207,6 @@ watch(() => props.ticker, t => loadStories([t]).catch(() => {}))
         <TabTeknikal v-else-if="tab === 'teknikal'" :ticker="T" />
         <TabSpekulasi v-else-if="tab === 'spekulasi'" :ticker="T" @goto="pick" />
         <TabProfil v-else-if="tab === 'profil'" :ticker="T" />
-        <TabIntel v-else-if="tab === 'intel'" :ticker="T" />
         <TabBerita v-else-if="tab === 'berita'" :ticker="T" />
         <TabDownload v-else-if="tab === 'download'" :ticker="T" :di-radar="known" />
       </div>

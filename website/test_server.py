@@ -18,14 +18,6 @@ from pathlib import Path
 from datetime import date, datetime, timedelta
 import server
 
-# Data contoh tradersaham untuk tes (file asli tsa-*.json tidak dilacak git).
-_TSA_TMP = tempfile.TemporaryDirectory()
-for _n, _d in {"signals": {"ASPI": {"regimeSignal": "BULL"}}, "gems": {}, "foreign-flow": [],
-               "broker-scanner": {"stocks": []}, "meta": {"sumber": "tes"}}.items():
-    (Path(_TSA_TMP.name) / f"tsa-{_n}.json").write_text(json.dumps(_d))
-server.TSA_DIR = Path(_TSA_TMP.name)
-server._TSA_MEMO.clear()
-
 
 class DataApiTest(unittest.TestCase):
     @classmethod
@@ -153,20 +145,6 @@ class DataApiTest(unittest.TestCase):
     def test_05_ohlc_bad_ticker_not_500(self):
         st, _ = self.call("GET", "/api/ohlc?ticker=xx&tf=3m", ctype=None)
         self.assertIn(st, (400, 401))
-
-    def test_06_tsa_summary_endpoint(self):
-        st, res = self.call("GET", "/api/tsa/summary?ticker=ASPI", ctype=None)
-        self.assertEqual(st, 200)
-        self.assertEqual(res["ticker"], "ASPI")
-        self.assertTrue(res["ada"])
-        st, _ = self.call("GET", "/api/tsa/summary?ticker=bad", ctype=None)
-        self.assertEqual(st, 400)
-        st, res = self.call("GET", "/api/tsa/signals", ctype=None)
-        self.assertEqual((st, res["rows"][0]["regimeSignal"]), (200, "BULL"))
-        st, res = self.call("GET", "/api/tsa/broker-scanner", ctype=None)
-        self.assertEqual((st, res["rows"]), (200, []))
-        st, _ = self.call("GET", "/api/tsa/rahasia", ctype=None)
-        self.assertNotEqual(st, 200)  # hanya 4 sumber yang dikenal
 
     def test_07_public_is_read_only(self):
         st, res = self.call("PUT", "/api/items/NAYZ", {"ticker": "NAYZ"}, public=True)
@@ -2388,34 +2366,6 @@ class RamalanBuktiTest(unittest.TestCase):
         self.assertEqual((r["bulan"], r["tahun"]), (10, 2026))
         self.assertEqual(r["pilihan"][0]["prob"], 100)                # dihitung dari 2016-2025 saja
         self.assertFalse(r["pilihan"][0]["terbukti"])
-
-
-class TsaSummaryTest(unittest.TestCase):
-    """Data intel pasar tradersaham: helper tsa_summary (tanpa HTTP)."""
-
-    def test_10_helper_known_and_unknown(self):
-        s = server.tsa_summary("ASPI")
-        self.assertTrue(s["ada"])
-        self.assertEqual(s["ticker"], "ASPI")
-        self.assertIn("regimeSignal", s["signals"])
-        self.assertFalse(server.tsa_summary("ZZZZ")["ada"])
-
-
-class TsaTokenTest(unittest.TestCase):
-    def test_bearer_file_like_stockbit(self):
-        import base64, tsa_refresh as tr
-        def jwt(exp):
-            body = base64.urlsafe_b64encode(json.dumps({"exp": exp}).encode()).decode().rstrip("=")
-            return f"h.{body}.s"
-        with tempfile.TemporaryDirectory() as d:
-            tr.BEARER_FILE, tr.CACHE_FILE, tr.REFRESH_FILE = (Path(d) / n for n in (".t", ".c", ".r"))
-            tr.CREDS_FILE = Path(d) / ".creds"
-            fresh = jwt(time.time() + 3600)
-            tr.BEARER_FILE.write_text("\ufeffBearer " + fresh)       # BOM + prefix "Bearer " tetap terbaca
-            self.assertEqual(tr.get_token(), fresh)
-            tr.BEARER_FILE.write_text(jwt(time.time() - 10))       # kedaluwarsa, tanpa cadangan = berhenti
-            with self.assertRaises(SystemExit):
-                tr.get_token()
 
 
 class RekomendasiTest(unittest.TestCase):

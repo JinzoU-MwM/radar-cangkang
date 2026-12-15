@@ -18,7 +18,6 @@ Bukan screener umum: seluruh sudut pandangnya adalah siklus pengambilalihan (pen
 ## Operating Context
 - Tiga menu: Monitor (tabel semua emiten dalam siklus pengambilalihan) > Kandidat (buku sinyal calon cangkang) > Berita. Klik emiten membuka halaman emiten: Ringkasan, Story & Pengendali, Analisa, Teknikal, Spekulasi, Profil, Berita, dan panel Alur saham.
 - Server lokal Python (`website/server.py`) mem-proxy Stockbit dengan token pribadi dan menyimpan data radar tim di SQLite (`website/.radar.sqlite`), sama untuk semua perangkat.
-- Ada versi kembar sebagai artifact Claude (`versi-claude/radar-cangkang.html`) dengan database bersama.
 
 ## Capabilities and Constraints
 - Frontend Vue 3 di `frontend/`, dibangun dengan Vite ke `website/dist/` (`npm run build`); server hanya menyajikan hasil build.
