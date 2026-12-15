@@ -169,7 +169,9 @@ export function trxDariExcel(sheets, jenis = 'pendapatan') {
 }
 
 // Transaksi pendapatan dari hasil tab Rekening Koran (tanpa unduh Excel).
-export function trxDariHasil(hasil, jenis = 'pendapatan') {
+// Hasil tab Rekening Koran juga disaring ulang: setoran tunai, refund, pindah buku, haji tidak pernah masuk.
+export function trxDariHasil(...arg) { return trxDariHasilMentah(...arg).filter(r => !dibuangKet(r.ket)) }
+function trxDariHasilMentah(hasil, jenis = 'pendapatan') {
   const J = jenisDari(jenis)
   return beriId((hasil?.[J.rows]?.rows || []).map(r => {
     const bank = [r.bank, r.rekening ? String(r.rekening).replace(/\D/g, '').slice(-4) : ''].filter(Boolean).join(' ') || 'Bank'
@@ -1113,6 +1115,45 @@ export function susunDariHpp(P, H, opsi = {}) {
   }
   return terbaik
 }
+// Sisa transaksi bernama sama (HPP maupun pendapatan) ditempel ke keberangkatan yang sudah memuat nama itu, bila dibayar
+// sebelum tanggal keberangkatan dan paling lama 3 bulan sebelumnya. Pax dan harga dihitung ulang; tempelan hanya dipakai
+// bila aturan tetap terpenuhi (HPP per pax dalam rentang, pendapatan per pax paling sedikit `selisih` di atasnya,
+// paling banyak paxMaks, diskon paling banyak diskonMaks). Permintaan tim 15 Des 2026.
+const samaNama = (x, y) => { const p = kunciNamaPax(x), q = kunciNamaPax(y)
+  return p !== '(tanpa nama)' && q !== '(tanpa nama)' && (p === q || (Math.min(p.length, q.length) >= 8 && (p.startsWith(q) || q.startsWith(p)))) }
+function hitungPax(totalP, totalH, a) {
+  const dMaks = Number(a.diskonMaks) || 0, kel = a.kelipatanHarga || 1_000_000
+  for (let n = Math.max(1, Math.ceil(totalH / a.hppMaks)); n <= Math.min(a.paxMaks || Infinity, Math.floor(totalH / a.hppMin)); n++) {
+    const h = Math.ceil(totalP / n / kel) * kel, dk = n * h - totalP
+    if (h >= a.hargaMin && h <= a.hargaMaks && dk >= 0 && dk <= dMaks && h - totalH / n >= a.selisih) return { n, h, dk }
+  }
+  return null
+}
+export function tempelNamaSama(keberangkatan, P, H, a, tidakDipakai = []) {
+  const pakaiP = new Set(keberangkatan.flatMap(k => k.pendapatan)), pakaiH = new Set(keberangkatan.flatMap(k => k.hpp))
+  const dalam = (r, k) => { const t = hariKe(r.tgl), d = hariKe(k.tanggal); return t <= d && d - t <= 92 }
+  for (const k of keberangkatan) {
+    if (k.tanpaPendapatan || k.dariRemark) continue
+    const tp = (P || []).filter(r => !pakaiP.has(r) && r.nominal > 0 && dalam(r, k) && k.pendapatan.some(x => samaNama(x, r)))
+    const th = (H || []).filter(r => !pakaiH.has(r) && r.nominal > 0 && dalam(r, k) && k.hpp.some(x => samaNama(x, r)))
+    if (!tp.length && !th.length) continue
+    const sp = k.pendapatan.reduce((t, r) => t + r.nominal, 0), sh = k.totalHpp
+    const jp = tp.reduce((t, r) => t + r.nominal, 0), jh = th.reduce((t, r) => t + r.nominal, 0)
+    for (const [ap, ah] of [[tp, th], [tp, []], [[], th]]) {
+      if (!ap.length && !ah.length) continue
+      const nP = sp + (ap === tp ? jp : 0), nH = sh + (ah === th ? jh : 0)
+      const c = hitungPax(nP, nH, a)
+      if (!c) continue
+      ap.forEach(r => pakaiP.add(r)); ah.forEach(r => pakaiH.add(r))
+      const urut = (x, y) => hariKe(x.tgl) - hariKe(y.tgl)
+      k.pendapatan = [...k.pendapatan, ...ap].sort(urut); k.hpp = [...k.hpp, ...ah].sort(urut)
+      Object.assign(k, { pax: c.n, harga: c.h, diskon: c.dk, totalPendapatan: nP, totalHpp: nH, hppPax: Math.round(nH / c.n) })
+      break
+    }
+  }
+  return keberangkatan
+}
+
 function susunDariHppBatas(P, H, opsi, batasNama) {
   const a = { ...PAX, ...opsi }
   const persen = Number(a.persen) || 0
@@ -1281,6 +1322,7 @@ function susunDariHppBatas(P, H, opsi, batasNama) {
       keberangkatan.length = 0; keberangkatan.push(...dipilih)
     }
   }
+  tempelNamaSama(keberangkatan, P, Hok, a, tidakDipakai)
   keberangkatan.forEach((k, idx) => { k.kunci = `${k.bulan}-${idx}` })
   const sisa = new Map(); for (const g of antre) sisa.set(g.nama, (sisa.get(g.nama) || 0) + g.total)
   for (const [nama, total] of sisa) tidakDipakai.push({ nama, total, alasan: 'sisa akhir tahun: belum cukup untuk keberangkatan atau pendapatan sebelum tanggalnya tidak cukup' })
