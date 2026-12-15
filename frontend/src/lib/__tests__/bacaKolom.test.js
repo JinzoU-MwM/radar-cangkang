@@ -341,3 +341,12 @@ describe('sampah OCR di baris mutasi', () => {
       [601_250, 'K', 9_679_161.5], [801_000, 'D', 8_878_161.5], [1_500, 'D', 8_876_661.5], [1_000, 'K', 8_877_661.5], [4_142.97, 'D', 8_873_518.53], [50_000, 'K', 8_923_518.53], [25_000, 'D', 8_898_518.53]])
   })
 })
+
+describe('deteksiBank: BRI IBIZ', () => {
+  it('nama berkas IBIZ_ terbaca BRI', async () => {
+    const { deteksiBank } = await import('../rekeningKoran.js')
+    expect(deteksiBank('1. IBIZ_000100200300400_20250101_20250131_1111111111111111111.pdf')).toBe('BRI')
+    expect(deteksiBank('Laporan Qlola rekening giro')).toBe('BRI')
+    expect(deteksiBank('BIZNET invoice')).toBe('')
+  })
+})

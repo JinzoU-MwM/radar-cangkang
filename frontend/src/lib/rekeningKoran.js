@@ -73,7 +73,8 @@ const KEPALA_RX = /^(TANGGAL|TGL|DATE|KETERANGAN|URAIAN|DESCRIPTION|HALAMAN|PAGE
 const BANK = [
   ['BCA', /BANK CENTRAL ASIA|KLIKBCA|\bBCA\b|REKENING TAHAPAN/],
   ['MANDIRI', /BANK MANDIRI|\bMANDIRI\b|LIVIN/],
-  ['BRI', /BANK RAKYAT INDONESIA|\bBRI\b|BRIMO/],
+  // BRI internet banking bisnis: berkas "IBIZ_<rekening>_<tanggal>.pdf" dan laporan Qlola.
+  ['BRI', /BANK RAKYAT INDONESIA|\bBRI\b|BRIMO|(?:^|[^A-Z])IBIZ(?:[^A-Z]|$)|\bQLOLA\b/],
   ['BNI', /BANK NEGARA INDONESIA|\bBNI\b/],
   ['BSI', /BANK SYARIAH INDONESIA|\bBSI\b/],
   ['CIMB NIAGA', /CIMB/],
