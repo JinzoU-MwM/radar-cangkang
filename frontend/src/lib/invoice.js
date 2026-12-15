@@ -111,7 +111,7 @@ export function susunInvoice(rows, { pola = 'INV/{n}/{bln}/{thn}', mulai = 1, ur
 
 // Invoice isi manual (tab Invoice tanpa rekening koran). Tiap isian: { id, kepada, tanggal (yyyy-mm-dd), nomor, uraian,
 // pax, harga, diskon, bayar: [{ tanggal (yyyy-mm-dd), ket, nominal }] }. Sub total = pax x harga satuan; total
-// pembayaran = sub total - diskon. Note pembayaran hanya baris yang nominalnya diisi. Nomor kosong → dari pola.
+// pembayaran = sub total - diskon. Note pembayaran hanya baris yang nominalnya diisi, urut tanggal. Nomor kosong → dari pola.
 // Invoice terbit saat pembayaran: bila ada note pembayaran bertanggal, tanggal invoice (dan bulan/tahun di nomor) =
 // tanggal pembayaran paling awal; tanpa itu, tanggal yang diisi.
 const angka = v => Math.max(0, Math.round(Number(String(v ?? '').replace(/[^\d-]/g, '')) || 0))
@@ -133,7 +133,10 @@ export function invoiceManual(list, { pola = '{n}/RK/{bln}/{thn}', mulai = 1 } =
       subtotal,
       diskon,
       total,
+      // Note pembayaran urut tanggal (baris tanpa tanggal di akhir, urutan isian dipertahankan).
       bayar: (x.bayar || []).filter(b => angka(b.nominal) > 0)
+        .map((b, j) => ({ b, j, t: /^\d{4}-\d{2}-\d{2}$/.test(String(b.tanggal || '')) ? String(b.tanggal) : '9999' }))
+        .sort((p, q) => p.t.localeCompare(q.t) || p.j - q.j).map(({ b }) => b)
         .map(b => ({ tanggal: tanggalPendek(dariIso(b.tanggal)), bank: String(b.ket || '').trim(), nominal: angka(b.nominal) })),
       terbilang: terbilang(total),
     }

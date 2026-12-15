@@ -5,7 +5,7 @@
 // debit). Sampel diarahkan ke persentase masing-masing total pendapatan dan total HPP yang diinput (bawaan 50%). Dibaca seluruhnya di browser
 // (lib/rekeningKoran.js); berkas tidak dikirim ke server.
 import { computed, ref, watch } from 'vue'
-import { bacaBerkasRekening, JENIS_DITERIMA, AKSEN_TERIMA } from '../lib/bacaBerkas.js'
+import { bacaBerkasRekening, pesanGagalPdf, JENIS_DITERIMA, AKSEN_TERIMA } from '../lib/bacaBerkas.js'
 import { kelompokBerkas, lengkapiDariFolder, perluPeriksa, teksCatatan, teksRingkas, namaPtDariJalur, namaUnduhan } from '../lib/daftarBerkas.js'
 import { SAMPLING, KATEGORI_HPP, KATEGORI_BEBAN, POLA_BULAT, akunDari, saldoTahun, cocokLapkeu,
   saringSampling, pilihPerPos, pilihPerNama, BATAS_SATU_NAMA, urutkan, notepadSampling, berkasXlsx, periksaRekening, barisTerlewat, deteksiBank, ringkasPeriksa, butirPeriksa, teksSelisih, rincianBuang, buangGanda, bulanKosong, namaBulan, rupiah, parseAngka } from '../lib/rekeningKoran.js'
@@ -88,7 +88,7 @@ async function baca(b) {
   } catch (e) {
     const terkunci = e?.name === 'PasswordException'
     Object.assign(b, { jumlah: 0, trx: [], terkunci, periksa: null,
-      galat: terkunci ? 'PDF dikunci kata sandi: isi kata sandi lalu klik Baca ulang.' : `Gagal dibaca: ${e?.message || e}` })
+      galat: pesanGagalPdf(e, { sandi: sandi.value }) })
   } finally { b.proses = '' }
   // Unggah folder: bank dan rekening dari nama folder (mis. "BANK BSI 3305").
   if (b.jalur) lengkapiDariFolder(berkas.value.filter(x => x.jalur && !x.proses), deteksiBank)
