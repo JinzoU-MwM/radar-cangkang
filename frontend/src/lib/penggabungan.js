@@ -2036,9 +2036,26 @@ export function susunPotongNama(P, H, opsi = {}) {
   // terakhirnya), atau dimajukan bila tidak bisa, supaya tanggal, kunci, dan invoice tidak bentrok.
   const terpakai = new Set()
   const kerja = n => { const w = new Date(n * 864e5).getUTCDay(); return w !== 0 && w !== 6 }
+  // Dua keberangkatan di bulan yang sama (keputusan tim 15 Des 2026): dibuat berjauhan, satu di awal dan satu di akhir
+  // bulan (Desember paling lambat tanggal 20), tetap sesudah pembayaran terakhirnya.
+  const sebulan = new Map()
   for (const k of keberangkatan) {
-    if (!terpakai.has(k.tanggal)) { terpakai.add(k.tanggal); continue }
+    const bln = k.tanggal.slice(3), ada = sebulan.get(bln) || []
     const batas = Math.max(...[...k.hpp, ...(k.pendapatan || [])].map(r => hariKe(r.tgl)))
+    if (ada.length && !k.dariRemark) {
+      const [mm, yy] = bln.split('/').map(Number), awalB = hariKe(`01/${bln}`), akhirB = hariKe(`${mm === 12 ? 20 : new Date(Date.UTC(yy, mm, 0)).getUTCDate()}/${bln}`)
+      const calon = []
+      for (let n = Math.max(awalB, batas + 1); n <= akhirB; n++) if (kerja(n) && !terpakai.has(dariHari(n))) { calon.push(n); break }
+      for (let n = akhirB; n >= Math.max(awalB, batas + 1); n--) if (kerja(n) && !terpakai.has(dariHari(n))) { calon.push(n); break }
+      const jauh = n => Math.min(...ada.map(x => Math.abs(x - n)))
+      if (calon.length) { const n = calon.sort((x, y) => jauh(y) - jauh(x))[0]; k.tanggal = dariHari(n) }
+    }
+    if (!terpakai.has(k.tanggal)) {
+      terpakai.add(k.tanggal); sebulan.set(bln, [...ada, hariKe(k.tanggal)])
+      const [dd, mm, yy] = k.tanggal.split('/').map(Number)
+      k.nama = `${String(dd).padStart(2, '0')} ${BULAN[mm - 1]} ${yy}`
+      continue
+    }
     let n = hariKe(k.tanggal)
     while (n > batas + 1 && (terpakai.has(dariHari(n)) || !kerja(n))) n--
     if (n <= batas || terpakai.has(dariHari(n)) || !kerja(n)) { n = hariKe(k.tanggal); while (terpakai.has(dariHari(n)) || !kerja(n)) n++ }
