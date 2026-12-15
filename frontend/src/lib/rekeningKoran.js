@@ -58,6 +58,8 @@ const BADAN_USAHA_RX = /\b(PT|CV|TBK|PERSERO|YAYASAN|KOPERASI|KOPKAR|UD|FIRMA|BA
 export const badanUsaha = n => BADAN_USAHA_RX.test(n || '') || /^PT[A-Z]{4}/i.test(String(n || '').trim())
 // Transfer masuk "NBMB KIFAYATUL AZKI TO KRISMA MAKKAH WIS" / "ATM SUMIYATI TO KRISMA MAKKAH WII": pengirimnya nama
 // sebelum TO (penerimanya rekening PT sendiri). Mutasi keluar tidak diubah.
+// Nama pihak satu transaksi: pengirim untuk "NBMB X TO Y" masuk, selain itu namaPihak.
+export const namaTrx = t => pengirimMasuk(t) || namaPihak(t.ket)
 export function pengirimMasuk(t) {
   if (t?.arah !== 'K') return ''
   const m = /^\s*(?:NBMB|MBMB|ATM|IBIZ|IBNK|MB)\s+(.+?)\s+TO\s+\S/i.exec(String(t.ket || ''))
@@ -576,7 +578,7 @@ const kunciNama = n => n.toUpperCase().replace(/[^A-Z0-9 ]/g, ' ').split(/\s+/)
 export function kelompokNama(rows) {
   const per = new Map()
   for (const r of rows || []) {
-    const nama = namaPihak(r.ket), k = kunciNama(nama) || nama
+    const nama = namaTrx(r), k = kunciNama(nama) || nama
     if (!per.has(k)) per.set(k, { nama, rows: [], total: 0 })
     const g = per.get(k)
     g.rows.push(r); g.total += r.nominal
@@ -817,7 +819,7 @@ export function barisExcel(bagian, { berkas = [], dibuat = new Date(), opsi = {}
       const baris = [...judul, [{ v: 'Tanggal', s: 1 }, { v: 'Remark', s: 1 }, { v: kol, s: 1 }, { v: 'Kategori', s: 1 }, { v: 'Nama', s: 1 }]]
       for (const r of rows) {
         const serial = serialExcel(r.tgl)
-        baris.push([serial != null ? { v: serial, s: 2 } : r.tgl, remarkSingkat(r.ket), r.nominal, [r.kategori, r.alasan === 'umroh' || r.alasan === 'satu nama' ? r.alasan : ''].filter(Boolean).join(', '), r.kelompok ?? namaPihak(r.ket)])
+        baris.push([serial != null ? { v: serial, s: 2 } : r.tgl, remarkSingkat(r.ket), r.nominal, [r.kategori, r.alasan === 'umroh' || r.alasan === 'satu nama' ? r.alasan : ''].filter(Boolean).join(', '), r.kelompok ?? namaTrx(r)])
       }
       baris.push([{ v: 'TOTAL', s: 1 }, { v: `${rows.length} transaksi`, s: 1 }, rows.length ? { rumus: `SUM(C${a}:C${rows.length + a - 1})`, v: rows.reduce((x, r) => x + r.nominal, 0), s: 4 } : { v: 0, s: 4 }, '', ''])
       const lr = Math.min(100, Math.max(12, ...rows.map(r => remarkSingkat(r.ket).length)))
@@ -1412,7 +1414,7 @@ export function susunKopra(items) {
 // (minimal dua kata, mis. "SUTIAWATI UMROH" di "SUTIAWATI DP UMROH") dianggap satu pihak. Transaksi tanpa nama
 // berdiri sendiri. Hasil: Map baris → { kunci, nama } (nama tampil = bentuk terpanjang).
 export function kelompokPihak(rows) {
-  const kunciDari = r => { const n = namaPihak(r.ket); return n === '(tanpa nama)' ? null : { n, k: kunciNama(n) } }
+  const kunciDari = r => { const n = namaTrx(r); return n === '(tanpa nama)' ? null : { n, k: kunciNama(n) } }
   const induk = new Map(), tampil = new Map()
   const akar = k => { while (induk.get(k) !== k) k = induk.get(k); return k }
   const satukan = (a, b) => { const x = akar(a), y = akar(b); if (x !== y) induk.set(y, x) }
