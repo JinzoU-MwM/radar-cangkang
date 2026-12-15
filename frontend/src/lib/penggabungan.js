@@ -1703,6 +1703,7 @@ export function potongNama(rows, opsi = {}) {
   }
   return potong.filter(p => p.rows.length)
 }
+// Tambahan pendapatan selalu satu nama utuh (sisa yang tidak terpakai membuat nama itu bolong); HPP boleh sebagian.
 // Pasangan nama (keputusan tim 15 Des 2026): nama yang membayar pendapatan dan juga dibayari HPP (Kifayatul, Zumrotul)
 // menjadi keberangkatan sendiri berisi SEMUA transaksi nama itu di kedua sisi, berangkat sesudah pembayaran
 // terakhirnya, tanpa batas 30 pax. Selisih yang kurang/lebih ditutup dengan nama yang hanya ada di satu sisi (utuh,
@@ -1741,14 +1742,14 @@ function susunPasangan(P0, H0, opsi) {
     return null
   }
   // Unit tambahan per nama: utuh, bagian awal, atau bagian akhir.
-  const unitDari = rows => {
+  const unitDari = (rows, utuh = opsi.pasanganUtuh) => {
     const per = new Map()
     for (const r of rows) { const k = kn(r); if (!per.has(k)) per.set(k, []); per.get(k).push(r) }
     const out = []
     for (const [k, list] of per) {
       const u = urut(list)
       out.push({ k, rows: u })
-      if (opsi.pasanganUtuh) continue
+      if (utuh) continue
       for (let j = 1; j < u.length && u.length <= 30; j++) { out.push({ k, rows: u.slice(0, j) }); out.push({ k, rows: u.slice(j) }) }
     }
     return out.map(x => ({ ...x, total: jumlah(x.rows), akhir: akhirDari(x.rows), awal: hariKe(x.rows[0].tgl) }))
@@ -1792,7 +1793,7 @@ function susunPasangan(P0, H0, opsi) {
   for (const k of namaPasangan) {
     const Po = urut(P.filter(r => kn(r) === k)), Ho = urut(H.filter(r => kn(r) === k))
     if (!Po.length || !Ho.length) continue
-    const bebasP = unitDari(P.filter(r => !namaPasangan.includes(kn(r)))), bebasH = unitDari(H.filter(r => !namaPasangan.includes(kn(r))))
+    const bebasP = unitDari(P.filter(r => !namaPasangan.includes(kn(r))), true), bebasH = unitDari(H.filter(r => !namaPasangan.includes(kn(r))))
     const buat = (Pk, Hk, bp, bh) => {
       const c = cari(Pk, Hk, bp, bh)
       if (!c) return null
