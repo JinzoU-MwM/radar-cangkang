@@ -490,7 +490,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
       <b>3. Aturan</b>
       <fieldset class="isian">
         <legend class="small">Target sampel</legend>
-        <label class="cek small">Total {{ J.kecil }} <input v-model="totalPendapatan" class="field angka" :class="{ wajib: !(parseAngka(totalPendapatan) > 0) }" inputmode="numeric" :placeholder="jenis === 'hpp' ? '22.800.930.196' : '24.461.797.500'" :aria-label="`Total ${J.kecil} laporan keuangan`"></label>
+        <label class="cek small">Total {{ J.kecil }} <input v-model="totalPendapatan" class="field angka" :class="{ wajib: !(parseAngka(totalPendapatan) > 0) }" inputmode="numeric" :placeholder="jenis === 'hpp' ? 'mis. 9.000.000.000' : 'mis. 10.000.000.000'" :aria-label="`Total ${J.kecil} laporan keuangan`"></label>
         <label class="cek small"><input v-model="pakaiSampel" type="checkbox" :aria-label="`Pakai sampel persen ${J.kecil}`"> Sampel</label>
         <span class="cek small"><input v-model.number="persenSampel" type="number" min="1" max="100" class="field pct" :disabled="!pakaiSampel" :aria-label="`Persen sampel ${J.kecil}`"> %</span>
         <label class="cek small"><input v-model="pakaiMinimal" type="checkbox" :aria-label="`Pakai nominal minimal ${J.kecil}`"> Minimal Rp</label>
@@ -499,7 +499,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
         <select v-model.number="kelipatan" class="field pilih" :disabled="!pakaiBulat" :aria-label="`Pola bulat ${J.kecil}`"><option v-for="[v, l] in POLA_WAJIB" :key="v" :value="v">{{ l }}</option></select>
         <label class="cek small" title="Mutasi lain dari nama yang sudah lolos minimal ikut walau di bawah nominal minimal, paling kecil Rp5 juta"><input v-model="pendSatuNama" type="checkbox" :disabled="!pakaiMinimal" aria-label="Pendapatan nama sama ikut walau di bawah minimal"> Nama sama ikut</label>
         <span class="pisah-baris" aria-hidden="true"></span>
-        <label class="cek small">Total HPP <input v-model="totalHppTeks" class="field angka" :class="{ wajib: !(parseAngka(totalHppTeks) > 0) }" inputmode="numeric" placeholder="22.800.930.196" aria-label="Total HPP laporan keuangan"></label>
+        <label class="cek small">Total HPP <input v-model="totalHppTeks" class="field angka" :class="{ wajib: !(parseAngka(totalHppTeks) > 0) }" inputmode="numeric" placeholder="mis. 9.000.000.000" aria-label="Total HPP laporan keuangan"></label>
         <label class="cek small"><input v-model="pakaiSampelH" type="checkbox" aria-label="Pakai sampel persen HPP"> Sampel</label>
         <span class="cek small"><input v-model.number="persenSampelH" type="number" min="1" max="100" class="field pct" :disabled="!pakaiSampelH" aria-label="Persen sampel HPP"> %</span>
         <label class="cek small"><input v-model="pakaiMinimalH" type="checkbox" aria-label="Pakai nominal minimal HPP"> Minimal Rp</label>
