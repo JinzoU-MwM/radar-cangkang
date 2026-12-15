@@ -1120,7 +1120,7 @@ export function tglDariRemark(r) {
 }
 export function susunDariHpp(P, H, opsi = {}) {
   // Cara bawaan sejak 15 Des 2026: potongan per nama (susunPotongNama). Cara lama tetap ada untuk opsi.caraLama.
-  if (!opsi.caraLama) return susunPotongNama(P, H, opsi)
+  if (!opsi.caraLama) return susunTerbaik(P, H, opsi)
   // Bila ada keberangkatan yang pendapatannya tidak cukup, nama HPP kecil dikeluarkan bertahap (batas total per nama
   // naik: Rp50 juta, Rp100 juta, ...) supaya keberangkatan lebih sedikit tapi semuanya berpendapatan (permintaan
   // tim 14 Des 2026, contoh PT Kasab Jaya).
@@ -1697,6 +1697,29 @@ export function potongNama(rows, opsi = {}) {
     kini.rows.push(...isi); kini.total += jumlah
   }
   return potong
+}
+// Penyusunan berjalan per bulan, jadi nama HPP yang lebih awal bisa mengambil pendapatan yang lebih berguna untuk nama
+// HPP lain yang lebih besar (PT Krisma: Ayuberga Rp300 jt mengambil pendapatan yang bisa menutup Zumrotul Rp663 jt).
+// Dicoba juga dengan melewati satu atau dua nama HPP; susunan dengan total sampel terbesar dipakai.
+function susunTerbaik(P, H, opsi) {
+  const jumlah = h => h.total.pendapatan + h.total.hpp
+  const namaDari = r => kunciNamaPax({ nama: r.nama || namaPihak(r.ket || '') })
+  const coba = lewati => {
+    const h = susunPotongNama(P, lewati.size ? H.filter(r => !lewati.has(namaDari(r))) : H, opsi)
+    if (!lewati.size) return h
+    const sisa = new Map()
+    for (const r of H) if (lewati.has(namaDari(r))) { const n = r.nama || namaPihak(r.ket || ''); sisa.set(n, (sisa.get(n) || 0) + r.nominal) }
+    return { ...h, tidakDipakai: [...(h.tidakDipakai || []), ...[...sisa].map(([nama, total]) => ({ nama, total, alasan: 'dilewati supaya total sampel lebih besar' }))] }
+  }
+  let terbaik = coba(new Set()), lewati = new Set()
+  for (let putaran = 0; putaran < 2; putaran++) {
+    const calon = [...new Set(terbaik.keberangkatan.flatMap(k => k.hpp.map(namaDari)))].filter(n => n && !lewati.has(n))
+    let baru = null
+    for (const n of calon) { const l = new Set([...lewati, n]), h = coba(l); if (jumlah(h) > jumlah(baru?.h || terbaik)) baru = { h, l } }
+    if (!baru) break
+    terbaik = baru.h; lewati = baru.l
+  }
+  return terbaik
 }
 export function susunPotongNama(P, H, opsi = {}) {
   const a = { ...PAX, ...opsi }

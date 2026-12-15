@@ -69,3 +69,16 @@ describe('pengirim transfer masuk dan rekening PT (data fiktif)', () => {
     expect(badanUsaha('SITI CONTOH')).toBe(false)
   })
 })
+
+describe('nama pengirim di kelompok dan Excel (data fiktif)', () => {
+  it('NBMB X TO PT: kelompok memakai pengirim', async () => {
+    const { kelompokPihak, namaTrx } = await import('../rekeningKoran.js')
+    const rows = [
+      { tgl: '01/02/2025', ket: 'NBMB SITI CONTOH TO PT FIKTIF WIS 8888478', nominal: 10_000_000, arah: 'K' },
+      { tgl: '02/02/2025', ket: 'NBMB BUDI CONTOH TO PT FIKTIF WIS 8888479', nominal: 20_000_000, arah: 'K' },
+    ]
+    expect(rows.map(namaTrx)).toEqual(['SITI CONTOH', 'BUDI CONTOH'])
+    const k = kelompokPihak(rows)
+    expect(k.get(rows[0]).kunci).not.toBe(k.get(rows[1]).kunci)
+  })
+})
