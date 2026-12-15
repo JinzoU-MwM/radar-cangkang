@@ -198,7 +198,7 @@ describe('notepad', () => {
     const txt = notepadSampling({ pendapatan: { rows: pend, total: 42e6, target: 21e6 }, hpp: { rows: hpp, total: 100e6, persen: 25, target: 25e6 } },
       { berkas: [{ nama: 'bca-nov.pdf', bank: 'BCA', jumlah: trx.length }], dibuat: new Date(2026, 11, 8) })
     expect(txt).toContain('\r\n')
-    expect(txt).toContain('Periode  : 01/01/2025 s.d. 15/12/2025')
+    expect(txt).toContain('Periode  : 01/01/2025 s.d. 30/11/2025')
     expect(notepadSampling({}, {})).toContain('bulat pendapatan: ribuan (000); bulat HPP: tidak harus')
     expect(txt).toMatch(/=== PENDAPATAN: 2 transaksi, total Rp21\.000\.000 ===/)
     expect(txt).toContain('Total pendapatan diinput Rp42.000.000, target 50% = Rp21.000.000; sampel 50% dari total')
@@ -604,7 +604,8 @@ describe('nomor rekening (angka rekaan)', () => {
 describe('Desember sampai pertengahan', () => {
   it('setelah 15 Desember dibuang walau periode sampai 31 Desember', () => {
     const t = tgl => ({ tgl, ket: 'TRF MASUK', nominal: 10_000_000, arah: 'K' })
-    expect(alasanBuang(t('15/12/2025'))).toBe('')
+    expect(alasanBuang(t('15/12/2025'), { sampai: '2025-12-31' })).toBe('')
+    expect(alasanBuang(t('01/12/2025'))).toBe('di luar periode') // bawaan sampai 30 November
     expect(alasanBuang(t('16/12/2025'), { sampai: '2025-12-31' })).toBe('Desember setelah pertengahan')
     expect(alasanBuang(t('31/12/2025'), { sampai: '2025-12-31' })).toBe('Desember setelah pertengahan')
     expect(alasanBuang(t('20/11/2025'))).toBe('')
