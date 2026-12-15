@@ -387,7 +387,7 @@ describe('lembarPax & invoicePax perbaikan versi 2', () => {
       { id: 2, tgl: '12/01/2025', nominal: 319_500_000, nama: 'Jamaah A' },
       { id: 3, tgl: '15/01/2025', nominal: 341_000_000, nama: 'Jamaah B' },
     ]
-    const h = pasangPendapatan([{ bulan: 2025 * 12 + 1, hpp: H }], P, {})
+    const h = pasangPendapatan([{ bulan: 2025 * 12 + 1, hpp: H }], P, { selisihMaks: Infinity, kelipatanHarga: 1_000_000 })
     expect(h.keberangkatan[0]).toMatchObject({ pax: 11, harga: 31_000_000, diskon: 0, totalPendapatan: 341_000_000 })
   })
 
@@ -399,9 +399,9 @@ describe('lembarPax & invoicePax perbaikan versi 2', () => {
       { id: 3, tgl: '15/01/2025', nominal: 341_000_000, nama: 'Jamaah B' },
     ]
     const bFeb = 2025 * 12 + 1
-    const h1 = susunDariHpp(P, H, { paxTetap: { [`${bFeb}-0`]: 11 } })
+    const h1 = susunDariHpp(P, H, { paxTetap: { [`${bFeb}-0`]: 11 }, selisihMaks: Infinity })
     expect(h1.keberangkatan[0].pax).toBe(11)
-    const h0 = susunDariHpp(P, H, { paxTetap: { [`${bFeb}-0`]: 0 } })
+    const h0 = susunDariHpp(P, H, { paxTetap: { [`${bFeb}-0`]: 0 }, selisihMaks: Infinity })
     expect(h0.keberangkatan).toHaveLength(0)
   })
 
