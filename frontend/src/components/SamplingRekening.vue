@@ -172,11 +172,11 @@ const unik = computed(() => buangGanda(berkas.value))
 const trxUnik = computed(() => unik.value.perBerkas.flatMap((a, i) => a.map(t => ({ ...t, bank: berkas.value[i]?.bank?.trim() || '', rekening: berkas.value[i]?.rekening?.trim() || '' }))))
 const kunciTrx = t => [t.tgl, t.arah, t.nominal, t.saldo ?? '', t.ket, t.bank, t.rekening].join('|')
 const semua = computed(() => saringSampling(trxUnik.value, opsi.value))
-// Mutasi di bawah nominal minimal tapi >= Rp5 juta (BATAS_SATU_NAMA; aturan bulat tetap): ikut sampel bila namanya
-// terpilih. Di bawah Rp5 juta tidak pernah masuk.
+// Mutasi di bawah nominal minimal atau tidak bulat (mis. Rp222.900.000) tapi >= Rp5 juta (BATAS_SATU_NAMA): ikut
+// sampel bila namanya terpilih. Di bawah Rp5 juta tidak pernah masuk.
 const kecil = computed(() => {
   const ada = new Set(semua.value.map(kunciTrx)), o = opsi.value
-  return saringSampling(trxUnik.value, { ...o, besarK: Math.min(o.besarK ?? Infinity, BATAS_SATU_NAMA), besarD: Math.min(o.besarD ?? Infinity, BATAS_SATU_NAMA) })
+  return saringSampling(trxUnik.value, { ...o, kelipatan: 0, besarK: Math.min(o.besarK ?? Infinity, BATAS_SATU_NAMA), besarD: Math.min(o.besarD ?? Infinity, BATAS_SATU_NAMA) })
     .filter(t => !ada.has(kunciTrx(t)))
 })
 // Kelengkapan: bulan tanpa transaksi dalam periode, transaksi ganda, dan yang dibuang beserta alasannya.
