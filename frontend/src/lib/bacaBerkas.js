@@ -70,6 +70,14 @@ export function pesanGagalPdf(e, { sandi = '' } = {}) {
   return `Gagal dibaca: ${pesan || 'kesalahan tidak dikenal'}`
 }
 
+// Excel (.xlsx) yang rusak atau bukan .xlsx: pesan read-excel-file berbahasa Inggris diganti pesan Indonesia. Hanya
+// dipakai untuk galat dari pembaca Excel; pesan galat kita sendiri (sudah berbahasa Indonesia) tidak lewat sini.
+export const pesanGagalExcel = () => 'Berkas Excel tidak bisa dibaca (rusak, terkunci kata sandi, atau bukan .xlsx). Buka lalu simpan ulang sebagai .xlsx, kemudian unggah lagi.'
+export async function bacaSheetExcel(file, baca) {
+  baca ||= (await import('read-excel-file/browser')).default
+  try { return await baca(file) } catch (e) { throw new Error(pesanGagalExcel(e), { cause: e }) }
+}
+
 // Hasil baca per berkas disimpan di memori selama tab terbuka (bukan di disk): unggah ulang berkas yang sama atau
 // "Baca ulang" tidak perlu OCR lagi. Kunci: nama, ukuran, dan waktu ubah berkas.
 const cacheBaca = new Map()

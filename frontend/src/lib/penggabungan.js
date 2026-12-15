@@ -474,7 +474,9 @@ export function warnaKeberangkatan(hasil) {
 // { kepada, tanggal (yyyy-mm-dd), uraian, pax, harga, diskon, bayar: [{ tanggal, ket (bank), nominal }] }.
 const isoTgl = t => { const m = String(t).match(/^(\d{2})\/(\d{2})\/(\d{4})$/); return m ? `${m[3]}-${m[2]}-${m[1]}` : '' }
 // Note pembayaran di invoice urut tanggal (rows keberangkatan dikelompokkan per nama, jadi tanggalnya bisa melompat).
-const urutBayar = rows => [...rows].sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl))
+// Baris tanpa tanggal terbaca di akhir (NaN membuat urutan sort tidak menentu).
+const hariUrut = t => { const n = hariKe(t); return Number.isNaN(n) ? Infinity : n }
+const urutBayar = rows => [...rows].sort((a, b) => (hariUrut(a.tgl) - hariUrut(b.tgl)) || 0)
 export function invoiceGabung(hasil) {
   const grup = namaGrup(hasil)
   return hasil.filter(h => h.status === 'cocok').map(h => ({ kepada: grup.get(h.tgl) || '', tanggal: isoTgl(h.tgl), uraian: `Paket Umrah ${tanggalNama(h.tgl)}`,

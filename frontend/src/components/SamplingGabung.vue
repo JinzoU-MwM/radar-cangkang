@@ -5,7 +5,7 @@
 // keberangkatan, kotak ringkasan di kanan), dan kiriman ke tab Invoice. Data tetap di browser.
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { namaUnduhan } from '../lib/daftarBerkas.js'
-import { AKSEN_TERIMA } from '../lib/bacaBerkas.js'
+import { AKSEN_TERIMA, bacaSheetExcel } from '../lib/bacaBerkas.js'
 import { rupiah, xlsxDariLembar, WARNA_XL, bacaCsv, parseAngka, SAMPLING, POLA_BULAT } from '../lib/rekeningKoran.js'
 import { GABUNG, invoiceGabung, namaGrup, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, bacaRekap, totalRekap, teksDariTabel, teksDariPdf, trxDariExcel, trxDariHasil, JENIS, PAX, PAX_JENIS, JENIS_PAX, namaHpp, susunPax, lembarPax, invoicePax, lapkeuDariExcel, daftarBank, gabungKeberangkatan, lembarGabung, warnaKeberangkatan, keteranganStatus, tanggalNama, STATUS, kelompokKurang, cobaPilih, cekTransferSendiri } from '../lib/penggabungan.js'
 
@@ -34,8 +34,7 @@ async function unggahExcel(e) {
   try {
     let rows = []
     if (/\.xlsx$/i.test(file.name)) {
-      const { default: bacaSemua } = await import('read-excel-file/browser')
-      const sheets = await bacaSemua(file)
+      const sheets = await bacaSheetExcel(file)
       rows = trxDariExcel(sheets, jenis.value)
       trxExcelHpp.value = trxDariExcel(sheets, 'hpp')
       lapkeuExcel.value = lapkeuDariExcel(sheets)
@@ -139,8 +138,7 @@ async function unggahRekap(e) {
       const gb = await createImageBitmap(file)
       teks = await ocrKanvas(kanvasDari(gb, gb.width, gb.height))
     } else if (/\.xlsx$/i.test(file.name)) {
-      const { default: bacaSemua } = await import('read-excel-file/browser')
-      teks = (await bacaSemua(file)).map(s => teksDariTabel(s.data)).join('\n')
+      teks = (await bacaSheetExcel(file)).map(s => teksDariTabel(s.data)).join('\n')
     } else if (/\.(csv|txt)$/i.test(file.name) || file.type.startsWith('text/')) {
       teks = teksDariTabel(bacaCsv(await file.text()))
     } else throw new Error('Format rekap harus PDF, gambar (PNG/JPG), Excel (.xlsx), CSV, atau TXT.')
