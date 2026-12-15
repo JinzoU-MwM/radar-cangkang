@@ -472,7 +472,7 @@ export function warnaKeberangkatan(hasil) {
 // - sheet Rekap (satu baris per keberangkatan) dan Info (aturan yang dipakai).
 // Invoice dari keberangkatan yang cocok (Tagihan ke = nama grup) untuk tab Invoice sumber "Dari pendapatan":
 // { kepada, tanggal (yyyy-mm-dd), uraian, pax, harga, diskon, bayar: [{ tanggal, ket (bank), nominal }] }.
-const isoTgl = t => { const m = String(t).match(/^(\d{2})\/(\d{2})\/(\d{4})$/); return m ? `${m[3]}-${m[2]}-${m[1]}` : '' }
+const isoTgl = t => { const m = String(t).trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : '' }
 // Note pembayaran di invoice urut tanggal (rows keberangkatan dikelompokkan per nama, jadi tanggalnya bisa melompat).
 // Baris tanpa tanggal terbaca di akhir (NaN membuat urutan sort tidak menentu).
 const hariUrut = t => { const n = hariKe(t); return Number.isNaN(n) ? Infinity : n }

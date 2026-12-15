@@ -36,7 +36,7 @@ export const KATEGORI_HPP = [
 export const KATEGORI_BEBAN = [
   ['Beban Iklan', /IKLAN|ADVERTIS|PROMOSI|PROMO\b|MARKETING|\bADS\b|ADWORDS|FACEBK|FACEBOOK|\bMETA\s*(?:ADS|PLATFORMS)|GOOGLE\s*(?:ADS|ASIA)|TIKTOK|INSTAGRAM|ENDORSE|BROSUR|SPANDUK|BANNER|BALIHO|FLYER|PAMFLET/i],
   ['Beban Gaji, Upah & Honorer', /GAJI|GJI\b|PAYROLL|SALARY|\bUPAH\b|\bTHR\b|HONOR|INSENTIF|\bBONUS\b|LEMBUR|BPJS|TUNJANGAN|UANG\s*MAKAN|KOMISI\s*(?:KARYAWAN|STAF|STAFF)|FEE\s*(?:KARYAWAN|STAF|STAFF)/i],
-  ['Beban Listrik dan Telekomunikasi', /LISTRIK|\bPLN\b|TOKEN\s*(?:PLN|LISTRIK)|\bPDAM\b|\bAIR\s*BERSIH|TELKOM|TELKOMSEL|INDIHOME|TELEPON|TELP\b|INTERNET|WIFI|\bPULSA\b|PAKET\s*DATA|INDOSAT|\bXL\b|SMARTFREN|BIZNET|FIRST\s*MEDIA|MYREPUBLIC|ICONNET|bHALOb\b/i],
+  ['Beban Listrik dan Telekomunikasi', /LISTRIK|\bPLN\b|TOKEN\s*(?:PLN|LISTRIK)|\bPDAM\b|\bAIR\s*BERSIH|TELKOM|TELKOMSEL|INDIHOME|TELEPON|TELP\b|INTERNET|WIFI|\bPULSA\b|PAKET\s*DATA|INDOSAT|\bXL\b|SMARTFREN|BIZNET|FIRST\s*MEDIA|MYREPUBLIC|ICONNET|\bHALO\b/i],
   ['Beban Ekspedisi, Pos & Materai', /EKSPEDISI|\bPOS\s*INDONESIA\b|\bJNE\b|J\s*&\s*T\b|\bTIKI\b|SICEPAT|ANTERAJA|NINJA\s*X|LALAMOVE|PENGIRIMAN\s*(?:DOKUMEN|BARANG|PAKET)|ONGKIR|ONGKOS\s*KIRIM|KURIR|MATERAI|METERAI|PERANGKO/i],
   ['Beban Perjalanan Dinas', /PERJALANAN\s*DINAS|\bSPPD\b|UANG\s*JALAN|\bDINAS\b|\bTRANSPORT(?:ASI)?\s*(?:STAF|STAFF|KARYAWAN)/i],
   ['Beban Perlengkapan Kantor', /PERLENGKAPAN\s*KANTOR|\bATK\b|ALAT\s*TULIS|KERTAS|\bTINTA\b|PRINTER|FOTO\s*COPY|FOTOKOPI|FOTOCOPY|PERCETAKAN|\bTONER\b|KEPERLUAN\s*KANTOR|KEBUTUHAN\s*KANTOR/i],
@@ -65,7 +65,11 @@ export const KECUALI_RX = /PINDAH\s*BUK(?:U|(?![A-Z]))|PEMINDAHBUKUAN|PEMINDAHAN
 // Setoran BCA: "SETORAN VIA CDM" (mesin setor tunai) dihitung setoran tunai; "SETORAN TRSF DR <rekening>" (setoran
 // dari rekening lain, mis. rekening sendiri) dihitung pindah buku.
 // Transaksi haji (paket haji, haji plus/furoda, pelunasan haji) tidak dimasukkan: sampling hanya untuk umroh.
-export const HAJI_RX = /\bHAJ(?:I|J)\b|\bHAJIPLUS\b|FURODA|FURADA/i
+export const HAJI_RX = /\bHAJ(?:I|J)\b|\bHAJIPLUS\b|FURODA|FURADA|\bB(?:I)?PIH\b/i
+// "HAJI ROHLY" di keterangan transfer adalah gelar pengirim, bukan pembayaran haji. Dianggap haji bila ada kata
+// pembayaran/paket di depannya, jenis haji di belakangnya, atau "haji" berdiri di akhir keterangan.
+const HAJI_BAYAR_RX = /\b(?:PAKET|PELUNASAN|LUNAS|DP|UANG\s*MUKA|BIAYA|SETORAN|SETOR|TABUNGAN|PENDAFTARAN|DAFTAR|PORSI|ONH|CICILAN|ANGSURAN|PEMBAYARAN|BAYAR|TALANGAN)\s+(?:\S+\s+)?HAJ(?:I|J)\b|\bHAJ(?:I|J)\s+(?:PLUS|KHUSUS|REGULER|REGULAR|FURODA|MUJAMALAH|\d{4})\b|\bHAJ(?:I|J)\s*$|\bHAJIPLUS\b|FURODA|FURADA|\bB(?:I)?PIH\b/i
+export const transaksiHaji = ket => HAJI_RX.test(ket) && HAJI_BAYAR_RX.test(String(ket).trim())
 export const REFUND_RX = /REFUND|PENGEMBALIAN|RETUR\b|REVERSAL|\bREVERSE\b/i
 const BUKAN_TRX_RX = /SALDO\s*(?:RI+L+\s*)?AWAL|SALDO\s*PEMBUKAAN|SALDO\s*(?:RI+L+\s*)?AKHIR|SALDO\s*PENUTUP|OPENING\s*BALANCE|CLOSING\s*BALANCE|BEGINNING\s*BALANCE/i
 const KEPALA_RX = /^(TANGGAL|TGL|DATE|KETERANGAN|URAIAN|DESCRIPTION|HALAMAN|PAGE|BERSAMBUNG|NO\.?\s*REKENING|NOMOR\s*REKENING|PERIODE|MATA\s*UANG|CATATAN|MUTASI|SALDO\b|TOTAL|JUMLAH)/i
@@ -106,9 +110,10 @@ export function deteksiBank(teks) {
 
 // "1,000,000.00", "1.000.000,00", "1.000.000", "500.00" → angka.
 export function parseAngka(s) {
-  let v = String(s ?? '').replace(/[^\d.,-]/g, '')
+  const asli = String(s ?? '').trim()
+  let v = asli.replace(/[^\d.,-]/g, '')
   if (!v) return null
-  const neg = v.startsWith('-')
+  const neg = v.startsWith('-') || v.endsWith('-') || /^\(.*\)$/.test(asli)
   v = v.replace(/-/g, '')
   const i = Math.max(v.lastIndexOf('.'), v.lastIndexOf(','))
   if (i >= 0 && v.length - i - 1 <= 2 && v.length - i - 1 > 0) v = v.slice(0, i).replace(/[.,]/g, '') + '.' + v.slice(i + 1)
@@ -117,11 +122,11 @@ export function parseAngka(s) {
   return Number.isFinite(n) ? (neg ? -n : n) : null
 }
 
-const BULAN = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MEI: 5, MAY: 5, JUN: 6, JUL: 7, AGU: 8, AGS: 8, AUG: 8, SEP: 9, OKT: 10, OCT: 10, NOV: 11, DES: 12, DEC: 12 }
+const BULAN = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MEI: 5, MAY: 5, JUN: 6, JUL: 7, AGU: 8, AGS: 8, AGT: 8, AUG: 8, SEP: 9, OKT: 10, OCT: 10, NOV: 11, DES: 12, DEC: 12 }
 const TGL_RX = [
   /^(\d{4})-(\d{2})-(\d{2})\b/,
   /^(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{2,4}))?(?![\d/.-])/,
-  /^(\d{1,2})[\s-]+(JAN|FEB|MAR|APR|MEI|MAY|JUN|JUL|AGU|AGS|AUG|SEP|OKT|OCT|NOV|DES|DEC)[A-Z]*[\s-]*(\d{2,4})?\b/i,
+  /^(\d{1,2})[\s-]+(JAN|FEB|MAR|APR|MEI|MAY|JUN|JUL|AGU|AGS|AGT|AUG|SEP|OKT|OCT|NOV|DES|DEC)[A-Z]*[\s-]*(\d{2,4})?\b/i,
 ]
 // Tanggal di awal teks → { tgl: 'dd/mm/yyyy', panjang } atau null.
 export function bacaTanggal(teks, tahun) {
@@ -188,14 +193,15 @@ export function tebakTahun(teks) {
 
 // Nominal berformat (pemisah ribuan, atau ratusan dengan 2 desimal) plus penanda DB/CR di belakangnya.
 // Angka mentah tanpa pemisah ("5000000.00", sering diulang di keterangan BCA) sengaja tidak dihitung.
-const NOMINAL_RX = /(?<![\d.,])([+-]?)(\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?|\d{1,3}[.,]\d{2})(?![\d])(?:\s*(DB|CR|DR|KR|D|K)(?![A-Z]))?/gi
+const NOMINAL_RX = /(?<![\d.,])([+-]?|\()(\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?|\d{1,3}[.,]\d{2})(?![\d])(\)|-(?![\d]))?(?:\s*(DB|CR|DR|KR|D|K)(?![A-Z]))?/gi
 function nominalDi(teks) {
   const out = []
   for (const m of String(teks).matchAll(NOMINAL_RX)) {
     const v = parseAngka(m[2])
     if (v == null) continue
-    const tanda = (m[3] || '').toUpperCase()
-    const arah = /^(DB|DR|D)$/.test(tanda) || m[1] === '-' ? 'D' : /^(CR|KR|K)$/.test(tanda) || m[1] === '+' ? 'K' : ''
+    const tanda = (m[4] || '').toUpperCase()
+    // Debet juga ditulis dalam kurung "(200.000,00)" atau dengan minus di belakang "100.000,00-".
+    const arah = /^(DB|DR|D)$/.test(tanda) || m[1] === '-' || (m[1] === '(' && m[3] === ')') || m[3] === '-' ? 'D' : /^(CR|KR|K)$/.test(tanda) || m[1] === '+' ? 'K' : ''
     out.push({ v, arah, i: m.index, len: m[0].length })
   }
   return out
@@ -620,7 +626,7 @@ export function alasanBuang(t, opsi = {}) {
   if (/SETOR(?:AN)?\s*TUNAI|STR\s*TUNAI|CASH\s*DEPOSIT|SETOR\s*TUN|SETORAN\s+VIA\s+CDM|\bCDM\b|^\s*TUNAI\b/i.test(ket)) return 'setoran tunai'
   if (KECUALI_RX.test(ket)) return 'pindah buku'
   if (REFUND_RX.test(ket)) return 'refund'
-  if (HAJI_RX.test(ket) && !UMROH_RX.test(ket)) return 'haji'
+  if (transaksiHaji(ket) && !UMROH_RX.test(ket)) return 'haji'
   if (!t.arah) return 'arah tak terbaca'
   if (o.dari || o.sampai) {
     const iso = tglIso(t.tgl)
@@ -1314,6 +1320,15 @@ export function barisTerlewat(trx, info, p) {
 // bila tidak, transaksi dikembalikan apa adanya supaya tetap ditandai PERIKSA.
 // Rekening koran satu bulan (mutasi September isinya September): bulan dan tahun tiap transaksi diambil dari periode
 // kop, dari hasil OCR hanya harinya (dibatasi akhir bulan). Bulan hasil OCR bisa salah baca (30-09 terbaca 30/08).
+// Periode lintas tahun (15/12/2024 s/d 14/01/2025): baris tanpa tahun memakai tahun awal periode, jadi baris Januari
+// dipindah ke tahun akhir periode.
+export function betulTahun(trx, info) {
+  const dari = info?.dari, sampai = info?.sampai
+  if (!dari || !sampai || dari.length < 10 || sampai.length < 10 || dari.slice(6) === sampai.slice(6)) return trx
+  const bDari = +dari.slice(3, 5), tDari = dari.slice(6), tSampai = sampai.slice(6)
+  return trx.map(t => (t.tgl?.length === 10 && t.tgl.slice(6) === tDari && +t.tgl.slice(3, 5) < bDari
+    ? { ...t, tgl: `${t.tgl.slice(0, 6)}${tSampai}` } : t))
+}
 export function betulTanggal(trx, info) {
   const dari = info?.dari, sampai = info?.sampai
   if (!dari || !sampai || dari.slice(3) !== sampai.slice(3)) return trx
