@@ -651,7 +651,7 @@ export function lembarGabung(hasil, trx, opsi = {}) {
 
 // Susun keberangkatan per pax (tab Pendapatan dan HPP, tanpa rekap keberangkatan): dari mutasi pendapatan dan HPP
 // hasil sampling, bentuk keberangkatan bulanan yang jumlahnya tepat pax x harga per pax.
-// - pendapatan per pax hargaMin–hargaMaks (Rp29–35 juta), kelipatan kelipatanHarga (bulat juta);
+// - pendapatan per pax hargaMin–hargaMaks (Rp29–35 juta), kelipatan kelipatanHarga (Rp500 ribu);
 // - HPP per pax hppMin–hppMaks (Rp27–33 juta), kelipatan kelipatanHpp (Rp50.000);
 // - pendapatan per pax paling sedikit HPP per pax + selisih (Rp2 juta); jumlah pax sama untuk keduanya;
 // - transaksi dibayar sebelum bulan keberangkatan (atau, untuk pembayar yang sama di beberapa bulan, pelunasan s.d. tanggal 15 bulan itu dengan keberangkatan akhir bulan); satu transaksi hanya untuk satu keberangkatan;
@@ -949,7 +949,7 @@ export function lembarPax(hasil, pendapatan, hpp, opsi = {}) {
     isi(nTotal, 2, urut.length ? { rumus: `SUM(C2:C${nTotal - 1})`, v: urut.reduce((s, r) => s + r.nominal, 0), s: GAYA_PAX.totalAtas } : { v: 0, s: GAYA_PAX.totalAtas })
     // Kotak per keberangkatan, mulai baris 5 (gaya acuan PT Bin Umar Haromain: kolom I bersih khusus cek).
     isi(4, 7, { v: 'kolom H: isi tanggal keberangkatan pastinya', s: GAYA_PAX.catatanKecil })
-    isi(4, 8, { v: 'cek', s: GAYA_PAX.catatanKecil })
+    isi(4, 8, { v: 'kolom I: nama; cek OK di baris pembagian', s: GAYA_PAX.catatanKecil })
     let n = 5
     const totalSel = [], paxSel = [], diskonSel = []
     hasil.keberangkatan.forEach((k, w) => {
@@ -1005,7 +1005,7 @@ export function lembarPax(hasil, pendapatan, hpp, opsi = {}) {
     isi(16, 9, { v: isP ? 'Jumlah pax pendapatan mengikuti sheet HPP (teks hijau). Kolom I = cek harga bulat, dalam rentang, dan minimal HPP/pax + selisih (K7).'
       : 'Jumlah pax (biru) bisa diubah di sini; sheet Pendapatan ikut. Kolom I = cek HPP/pax dalam rentang.', s: GAYA_PAX.catatan })
     for (let r = 0; r < baris.length; r++) baris[r] ||= []
-    return { lembar: { nama: J.nama, baris, lebar: [12, Math.min(60, Math.max(12, ...urut.map(r => (r.ket || '').length))), 16, 14, 30, 26, 16, 22, 6, 32, 18], beku: 1 }, paxSel, diskonSel }
+    return { lembar: { nama: J.nama, baris, lebar: [12, Math.min(60, Math.max(12, ...urut.map(r => (r.ket || '').length))), 16, 14, 30, 26, 16, 22, 28, 32, 18], beku: 1 }, paxSel, diskonSel }
   }
   const sHpp = susun(hpp || [], 'hpp')
   if (hasil.hanyaHpp) return [{ nama: 'Info', baris: [[tebal('SUSUN KEBERANGKATAN DARI HPP (PENDAPATAN MENYUSUL)')],
@@ -1095,7 +1095,10 @@ export function tglDariRemark(r) {
   if (bl == null) { bl = mo - 1; if (n < d) { bl++; if (bl > 11) { bl = 0; th++ } } }
   else if (bl < mo - 1 || (bl === mo - 1 && n < d)) th++
   const maks = new Date(Date.UTC(th, bl + 1, 0)).getUTCDate()
-  return tglDariDate(new Date(Date.UTC(th, bl, Math.min(n, maks))))
+  const hasil = new Date(Date.UTC(th, bl, Math.min(n, maks)))
+  // Angka di catatan transfer (mis. "TRF 2 MEI") bukan tanggal keberangkatan bila jatuh lebih dari 3 bulan sesudah bayar.
+  if ((hasil - Date.UTC(y, mo - 1, d)) / 864e5 > 92) return null
+  return tglDariDate(hasil)
 }
 export function susunDariHpp(P, H, opsi = {}) {
   // Bila ada keberangkatan yang pendapatannya tidak cukup, nama HPP kecil dikeluarkan bertahap (batas total per nama
@@ -1135,7 +1138,7 @@ const samaNama = (x, y) => { const p = kunciNamaPax(x), q = kunciNamaPax(y)
   return p !== '(tanpa nama)' && q !== '(tanpa nama)' && (p === q || (Math.min(p.length, q.length) >= 8 && (p.startsWith(q) || q.startsWith(p)))) }
 function hitungPax(totalP, totalH, a) {
   const dMaks = Number(a.diskonMaks) || 0, kel = a.kelipatanHarga || 1_000_000
-  for (let n = Math.max(1, Math.ceil(totalH / a.hppMaks)); n <= Math.min(a.paxMaks || Infinity, Math.floor(totalH / a.hppMin)); n++) {
+  for (let n = Math.max(1, a.paxMin || 1, Math.ceil(totalH / a.hppMaks)); n <= Math.min(a.paxMaks || Infinity, Math.floor(totalH / a.hppMin)); n++) {
     const h = Math.ceil(totalP / n / kel) * kel, dk = n * h - totalP
     if (h >= a.hargaMin && h <= a.hargaMaks && dk >= 0 && dk <= dMaks && totalP / n - totalH / n >= a.selisih && totalP / n - totalH / n <= (a.selisihMaks || Infinity)) return { n, h, dk }
   }
@@ -1143,7 +1146,7 @@ function hitungPax(totalP, totalH, a) {
 }
 export function tempelNamaSama(keberangkatan, P, H, a, tidakDipakai = []) {
   const pakaiP = new Set(keberangkatan.flatMap(k => k.pendapatan)), pakaiH = new Set(keberangkatan.flatMap(k => k.hpp))
-  const dalam = (r, k) => { const t = hariKe(r.tgl), d = hariKe(k.tanggal); return t <= d && d - t <= 92 }
+  const dalam = (r, k) => { const t = hariKe(r.tgl), d = hariKe(k.tanggal); return t < d && d - t <= 92 }
   for (const k of keberangkatan) {
     if (k.tanpaPendapatan || k.dariRemark) continue
     const tp = (P || []).filter(r => !pakaiP.has(r) && r.nominal > 0 && dalam(r, k) && k.pendapatan.some(x => samaNama(x, r)))
@@ -1280,7 +1283,7 @@ function susunDariHppBatas(P, H, opsi, batasNama) {
     for (let n = antre.length; n > 0 && !k; n -= langkah) {
       const isi = antre.slice(0, n)
       if (isi.reduce((s, g) => s + g.total, 0) < minHpp) break
-      if (isi.length > 1 && isi.reduce((s, g) => s + g.total, 0) > maksHpp) continue
+      if (isi.reduce((s, g) => s + g.total, 0) > maksHpp) continue
       const br = [{ bulan: b, kunci: kunciCalon, nama: [...new Set(isi.map(g => g.nama))].join(', '), hpp: isi.flatMap(g => g.rows) }]
       const c = pasangPendapatan(br, Psisa, { ...opsi, paxMaks: paxMaksPakai }).keberangkatan[0]
       if (c && !c.tanpaPendapatan) { k = c; ambil = n }
@@ -1408,7 +1411,7 @@ export function pasangPendapatan(berangkat, P, opsi = {}) {
     const tgl = x.tanggal || tanggalBerangkat(b)
     const nMin = Math.max(a.paxMin, Math.ceil(totalHpp / a.hppMaks))
     const nMaksRaw = Math.max(nMin, Math.floor(totalHpp / a.hppMin))
-    const nMaks = Number(a.paxMaks) > 0 && nMin <= Number(a.paxMaks) ? Math.min(nMaksRaw, Number(a.paxMaks)) : nMaksRaw
+    const nMaks = Number(a.paxMaks) > 0 ? Math.min(nMaksRaw, Number(a.paxMaks)) : nMaksRaw
     const nTengah = Math.min(nMaks, Math.max(nMin, Math.round(totalHpp / tengah)))
     const kunci = x.kunci || `${b}-${i}`
     const tetap = opsi.paxTetap?.[kunci] ?? opsi.paxTetap?.[b]
