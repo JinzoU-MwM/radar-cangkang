@@ -659,7 +659,7 @@ export function lembarGabung(hasil, trx, opsi = {}) {
 // Jumlah dicari dengan subset sum per satuan (pendapatan Rp1.000, HPP Rp10.000); transaksi yang bukan kelipatan
 // satuan itu tidak dipakai.
 export const PAX = { hargaMin: 29_000_000, hargaMaks: 35_000_000, kelipatanHarga: 1_000_000, hppMin: 27_000_000, hppMaks: 33_000_000,
-  kelipatanHpp: 50_000, selisih: 2_000_000, paxMin: 10, persen: 50, perBulan: 1 }
+  kelipatanHpp: 50_000, selisih: 2_000_000, paxMin: 10, paxMaks: 45, persen: 50, perBulan: 1 }
 export const bulanKe = t => { const m = String(t || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); return m ? +m[3] * 12 + (+m[2] - 1) : NaN }
 export const namaBulan = i => `${BULAN[i % 12]} ${Math.floor(i / 12)}`
 
@@ -759,9 +759,16 @@ function kelompokNamaMirip(rows) {
 }
 // maks: batas transaksi per nama (bawaan SATU_NAMA_MAKS); alur dari HPP memakai Infinity supaya nama yang sama
 // tidak pernah terpecah ke keberangkatan berbeda.
-export function satukanNama(rows, maks = SATU_NAMA_MAKS) {
+// jendela (bulan): pembayaran satu nama yang terentang lebih lama dipecah per rentang itu (mis. agen yang membayar
+// sepanjang tahun), supaya tetap bisa dipakai beberapa keberangkatan.
+export function satukanNama(rows, maks = SATU_NAMA_MAKS, jendela = Infinity) {
   const g = new Map(), lepas = [], kunciDari = kelompokNamaMirip(rows)
   for (const r of rows) { const k = kunciDari(r); if (k === '(tanpa nama)') lepas.push(r); else g.set(k, [...(g.get(k) || []), r]) }
+  if (jendela < Infinity) for (const [k, isi] of [...g]) {
+    g.delete(k); isi.sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl))
+    let n = 0, awal = null
+    for (const r of isi) { if (!awal || bulanKe(r.tgl) - bulanKe(awal.tgl) >= jendela) { awal = r; n++ } g.set(`${k}#${n}`, [...(g.get(`${k}#${n}`) || []), r]) }
+  }
   for (const isi of g.values()) {
     if (isi.length < 2 || isi.length > maks) { lepas.push(...isi); continue }
     const akhir = isi.reduce((a, r) => (hariKe(r.tgl) > hariKe(a.tgl) ? r : a))
@@ -1125,8 +1132,9 @@ function susunDariHppBatas(P, H, opsi, batasNama) {
     if (!c.tanpaPendapatan) { const u = new Set(c.pendapatan); Psisa = Psisa.filter(r => !u.has(r)) }
   }
   const bulanSiap = grup.map(g => g.siap)
+  const ulang = new Map()
   for (let b = Math.min(...bulanSiap); grup.length && b <= Math.max(...bulanSiap); b++) {
-    antre.push(...grup.filter(g => g.siap === b))
+    if (!ulang.has(b)) antre.push(...grup.filter(g => g.siap === b))
     // Pembayaran HPP yang sudah lebih dari 3 bulan menunggu tidak dipakai (jamaah tidak membayar jauh sebelum berangkat).
     for (const g of antre.filter(g => b - g.siap > 3)) tidakDipakai.push({ nama: g.nama, total: g.total, alasan: 'lebih dari 3 bulan sebelum keberangkatan' })
     antre = antre.filter(g => b - g.siap <= 3)
@@ -1136,9 +1144,13 @@ function susunDariHppBatas(P, H, opsi, batasNama) {
     antre.sort((x, y) => hariKe(x.rows[0].tgl) - hariKe(y.rows[0].tgl))
     let k = null, ambil = 0
     const langkah = Math.max(1, Math.ceil(antre.length / 8))
+    // Satu keberangkatan paling banyak paxMaks (bawaan 45) pax: antrean yang lebih besar dipotong, sisanya bergulir
+    // ke keberangkatan berikutnya (permintaan tim 15 Des 2026: jangan satu keberangkatan hampir separuh setahun).
+    const maksHpp = (Number(a.paxMaks) || Infinity) * a.hppMin
     for (let n = antre.length; n > 0 && !k; n -= langkah) {
       const isi = antre.slice(0, n)
       if (isi.reduce((s, g) => s + g.total, 0) < minHpp) break
+      if (isi.length > 1 && isi.reduce((s, g) => s + g.total, 0) > maksHpp) continue
       const br = [{ bulan: b, nama: [...new Set(isi.map(g => g.nama))].join(', '), hpp: isi.flatMap(g => g.rows) }]
       const c = pasangPendapatan(br, Psisa, opsi).keberangkatan[0]
       if (c && !c.tanpaPendapatan) { k = c; ambil = n }
@@ -1146,6 +1158,10 @@ function susunDariHppBatas(P, H, opsi, batasNama) {
     if (!k) continue
     keberangkatan.push(k); antre = antre.slice(ambil)
     const pakaiP = new Set(k.pendapatan); Psisa = Psisa.filter(r => !pakaiP.has(r))
+    // Antrean dipotong karena batas pax: sisanya boleh menjadi keberangkatan berikutnya di bulan yang sama (paling
+    // banyak 3 per bulan), supaya HPP tidak terbuang.
+    ulang.set(b, (ulang.get(b) || 0) + 1)
+    if (ambil && antre.reduce((s, g) => s + g.total, 0) >= minHpp && ulang.get(b) < 3) { b--; continue }
   }
   keberangkatan.push(...kPasti)
   keberangkatan.sort((x, y) => hariKe(x.tanggal || tanggalBerangkat(x.bulan)) - hariKe(y.tanggal || tanggalBerangkat(y.bulan)))
@@ -1187,7 +1203,8 @@ export function tanggalDesember(th, tglTerakhir) {
 export function pasangPendapatan(berangkat, P, opsi = {}) {
   const a = { ...PAX, ...opsi }, persen = Number(a.persen) || 0
   const target = { pendapatan: (Number(opsi.totalPendapatan) || 0) * persen / 100, hpp: (Number(opsi.totalHpp) || 0) * persen / 100 }
-  const units = satukanNama((P || []).filter(r => r.nominal > 0), Infinity)
+  // Satu nama tetap satu keberangkatan, kecuali pembayarannya terentang lebih dari 3 bulan (agen sepanjang tahun).
+  const units = satukanNama((P || []).filter(r => r.nominal > 0), Infinity, 3)
   const tengah = (a.hppMin + a.hppMaks) / 2
   const data = berangkat.map((x, i) => {
     const b = x.bulan

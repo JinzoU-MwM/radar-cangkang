@@ -61,7 +61,7 @@ export function kategoriHpp(ket) {
 
 // Kata umroh bisa terpotong pindah baris di keterangan BCA ("umr oh haji AL FAHRI": Haji di sini gelar nama).
 export const UMROH_RX = /\bUMR(?:OH?|AH)\b|UMROH|UMRAH|\bUMR\s+OH\b|\bUM\s+ROH\b/i
-export const KECUALI_RX = /PINDAH\s*BUK(?:U|(?![A-Z]))|PEMINDAHBUKUAN|PEMINDAHAN\s+(?:BUKU|DANA)|OVERBOOK|SETOR(?:AN)?\s*TUNAI|STR\s*TUNAI|CASH\s*DEPOSIT|SETOR\s*TUN|SETORAN\s+VIA\s+CDM|\bCDM\b|SETORAN\s+TRSF/i
+export const KECUALI_RX = /PINDAH\s*BUK(?:U|(?![A-Z]))|PEMINDAHBUKUAN|PEMINDAHAN\s+(?:BUKU|DANA)|OVERBOOK|SETOR(?:AN)?\s*TUNAI|STR\s*TUNAI|CASH\s*DEPOSIT|SETOR\s*TUN|SETORAN\s+VIA\s+CDM|\bCDM\b|SETORAN\s+TRSF|^\s*TUNAI\b/i
 // Setoran BCA: "SETORAN VIA CDM" (mesin setor tunai) dihitung setoran tunai; "SETORAN TRSF DR <rekening>" (setoran
 // dari rekening lain, mis. rekening sendiri) dihitung pindah buku.
 // Transaksi haji (paket haji, haji plus/furoda, pelunasan haji) tidak dimasukkan: sampling hanya untuk umroh.
@@ -615,7 +615,8 @@ export function saringSampling(trx, opsi = {}) {
 export function alasanBuang(t, opsi = {}) {
   const o = { ...SAMPLING, ...opsi }
   const ket = t.ket || ''
-  if (/SETOR(?:AN)?\s*TUNAI|STR\s*TUNAI|CASH\s*DEPOSIT|SETOR\s*TUN|SETORAN\s+VIA\s+CDM|\bCDM\b/i.test(ket)) return 'setoran tunai'
+  // BRI: "TUNAI ; ESB:..." (setoran tunai di teller).
+  if (/SETOR(?:AN)?\s*TUNAI|STR\s*TUNAI|CASH\s*DEPOSIT|SETOR\s*TUN|SETORAN\s+VIA\s+CDM|\bCDM\b|^\s*TUNAI\b/i.test(ket)) return 'setoran tunai'
   if (KECUALI_RX.test(ket)) return 'pindah buku'
   if (REFUND_RX.test(ket)) return 'refund'
   if (HAJI_RX.test(ket) && !UMROH_RX.test(ket)) return 'haji'
