@@ -473,10 +473,12 @@ export function warnaKeberangkatan(hasil) {
 // Invoice dari keberangkatan yang cocok (Tagihan ke = nama grup) untuk tab Invoice sumber "Dari pendapatan":
 // { kepada, tanggal (yyyy-mm-dd), uraian, pax, harga, diskon, bayar: [{ tanggal, ket (bank), nominal }] }.
 const isoTgl = t => { const m = String(t).match(/^(\d{2})\/(\d{2})\/(\d{4})$/); return m ? `${m[3]}-${m[2]}-${m[1]}` : '' }
+// Note pembayaran di invoice urut tanggal (rows keberangkatan dikelompokkan per nama, jadi tanggalnya bisa melompat).
+const urutBayar = rows => [...rows].sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl))
 export function invoiceGabung(hasil) {
   const grup = namaGrup(hasil)
   return hasil.filter(h => h.status === 'cocok').map(h => ({ kepada: grup.get(h.tgl) || '', tanggal: isoTgl(h.tgl), uraian: `Paket Umrah ${tanggalNama(h.tgl)}`,
-    pax: h.pax, harga: String(h.harga), diskon: String(h.diskon || ''), bayar: h.rows.map(r => ({ tanggal: isoTgl(r.tgl), ket: namaBank(r.bank), nominal: String(r.nominal) })) }))
+    pax: h.pax, harga: String(h.harga), diskon: String(h.diskon || ''), bayar: urutBayar(h.rows).map(r => ({ tanggal: isoTgl(r.tgl), ket: namaBank(r.bank), nominal: String(r.nominal) })) }))
 }
 // Sheet "Data invoice" di Excel hasil: satu baris per pembayaran, supaya tab Invoice bisa memuat ulang invoice dari
 // berkas ini tanpa menghitung penggabungan lagi (invoiceDariExcel).
@@ -595,13 +597,15 @@ export function lembarGabung(hasil, trx, opsi = {}) {
       const perBank = kolomBank.map(b => (b === 'total' ? h.terkumpul : h.perBank[b] || '') || '')
       kotak.push(['', '', ...kolomBank.map(b => tebal(b))])
       kotak.push([label, 'total', ...perBank.map(v => (v === '' ? '' : { v, s: 3 }))])
-      kotak.push([h.pax, 'pax', h.pax && h.terkumpul ? { v: Math.round(h.terkumpul / h.pax), s: 3 } : ''])
+      // Rata-rata, target, harga, dan diskon di kolom total (kolom terakhir), bukan di bawah bank pertama.
+      const diTotal = v => [...kolomBank.slice(1).map(() => ''), v]
+      kotak.push([h.pax, 'pax', ...diTotal(h.pax && h.terkumpul ? { v: Math.round(h.terkumpul / h.pax), s: 3 } : '')])
       if (h.status === 'cocok') {
         kotak.push([])
-        kotak.push(['', 'total', { v: h.target, s: 3 }])
-        kotak.push(['', 'pax', { v: h.harga, s: 3 }])
+        kotak.push(['', 'total', ...diTotal({ v: h.target, s: 3 })])
+        kotak.push(['', 'pax', ...diTotal({ v: h.harga, s: 3 })])
         kotak.push([])
-        kotak.push(['', 'diskon', { v: h.diskon, s: 3 }])
+        kotak.push(['', 'diskon', ...diTotal({ v: h.diskon, s: 3 })])
       } else {
         kotak.push(['', { v: STATUS[h.status], s: GAYA_TANDA }, keteranganStatus(h, o.hargaMin)])
       }
@@ -1502,7 +1506,7 @@ export function invoicePax(hasil) {
     return { ...k, tgl: `${String(akhirBln ? 24 + n : n).padStart(2, '0')}/${String(k.bulan % 12 + 1).padStart(2, '0')}/${Math.floor(k.bulan / 12)}` } })
   const grup = namaGrup(ks.map(k => ({ tgl: k.tgl, status: 'cocok' })))
   return ks.map(k => ({ kepada: grup.get(k.tgl) || '', tanggal: isoTgl(k.tgl), uraian: `Paket Umrah ${tanggalNama(k.tanggal || tanggalPasti(k.bulan, terakhir(k.pendapatan)))}` /* pendapatan selalu paket umroh, walau HPP-nya tiket/hotel */, pax: k.pax, harga: String(k.harga), diskon: k.diskon ? String(k.diskon) : '',
-    bayar: k.pendapatan.map(r => ({ tanggal: isoTgl(r.tgl), ket: namaBank(r.bank || ''), nominal: String(r.nominal) })) }))
+    bayar: urutBayar(k.pendapatan).map(r => ({ tanggal: isoTgl(r.tgl), ket: namaBank(r.bank || ''), nominal: String(r.nominal) })) }))
 }
 
 // Total laporan keuangan dan persen target dari Excel yang diunggah (mis. kotak PENGATURAN lembar kerja tim): sel
