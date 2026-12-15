@@ -1068,16 +1068,25 @@ function susunDariHppBatas(P, H, opsi, batasNama) {
   const tidakDipakai = []
   const Hok = (H || []).filter(r => r.nominal > 0 && !(desemberLewat(r) && tidakDipakai.push({ nama: r.nama || namaPihak(r.ket || ''), total: r.nominal, alasan: 'sesudah pertengahan Desember' })))
   // HPP yang keterangannya menyebut tanggal ("tiket tgl 23", "umroh tanggal 13") menjadi keberangkatan pasti di tanggal
-  // itu (tanggal tersebut yang terdekat sejak pembayaran); semua yang jatuh di bulan yang sama satu keberangkatan, di
-  // tanggal terakhirnya (permintaan tim 14 Des 2026). Sisanya disusun bulan demi bulan seperti biasa.
-  const pasti = new Map(), Hbiasa = []
+  // itu (tanggal tersebut yang terdekat sejak pembayaran: "umroh tgl 13" dibayar 1 Agustus = 13 Agustus); satu tanggal
+  // satu keberangkatan (permintaan tim 14 Des 2026). Pelunasan nama yang sama tanpa tanggal di bulan itu, sebelum
+  // tanggal keberangkatan ("lunas semua"), ikut. Yang totalnya di bawah HPP satu pax disusun seperti biasa.
+  const pasti = new Map()
   for (const r of Hok) {
     const t = opsi.tglRemark === false ? null : tglDariRemark(r)
-    if (!t) { Hbiasa.push(r); continue }
-    const b = bulanKe(t)
-    if (!pasti.has(b)) pasti.set(b, { rows: [], tgl: t })
-    const p = pasti.get(b); p.rows.push(r); if (hariKe(t) > hariKe(p.tgl)) p.tgl = t
+    if (!t) continue
+    if (!pasti.has(t)) pasti.set(t, { rows: [], tgl: t })
+    pasti.get(t).rows.push(r)
   }
+  const kunciP = kelompokNamaMirip(Hok.map(r => ({ ...r, nama: r.nama || namaPihak(r.ket || '') })))
+  const kunciR = r => kunciP({ ...r, nama: r.nama || namaPihak(r.ket || '') })
+  const masuk = new Set([...pasti.values()].flatMap(p => p.rows))
+  for (const p of pasti.values()) {
+    const nama = new Set(p.rows.map(kunciR))
+    for (const r of Hok) if (!masuk.has(r) && !tglDariRemark(r) && /\b(lunas|pelunasan)\b/i.test(String(r.ket || '')) && nama.has(kunciR(r)) && bulanKe(r.tgl) === bulanKe(p.tgl) && hariKe(r.tgl) <= hariKe(p.tgl)) { p.rows.push(r); masuk.add(r) }
+  }
+  for (const [t, p] of [...pasti]) if (p.rows.reduce((s, r) => s + r.nominal, 0) < a.hppMin) { pasti.delete(t); for (const r of p.rows) masuk.delete(r) }
+  const Hbiasa = Hok.filter(r => !masuk.has(r))
   const kunciDari = kelompokNamaMirip(Hbiasa.map(r => ({ ...r, nama: r.nama || namaPihak(r.ket || '') })))
   const per = new Map()
   for (const r of Hbiasa) {
@@ -1106,8 +1115,8 @@ function susunDariHppBatas(P, H, opsi, batasNama) {
   const keberangkatan = []
   let antre = [], Psisa = (P || []).filter(r => r.nominal > 0)
   const kPasti = []
-  for (const [b, p] of [...pasti].sort((x, y) => x[0] - y[0])) {
-    const br = [{ bulan: b, tanggal: p.tgl, nama: [...new Set(p.rows.map(r => r.nama || namaPihak(r.ket || '')))].join(', '), hpp: p.rows }]
+  for (const p of [...pasti.values()].sort((x, y) => hariKe(x.tgl) - hariKe(y.tgl))) {
+    const br = [{ bulan: bulanKe(p.tgl), tanggal: p.tgl, nama: [...new Set(p.rows.map(r => r.nama || namaPihak(r.ket || '')))].join(', '), hpp: p.rows }]
     const c = pasangPendapatan(br, Psisa, { ...opsi, paxMin: 1 }).keberangkatan[0]
     if (!c) continue
     c.dariRemark = true; kPasti.push(c)

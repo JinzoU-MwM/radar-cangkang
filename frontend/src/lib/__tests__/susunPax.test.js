@@ -270,8 +270,7 @@ describe('HPP bertanggal di keterangan', () => {
     ]
     const P = Array.from({ length: 12 }, (_, i) => ({ tgl: `0${(i % 9) + 1}/02/2025`, ket: `TRF PEMBAYAR ${i}`, nama: `PEMBAYAR ${i}`, nominal: 32_000_000 }))
     const h = susunDariHpp(P, H, {})
-    const k = h.keberangkatan.find(x => x.dariRemark)
-    expect(k.tanggal).toBe('20/03/2025')
-    expect(k.totalHpp).toBe(360_000_000)
+    const tgl = h.keberangkatan.filter(x => x.dariRemark).map(x => [x.tanggal, x.totalHpp])
+    expect(tgl).toEqual([['18/03/2025', 60_000_000], ['20/03/2025', 300_000_000]])
   })
 })
