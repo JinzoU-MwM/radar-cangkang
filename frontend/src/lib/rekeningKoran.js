@@ -70,6 +70,8 @@ export const HAJI_RX = /\bHAJ(?:I|J)\b|\bHAJIPLUS\b|FURODA|FURADA|\bB(?:I)?PIH\b
 // pembayaran/paket di depannya, jenis haji di belakangnya, atau "haji" berdiri di akhir keterangan.
 const HAJI_BAYAR_RX = /\b(?:PAKET|PELUNASAN|LUNAS|DP|UANG\s*MUKA|BIAYA|SETORAN|SETOR|TABUNGAN|PENDAFTARAN|DAFTAR|PORSI|ONH|CICILAN|ANGSURAN|PEMBAYARAN|BAYAR|TALANGAN)\s+(?:\S+\s+)?HAJ(?:I|J)\b|\bHAJ(?:I|J)\s+(?:PLUS|KHUSUS|REGULER|REGULAR|FURODA|MUJAMALAH|\d{4})\b|\bHAJ(?:I|J)\s*$|\bHAJIPLUS\b|FURODA|FURADA|\bB(?:I)?PIH\b/i
 export const transaksiHaji = ket => HAJI_RX.test(ket) && HAJI_BAYAR_RX.test(String(ket).trim())
+// Pinjaman bank (angsuran, pencairan, perpanjangan akad, bunga) bukan pendapatan atau HPP umroh.
+export const PINJAMAN_RX = /\bPINJ(?:AMAN|MN|M)?\b|\bANGS(?:URAN)?\s+(?:PINJ|KREDIT|KPR|KUR)|\bAKAD\s+(?:PRPJGN|PERPANJANGAN|PINJ|KREDIT)|\bKREDIT\s+(?:MODAL|INVESTASI|USAHA)|\b(?:KUR|KPR|KMK)\b|PENCAIRAN\s+(?:KREDIT|PINJ)|\bBUNGA\s+(?:PINJ|KREDIT)/i
 export const REFUND_RX = /REFUND|PENGEMBALIAN|RETUR\b|REVERSAL|\bREVERSE\b/i
 const BUKAN_TRX_RX = /SALDO\s*(?:RI+L+\s*)?AWAL|SALDO\s*PEMBUKAAN|SALDO\s*(?:RI+L+\s*)?AKHIR|SALDO\s*PENUTUP|OPENING\s*BALANCE|CLOSING\s*BALANCE|BEGINNING\s*BALANCE/i
 const KEPALA_RX = /^(TANGGAL|TGL|DATE|KETERANGAN|URAIAN|DESCRIPTION|HALAMAN|PAGE|BERSAMBUNG|NO\.?\s*REKENING|NOMOR\s*REKENING|PERIODE|MATA\s*UANG|CATATAN|MUTASI|SALDO\b|TOTAL|JUMLAH)/i
@@ -595,7 +597,7 @@ export const bulat = (v, kelipatan = 1_000_000) => !kelipatan || Math.abs(v % ke
 const kelipatanDi = (t, o) => o.kelipatan ?? (t.arah === 'K' ? o.bulatK : bagianTrx(t) === 'beban' ? (o.bulatB ?? o.bulatD) : o.bulatD)
 export const POLA_BULAT = [[1e9, 'miliaran (000.000.000)'], [1e6, 'jutaan (000.000)'], [1e3, 'ribuan (000)'], [0, 'tidak harus']]
 const namaBulat = k => POLA_BULAT.find(p => p[0] === (k || 0))?.[1] || `kelipatan ${rupiah(k)}`
-export const dikecualikan = t => KECUALI_RX.test(t.ket || '') || REFUND_RX.test(t.ket || '')
+export const dikecualikan = t => KECUALI_RX.test(t.ket || '') || REFUND_RX.test(t.ket || '') || PINJAMAN_RX.test(t.ket || '') || PINJAMAN_RX.test(t.nama || '')
 // Nominal minimal: pendapatan (credit) besarK, HPP (debit) besarD; tanpa isian keduanya memakai besar.
 export const minimalDi = (t, o) => t.arah === 'K' ? (o.besarK ?? o.besar) : (o.besarD ?? o.besar)
 const tglIso = s => { const [d, m, y] = String(s).split('/'); return y ? `${y}-${m}-${d}` : '' }
@@ -623,9 +625,11 @@ export function alasanBuang(t, opsi = {}) {
   const o = { ...SAMPLING, ...opsi }
   const ket = t.ket || ''
   // BRI: "TUNAI ; ESB:..." (setoran tunai di teller).
-  if (/SETOR(?:AN)?\s*TUNAI|STR\s*TUNAI|CASH\s*DEPOSIT|SETOR\s*TUN|SETORAN\s+VIA\s+CDM|\bCDM\b|^\s*TUNAI\b/i.test(ket)) return 'setoran tunai'
+  // BRI teller: "<catatan> ; ESB:INDS:..." (mis. "Usaha ; ESB:...") adalah setoran di kantor cabang, sama seperti TUNAI.
+  if (/SETOR(?:AN)?\s*TUNAI|STR\s*TUNAI|CASH\s*DEPOSIT|SETOR\s*TUN|SETORAN\s+VIA\s+CDM|\bCDM\b|^\s*TUNAI\b|;\s*ESB:/i.test(ket)) return 'setoran tunai'
   if (KECUALI_RX.test(ket)) return 'pindah buku'
   if (REFUND_RX.test(ket)) return 'refund'
+  if (PINJAMAN_RX.test(ket) || PINJAMAN_RX.test(t.nama || '')) return 'pinjaman'
   if (transaksiHaji(ket) && !UMROH_RX.test(ket)) return 'haji'
   if (!t.arah) return 'arah tak terbaca'
   if (o.dari || o.sampai) {
@@ -944,7 +948,7 @@ export function notepadSampling(bagian, { berkas = [], dibuat = new Date(), opsi
   const kK = o.kelipatan ?? o.bulatK, kD = o.kelipatan ?? o.bulatD, kB = o.kelipatan ?? o.bulatB ?? o.bulatD
   const minTeks = n => n > 0 ? rupiah(n) : 'tidak dipakai'
   L.push(`Kriteria : minimal pendapatan ${minTeks(o.besarK ?? o.besar)}; minimal HPP ${minTeks(o.besarD ?? o.besar)}${bagian.beban === null ? '' : '; beban usaha tanpa minimal'}; bulat pendapatan: ${namaBulat(kK)}; bulat HPP: ${namaBulat(kD)}${bagian.beban === null ? '; beban usaha tidak dipakai' : `; bulat beban usaha: ${namaBulat(kB)}`}${o.umroh ? `; di bawah ${rupiah(o.kecil)} bila keterangan umroh` : ''}`)
-  L.push('Tidak dimasukkan: setoran tunai, refund/pengembalian dana, pindah buku/pemindahan dana, transaksi haji (hanya umroh)')
+  L.push('Tidak dimasukkan: setoran tunai, refund/pengembalian dana, pindah buku/pemindahan dana, pinjaman (angsuran/pencairan/akad), transaksi haji (hanya umroh)')
   if (kelengkapan) {
     const kl = kelengkapan
     if (kl.total != null) L.push(`Hitungan : ${kl.total} transaksi = ${kl.lolos} lolos saringan + ${Object.values(kl.dibuang || {}).reduce((x, n) => x + n, 0)} dibuang`)

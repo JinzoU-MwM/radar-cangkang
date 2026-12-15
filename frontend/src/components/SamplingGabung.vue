@@ -7,7 +7,7 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { namaUnduhan } from '../lib/daftarBerkas.js'
 import { AKSEN_TERIMA, bacaSheetExcel } from '../lib/bacaBerkas.js'
 import { rupiah, xlsxDariLembar, WARNA_XL, bacaCsv, parseAngka, SAMPLING, POLA_BULAT } from '../lib/rekeningKoran.js'
-import { GABUNG, invoiceGabung, namaGrup, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, bacaRekap, totalRekap, teksDariTabel, teksDariPdf, trxDariExcel, trxDariHasil, JENIS, PAX, PAX_JENIS, JENIS_PAX, namaHpp, susunPax, lembarPax, invoicePax, lapkeuDariExcel, daftarBank, gabungKeberangkatan, lembarGabung, warnaKeberangkatan, keteranganStatus, tanggalNama, STATUS, kelompokKurang, cobaPilih, cekTransferSendiri } from '../lib/penggabungan.js'
+import { ringkasKeberangkatan, GABUNG, invoiceGabung, namaGrup, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, bacaRekap, totalRekap, teksDariTabel, teksDariPdf, trxDariExcel, trxDariHasil, JENIS, PAX, PAX_JENIS, JENIS_PAX, namaHpp, susunPax, lembarPax, invoicePax, lapkeuDariExcel, daftarBank, gabungKeberangkatan, lembarGabung, warnaKeberangkatan, keteranganStatus, tanggalNama, STATUS, kelompokKurang, cobaPilih, cekTransferSendiri } from '../lib/penggabungan.js'
 
 // nama: nama tab (Pendapatan atau HPP), dipakai untuk nama berkas unduhan.
 const props = defineProps({ hasil: { type: Object, default: null }, nama: { type: String, default: 'Pendapatan' }, namaPt: { type: String, default: '' } })
@@ -256,6 +256,7 @@ function resetPax() {
 }
 watch(() => [sumber.value, sumber.value === 'tab' ? props.hasil : null], () => resetPax())
 onBeforeUnmount(batalProses)
+const ringkas = computed(() => ringkasKeberangkatan(hasilPax.value?.keberangkatan))
 const adaDiskonPax = computed(() => !!hasilPax.value?.keberangkatan?.some(k => Number(k.diskon) > 0))
 const transferSendiriPax = computed(() => cekTransferSendiri((hasilPax.value?.keberangkatan || []).flatMap(k => k.pendapatan || []), props.namaPt))
 function proses(lalu) {
@@ -344,7 +345,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
 
     <div v-if="versi === 'pax'" class="kartu">
       <b>2. Susun keberangkatan per pax</b>
-      <p class="small muted">Tanpa rekap keberangkatan. Dari {{ trx.length }} transaksi pendapatan dan {{ trxHpp.length }} transaksi HPP, disusun keberangkatan yang jumlahnya pas pax × harga per pax (di mode Susun dari HPP boleh diskon maks. Rp5 juta bila tidak ada kombinasi pas, maks. 45 pax per keberangkatan): transaksi dibayar sebelum keberangkatan, pembayaran satu nama tetap diutamakan utuh, dan pax pendapatan dan HPP sama.</p>
+      <p class="small muted">Tanpa rekap keberangkatan. Dari {{ trx.length }} transaksi pendapatan dan {{ trxHpp.length }} transaksi HPP, disusun keberangkatan yang jumlahnya pas pax × harga per pax (di mode Susun dari HPP boleh diskon maks. Rp5 juta bila tidak ada kombinasi pas, maks. 45 pax per keberangkatan, kecuali satu nama utuh): transaksi dibayar sebelum keberangkatan, pembayaran satu nama tetap diutamakan utuh, dan pax pendapatan dan HPP sama.</p>
       <div class="baris small">
         <span>Laporan keuangan<template v-if="lapkeu.pendapatan || lapkeu.hpp"> (dari {{ lapkeu.asal }})</template>:</span>
         <label>Pendapatan <input v-model="lkIsi.pendapatan" inputmode="numeric" :placeholder="lapkeu.pendapatan ? lapkeu.pendapatan.toLocaleString('id-ID') : 'isi total pendapatan'"></label>
@@ -360,7 +361,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
           </fieldset>
         </div>
       </details>
-      <label class="small"><input v-model="dariHpp" type="checkbox"> Susun dari HPP urut tanggal, pendapatan mengikuti (maks. 45 pax per keberangkatan)</label>
+      <label class="small"><input v-model="dariHpp" type="checkbox"> Susun dari HPP urut tanggal, pendapatan mengikuti (maks. 45 pax per keberangkatan, kecuali satu nama utuh)</label>
       <label v-if="!dariHpp" class="small"><input v-model="hanyaHpp" type="checkbox"> Susun dari HPP saja (pendapatan dicocokkan belakangan)</label>
       <label v-if="!dariHpp" class="small"><input v-model="perNama" type="checkbox"> HPP dikelompokkan per nama di transaksi (agen): tiap keberangkatan dari satu nama, harga per pax sesuai jenisnya</label>
       <template v-if="perNama && !dariHpp && daftarNama.length">
@@ -414,6 +415,18 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
           <p v-if="hasilPax.perBulanDari" class="small muted">Supaya target tercapai, keberangkatan maksimal per bulan dinaikkan otomatis dari {{ hasilPax.perBulanDari }} menjadi {{ hasilPax.perBulanDipakai }}.</p>
           <p v-for="[j, nama] in (hasilPax.hanyaHpp ? [['hpp', 'HPP']] : [['pendapatan', 'Pendapatan'], ['hpp', 'HPP']])" :key="j" :class="['info', hasilPax.capai[j] === false ? 'lebih' : 'ok']">
             {{ nama }} sampel {{ rupiah(hasilPax.total[j]) }}<template v-if="hasilPax.target[j] > 0">, target {{ aturanPax.persen }}% {{ rupiah(hasilPax.target[j]) }}: {{ hasilPax.capai[j] ? 'tercapai' : `belum tercapai (kurang ${rupiah(hasilPax.target[j] - hasilPax.total[j])})` }}</template><template v-else> (isi total laporan keuangan untuk cek target)</template>.</p>
+          <div v-if="hasilPax.dariHpp && ringkas.hpp.length" class="ringkas">
+            <div v-for="[j, judul] in [['hpp', 'HPP'], ['pendapatan', 'Pendapatan']]" :key="j" class="tbl">
+              <p class="small"><b>{{ judul }}</b></p>
+              <table>
+                <thead><tr><th>Pembayaran terakhir</th><th>Keberangkatan</th><th class="rp">Total nominal</th><th class="rp">Pax</th></tr></thead>
+                <tbody>
+                  <tr v-for="(x, i) in ringkas[j]" :key="j + i"><td class="nw">{{ x.akhir }}</td><td class="nw">{{ x.keberangkatan }}</td><td class="rp">{{ rupiah(x.total) }}</td><td class="rp">{{ x.pax }}</td></tr>
+                  <tr class="jumlah"><td colspan="2"><b>Total</b></td><td class="rp"><b>{{ rupiah(ringkas[j].reduce((s, x) => s + x.total, 0)) }}</b></td><td class="rp"><b>{{ ringkas[j].reduce((s, x) => s + x.pax, 0) }}</b></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
           <div class="tbl">
             <table>
               <thead><tr><th></th><th>Keberangkatan</th><th class="rp">Pax</th><th class="rp">Pendapatan</th><th v-if="adaDiskonPax" class="rp">Diskon</th><th class="rp">Per pax</th><th class="rp">HPP</th><th class="rp">HPP per pax</th><th class="rp">Selisih</th></tr></thead>
@@ -601,6 +614,7 @@ input[type=checkbox]{padding:0}
 .utama:disabled,.kedua:disabled{opacity:.5;cursor:default}
 .bank{margin-right:14px;white-space:nowrap}
 .tbl{overflow:auto;max-height:520px}
+.ringkas{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;margin-bottom:12px}
 .tbl.pendek{max-height:260px}
 table{width:100%;border-collapse:collapse;font-size:13px}
 th,td{border-bottom:1px solid var(--rule-2);padding:4px 6px;text-align:left;vertical-align:top}
