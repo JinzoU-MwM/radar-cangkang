@@ -948,7 +948,7 @@ export function lembarPax(hasil, pendapatan, hpp, opsi = {}) {
     // Kotak per keberangkatan, mulai baris 5.
     isi(4, 7, 'kolom H: isi tanggal keberangkatan pastinya'); isi(4, 8, 'cek')
     let n = 5
-    const totalSel = [], paxSel = []
+    const totalSel = [], paxSel = [], diskonSel = []
     hasil.keberangkatan.forEach((k, w) => {
       const rs = isP ? k.pendapatan : k.hpp
       ;['tanggal transaksi', 'nominal', 'tanggal keberangkatan'].forEach((v, c) => isi(n, 5 + c, tebal(v)))
@@ -964,16 +964,19 @@ export function lembarPax(hasil, pendapatan, hpp, opsi = {}) {
         // Nama di samping nominal (kolom I), dari kolom Nama daftar transaksi.
         isi(awal + i, 8, n ? { rumus: `E${n}`, v: r.nama || '', s: 0 } : r.nama || '')
       })
-      const t = awal + rs.length, q = t + 1
-      isi(t, 5, 'total'); isi(t, 6, { rumus: `SUM(G${awal}:G${t - 1})`, v: isP ? k.totalPendapatan : k.totalHpp, s: 4 })
+      const t = awal + rs.length, adaDiskon = isP && Number(k.diskon) > 0, d = adaDiskon ? t + 1 : null, q = adaDiskon ? t + 2 : t + 1
+      isi(t, 5, 'total')
+      isi(t, 6, rs.length ? { rumus: `SUM(G${awal}:G${t - 1})`, v: isP ? k.totalPendapatan : k.totalHpp, s: 4 } : { v: 0, s: 4 })
+      if (!rs.length) isi(t, 7, { v: k.nama, s: gayaWarna(w, true) })
+      if (adaDiskon) { isi(d, 5, 'diskon'); isi(d, 6, { v: k.diskon, s: 3 }) }
       const a = aturanK(k), lain = !isP && !!rentangHpp(k.jenis)
       isi(q, 5, `pembagian minimal ${juta(isP ? a.hargaMin : a.hppMin)} juta`)
-      isi(q, 6, { rumus: `G${t}/H${q}`, v: isP ? k.harga : k.hppPax, s: 3 })
+      isi(q, 6, { rumus: adaDiskon ? `(G${t}+G${d})/H${q}` : `G${t}/H${q}`, v: isP ? k.harga : k.hppPax, s: 3 })
       isi(q, 7, isP && paxHpp ? { rumus: `HPP!H${paxHpp[w]}`, v: k.pax, s: 3 } : { v: k.pax, s: 3 })
       // Umroh merujuk PENGATURAN (kolom K); hotel/tiket memakai angka aturannya sendiri.
       const [kel, mn, mx, sel] = lain ? [a.kelipatanHpp, a.hppMin, a.hppMaks] : ['$K$4', '$K$2', '$K$3', '$K$7']
-      isi(q, 8, { rumus: `IF(AND(MOD(G${q},${kel})=0,G${q}>=${mn},G${q}<=${mx}${isP && paxHpp ? `,G${q}>=HPP!G${paxHpp[w]}+${sel}` : ''}),"OK","cek")`, v: 'OK', s: 0 })
-      totalSel.push(`G${t}`); paxSel.push(q)
+      isi(q, 8, { rumus: `IF(AND(MOD(G${q},${kel})=0,G${q}>=${mn},G${q}<=${mx}${isP && paxHpp ? `,G${q}>=HPP!G${paxHpp[w]}+${sel}` : ''}),"OK","cek")`, v: rs.length ? 'OK' : 'cek', s: 0 })
+      totalSel.push(`G${t}`); paxSel.push(q); diskonSel.push(d)
       n = q + 2
     })
     // PENGATURAN dan CEK TARGET.
@@ -997,7 +1000,7 @@ export function lembarPax(hasil, pendapatan, hpp, opsi = {}) {
     isi(16, 9, isP ? 'Jumlah pax pendapatan mengikuti sheet HPP. Kolom I = cek harga bulat, dalam rentang, dan minimal HPP/pax + selisih (K7).'
       : 'Jumlah pax bisa diubah di sini; sheet Pendapatan ikut. Kolom I = cek HPP/pax dalam rentang dan kelipatan.')
     for (let r = 0; r < baris.length; r++) baris[r] ||= []
-    return { lembar: { nama: J.nama, baris, lebar: [12, Math.min(60, Math.max(12, ...urut.map(r => (r.ket || '').length))), 16, 14, 30, 22, 16, 20, 6, 34, 18], beku: 1 }, paxSel }
+    return { lembar: { nama: J.nama, baris, lebar: [12, Math.min(60, Math.max(12, ...urut.map(r => (r.ket || '').length))), 16, 14, 30, 22, 16, 20, 6, 34, 18], beku: 1 }, paxSel, diskonSel }
   }
   const sHpp = susun(hpp || [], 'hpp')
   if (hasil.hanyaHpp) return [{ nama: 'Info', baris: [[tebal('SUSUN KEBERANGKATAN DARI HPP (PENDAPATAN MENYUSUL)')],
@@ -1019,12 +1022,14 @@ export function lembarPax(hasil, pendapatan, hpp, opsi = {}) {
       ? `${nama}: sampel ${rupiah(hasil.total[j])}, target ${rupiah(hasil.target[j])}, ${hasil.capai[j] ? 'tercapai' : `belum tercapai (kurang ${rupiah(hasil.target[j] - hasil.total[j])})`}.`
       : `${nama}: sampel ${rupiah(hasil.total[j])}; total laporan keuangan belum ada, target tidak dicek.`])
   }
-  // Data invoice: pax dan harga per pax merujuk sel sheet HPP/Pendapatan supaya ikut bila pax diubah.
+  // Data invoice: pax, harga per pax, dan diskon merujuk sel sheet HPP/Pendapatan supaya ikut bila diubah.
   const dataInvoice = [KOLOM_INVOICE.map(tebal)]
-  invoicePax(hasil).forEach((inv, w) => {
-    const q = sHpp.paxSel[w]
+  const validIdx = (hasil?.keberangkatan || []).map((k, w) => (!k.tanpaPendapatan && k.harga > 0 ? w : -1)).filter(w => w >= 0)
+  invoicePax(hasil).forEach((inv, idx) => {
+    const w = validIdx[idx], q = sHpp.paxSel[w], dSel = sP.diskonSel[w], dk = Number(inv.diskon) || 0
+    const selDiskon = dSel ? { rumus: `Pendapatan!G${dSel}`, v: dk, s: 3 } : dk
     for (const b of inv.bayar) dataInvoice.push([inv.kepada, { v: tgl(inv.tanggal.split('-').reverse().join('/')), s: 2 }, inv.uraian,
-      { rumus: `HPP!H${q}`, v: inv.pax, s: 3 }, { rumus: `Pendapatan!G${sP.paxSel[w]}`, v: Number(inv.harga), s: 3 }, 0,
+      { rumus: `HPP!H${q}`, v: inv.pax, s: 3 }, { rumus: `Pendapatan!G${sP.paxSel[w]}`, v: Number(inv.harga), s: 3 }, selDiskon,
       { v: tgl(b.tanggal.split('-').reverse().join('/')), s: 2 }, b.ket, Number(b.nominal)])
   })
   return [{ nama: 'Info', baris: info, lebar: [120] }, sP.lembar, sHpp.lembar, { nama: 'Data invoice', baris: dataInvoice, lebar: [22, 14, 30, 6, 14, 12, 14, 10, 16], beku: 1 }]
@@ -1163,8 +1168,34 @@ function susunDariHppBatas(P, H, opsi, batasNama) {
     ulang.set(b, (ulang.get(b) || 0) + 1)
     if (ambil && antre.reduce((s, g) => s + g.total, 0) >= minHpp && ulang.get(b) < 3) { b--; continue }
   }
+  // Bila satu bulan dipecah jadi 2–3 keberangkatan (batas pax), mundurkan tanggal keberangkatan sebelumnya ke hari
+  // kerja yang masih sesudah pembayaran terakhirnya agar tiap keberangkatan punya tanggal dan nama grup yang berbeda.
+  const dipakaiTgl = new Set(kPasti.map(x => x.tanggal).filter(Boolean))
+  for (let idx = keberangkatan.length - 1; idx >= 0; idx--) {
+    const k = keberangkatan[idx]
+    if (!k.tanggal || !dipakaiTgl.has(k.tanggal)) { if (k.tanggal) dipakaiTgl.add(k.tanggal); continue }
+    const [dd, m, y] = k.tanggal.split('/').map(Number)
+    const batasBayar = [...k.pendapatan, ...k.hpp].reduce((mx, r) => Math.max(mx, hariKe(r.tgl)), 0)
+    const dt = new Date(Date.UTC(y, m - 1, dd - 1))
+    let ketemu = null
+    while (dt.getUTCMonth() === m - 1) {
+      hariKerjaMundur(dt)
+      if (dt.getUTCMonth() !== m - 1) break
+      const c = tglDariDate(dt)
+      if (hariKe(c) <= batasBayar) break
+      if (!dipakaiTgl.has(c)) { ketemu = c; break }
+      dt.setUTCDate(dt.getUTCDate() - 1)
+    }
+    if (ketemu) {
+      const [nd, nm, ny] = ketemu.split('/').map(Number)
+      k.tanggal = ketemu
+      k.nama = `${String(nd).padStart(2, '0')} ${BULAN[nm - 1]} ${ny}`
+      dipakaiTgl.add(ketemu)
+    }
+  }
   keberangkatan.push(...kPasti)
   keberangkatan.sort((x, y) => hariKe(x.tanggal || tanggalBerangkat(x.bulan)) - hariKe(y.tanggal || tanggalBerangkat(y.bulan)))
+  keberangkatan.forEach((k, idx) => { k.kunci = `${k.bulan}-${idx}` })
   const sisa = new Map(); for (const g of antre) sisa.set(g.nama, (sisa.get(g.nama) || 0) + g.total)
   for (const [nama, total] of sisa) tidakDipakai.push({ nama, total, alasan: 'sisa akhir tahun: belum cukup untuk keberangkatan atau pendapatan sebelum tanggalnya tidak cukup' })
   const hp = pasangPendapatan([], P, opsi)
@@ -1278,9 +1309,9 @@ export function pasangPendapatan(berangkat, P, opsi = {}) {
 
 export function invoicePax(hasil) {
   // Tanggal 1 bulan keberangkatan; keberangkatan ke-2, ke-3 di bulan yang sama memakai tanggal 2, 3 supaya nama grupnya
-  // bernomor (tanggal pasti bisa diisi di kolom H Excel).
+  // bernomor (tanggal pasti bisa diisi di kolom H Excel). Keberangkatan tanpa pendapatan (harga 0) tidak dijadikan invoice.
   const ke = new Map()
-  const ks = (hasil?.keberangkatan || []).map(k => { const n = (ke.get(k.bulan) || 0) + 1; ke.set(k.bulan, n)
+  const ks = (hasil?.keberangkatan || []).filter(k => !k.tanpaPendapatan && k.harga > 0).map(k => { const n = (ke.get(k.bulan) || 0) + 1; ke.set(k.bulan, n)
     // Memakai pembayaran awal bulan keberangkatan: berangkat di akhir bulan (tanggal 25 dst).
     if (k.tanggal) return { ...k, tgl: k.tanggal }
     const akhirBln = [...k.pendapatan, ...k.hpp].some(r => bulanKe(r.tgl) === k.bulan)
@@ -1349,7 +1380,7 @@ export function invoiceDariKotak(sheets) {
       if (cT < 0) continue
       const cN = r0.slice(cT + 1, cK).findIndex(v => /nominal|jumlah|credit|kredit/i.test(teks(v)))
       const kN = cN >= 0 ? cT + 1 + cN : cT + 1
-      const k = { tgl: '', pax: 0, harga: 0, bank, bayar: [], total: 0 }
+      const k = { tgl: '', pax: 0, harga: 0, diskon: 0, bank, bayar: [], total: 0 }
       let j = i + 1
       for (; j < data.length; j++) {
         const r = data[j] || [], label = teks(r[cT])
@@ -1361,15 +1392,16 @@ export function invoiceDariKotak(sheets) {
         const tgl = tglSel(nilai(r[cT])), nominal = Math.round(angka(r[kN]))
         if (tgl && nominal > 0) k.bayar.push({ tgl, nominal })
       }
-      // Baris harga per pax dan pax sesudah total.
+      // Baris diskon (opsional) dan baris harga per pax + pax sesudah total.
       for (let x = j + 1; x <= j + 2 && x < data.length; x++) {
         const p = data[x] || [], label = teks(p[cT]), a = angka(p[kN]), b = angka(p[kN + 1])
         if (/keberangkatan/i.test(teks(p[cK]))) break
+        if (/^diskon$/i.test(label) && a > 0) { k.diskon = Math.round(a); continue }
         if (/pembagian|per\s*pax|harga/i.test(label) || (a > 0 && b > 0 && b < 10_000)) { if (a > 0) k.harga = Math.round(a); if (b > 0 && b < 10_000) k.pax = Math.round(b); break }
       }
       const total = k.total || k.bayar.reduce((t, b) => t + b.nominal, 0)
-      if (!k.harga && k.pax > 0) k.harga = Math.round(total / k.pax)
-      if (!k.pax && k.harga > 0) k.pax = Math.round(total / k.harga)
+      if (!k.harga && k.pax > 0) k.harga = Math.round((total + k.diskon) / k.pax)
+      if (!k.pax && k.harga > 0) k.pax = Math.round((total + k.diskon) / k.harga)
       if (k.tgl && k.pax > 0 && k.bayar.length) ks.push(k)
       i = j
     }
@@ -1378,5 +1410,5 @@ export function invoiceDariKotak(sheets) {
   const grup = namaGrup(ks.map(k => ({ tgl: k.tgl, status: 'cocok' })))
   return ks.sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl)).map(k => ({ kepada: grup.get(k.tgl) || '', tanggal: isoTgl(k.tgl),
     uraian: `Paket Umrah ${tanggalNama(k.tgl.startsWith('01/') ? tanggalPasti(bulanKe(k.tgl), terakhir(k.bayar)) : k.tgl)}`,
-    pax: k.pax, harga: String(k.harga), diskon: '', bayar: k.bayar.sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl)).map(b => ({ tanggal: isoTgl(b.tgl), ket: k.bank, nominal: String(b.nominal) })) }))
+    pax: k.pax, harga: String(k.harga), diskon: k.diskon ? String(k.diskon) : '', bayar: k.bayar.sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl)).map(b => ({ tanggal: isoTgl(b.tgl), ket: k.bank, nominal: String(b.nominal) })) }))
 }

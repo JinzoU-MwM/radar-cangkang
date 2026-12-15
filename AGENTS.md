@@ -19,7 +19,11 @@ Versi live: https://saham.aseprudal.web.id (publik, hanya baca), dijalankan di `
    cd frontend && npx vitest run           # tes frontend
    cd frontend && npm run build            # build harus berhasil
    ```
-3. Push branch, buka PR ke `main`, lalu merge setelah tes lulus.
+   Di Windows PowerShell bila `npx`/`npm` terblokir ExecutionPolicy, jalankan lewat `cmd /c npx vitest run` dan `cmd /c npm run build` (atau langsung `node ./node_modules/vitest/vitest.mjs run` dan `node ./node_modules/vite/bin/vite.js build`).
+3. Setelah perubahan selesai dan tes + build lulus, **selalu lakukan sampai live**:
+   - Push branch ke remote `fork`: `git push fork <nama-branch>` (**jangan** push ke `origin` atau langsung ke `main`).
+   - Buka PR dari branch `fork` ke `main` di halaman compare GitHub (`https://github.com/JinzoU-MwM/radar-cangkang/compare/main...jamnasindoinfo-pixel:<nama-branch>`), lalu merge.
+   - Pantau `https://saham.aseprudal.web.id/api/status` sampai `deploy.commit` cocok dengan commit merge dan `deploy.hasil` menunjukkan `live`.
 4. **Deploy otomatis (CD lokal).** jni-server mengecek `origin/main` tiap 2 menit (`deploy/deploy.sh` lewat
    systemd timer `radar-deploy.timer`). Kalau ada commit baru, prosesnya:
    - tes frontend, tes server, dan build dijalankan di worktree terpisah (`~/radar-cangkang-ci`);
