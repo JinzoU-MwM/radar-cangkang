@@ -15,7 +15,7 @@
 import { zipSync, strToU8 } from 'fflate'
 
 // Periode bawaan: Desember hanya sampai pertengahan bulan (15 Des), sesuai ketentuan sampling tim.
-export const SAMPLING = { besar: 5_000_000, kelipatan: null, bulatK: 1_000, bulatD: 0, bulatB: 0, kecil: 5_000_000, umroh: false, dari: '2025-01-01', sampai: '2025-12-15', akhirDesember: 15, persen: 50 }
+export const SAMPLING = { besar: 5_000_000, kelipatan: null, bulatK: 1_000, bulatD: 0, bulatB: 0, kecil: 5_000_000, umroh: false, dari: '2025-01-01', sampai: '2025-11-30', akhirDesember: 15, persen: 50 }
 
 // Kategori HPP dari remark (urutan = prioritas tampil). Mengacu pos beban pokok pendapatan di laporan tim; kata kunci
 // cukup mendekati karena keterangan mutasi beda tiap bank/penerima.
