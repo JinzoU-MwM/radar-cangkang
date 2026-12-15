@@ -34,7 +34,7 @@ const pakaiSampelK = ref(false), pakaiSampelD = ref(false)
 const hppSatuNama = ref(true), pendSatuNama = ref(true)
 // Beban usaha opsional: tidak dicentang = bagian beban usaha tidak dihitung dan tidak ditampilkan.
 const pakaiBeban = ref(false)
-const totalPendapatan = ref(''), totalHpp = ref('')   // angka dari laporan keuangan, mis. 24.461.797.500
+const totalPendapatan = ref(''), totalHpp = ref('')   // angka dari laporan keuangan, mis. mis. 10.000.000.000
 // Beban usaha diisi per pos (angka tiap pos beban di laporan keuangan); sampel diambil per pos.
 const totalPos = ref(Object.fromEntries(KATEGORI_BEBAN.map(([k]) => [k, ''])))
 const angkaPos = computed(() => Object.fromEntries(Object.entries(totalPos.value).map(([k, v]) => [k, parseAngka(v) || 0])))
@@ -393,7 +393,7 @@ async function salin() {
     <fieldset class="isian">
       <legend class="small">Target sampel</legend>
       <div class="baris-target">
-        <label class="cek small">Total pendapatan <input v-model="totalPendapatan" class="field angka" :class="{ wajib: !adaTotalK }" inputmode="numeric" placeholder="24.461.797.500" required aria-required="true"></label>
+        <label class="cek small">Total pendapatan <input v-model="totalPendapatan" class="field angka" :class="{ wajib: !adaTotalK }" inputmode="numeric" placeholder="mis. 10.000.000.000" required aria-required="true"></label>
         <label class="cek small"><input v-model="pakaiSampelK" type="checkbox" aria-label="Pakai sampel persen pendapatan"> Sampel</label>
         <span class="cek small"><input v-model.number="persenPendapatan" type="number" min="1" max="100" class="field pct" :disabled="!pakaiSampelK" aria-label="Persen sampel pendapatan"> %</span>
         <label class="cek small"><input v-model="pakaiK" type="checkbox" aria-label="Pakai nominal minimal pendapatan"> Minimal Rp</label>
@@ -403,7 +403,7 @@ async function salin() {
         <label class="cek small" title="Mutasi lain dari nama yang sudah terpilih ikut walau di bawah nominal minimal, paling kecil Rp5 juta"><input v-model="pendSatuNama" type="checkbox" aria-label="Pendapatan nama sama ikut walau di bawah minimal"> Nama sama ikut</label>
       </div>
       <div class="baris-target">
-        <label class="cek small">Total HPP <input v-model="totalHpp" class="field angka" :class="{ wajib: !adaTotalD }" inputmode="numeric" placeholder="22.800.930.196" required aria-required="true"></label>
+        <label class="cek small">Total HPP <input v-model="totalHpp" class="field angka" :class="{ wajib: !adaTotalD }" inputmode="numeric" placeholder="mis. 9.000.000.000" required aria-required="true"></label>
         <label class="cek small"><input v-model="pakaiSampelD" type="checkbox" aria-label="Pakai sampel persen HPP"> Sampel</label>
         <span class="cek small"><input v-model.number="persenHpp" type="number" min="1" max="100" class="field pct" :disabled="!pakaiSampelD" aria-label="Persen sampel HPP"> %</span>
         <label class="cek small"><input v-model="pakaiD" type="checkbox" aria-label="Pakai nominal minimal HPP"> Minimal Rp</label>

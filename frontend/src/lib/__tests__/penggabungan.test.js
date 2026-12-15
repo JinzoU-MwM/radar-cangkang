@@ -98,10 +98,10 @@ TOTAL 963`
     const dariTab = trxDariHasil({ pendapatan: { rows: [] }, hpp: { rows: [{ tgl: '06/01/2025', nominal: 25_000_000, ket: 'Bayar hotel', bank: 'BRI', rekening: '0001005563' }] } }, 'hpp')
     expect(dariTab[0]).toMatchObject({ bank: 'BRI 5563', sheet: 'HPP BRI 5563', nominal: 25_000_000 })
     const hasil = gabungKeberangkatan(trx, [{ tgl: '20/01/2025', pax: 1 }], { hargaAwal: 30_000_000, langkah: 1_000_000, hargaMin: 20_000_000 })
-    const lembar = lembarGabung(hasil, trx, { jenis: 'hpp', totalPendapatan: 22_800_930_196 })
+    const lembar = lembarGabung(hasil, trx, { jenis: 'hpp', totalPendapatan: 9_800_930_196 })
     expect(lembar[0].nama).toBe('HPP BRI 5563')
     expect(lembar[0].baris.find(r => r[0]?.v === 'Tanggal')?.[2]).toEqual({ v: 'Debit', s: 1 })
-    expect(pesanPendapatan(cekPendapatan(hasil, 22_800_930_196), 'hpp')).toMatch(/dari total HPP Rp/)
+    expect(pesanPendapatan(cekPendapatan(hasil, 9_800_930_196), 'hpp')).toMatch(/dari total HPP Rp/)
   })
 
   it('transaksi bernama sama masuk ke keberangkatan yang sama', async () => {
