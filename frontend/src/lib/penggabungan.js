@@ -660,7 +660,7 @@ export function lembarGabung(hasil, trx, opsi = {}) {
 //   sampel tersebar, tidak menumpuk di satu bulan.
 // Jumlah dicari dengan subset sum per satuan (pendapatan Rp1.000, HPP Rp10.000); transaksi yang bukan kelipatan
 // satuan itu tidak dipakai.
-export const PAX = { hargaMin: 29_000_000, hargaMaks: 35_000_000, kelipatanHarga: 1_000_000, hppMin: 27_000_000, hppMaks: 33_000_000,
+export const PAX = { hargaMin: 29_000_000, hargaMaks: 35_000_000, kelipatanHarga: 500_000, hppMin: 27_000_000, hppMaks: 33_000_000,
   kelipatanHpp: 50_000, selisih: 2_000_000, selisihMaks: 3_000_000, paxMin: 10, paxMaks: 45, diskonMaks: 5_000_000, persen: 50, perBulan: 1 }
 export const bulanKe = t => { const m = String(t || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); return m ? +m[3] * 12 + (+m[2] - 1) : NaN }
 export const namaBulan = i => `${BULAN[i % 12]} ${Math.floor(i / 12)}`
@@ -1135,7 +1135,7 @@ function hitungPax(totalP, totalH, a) {
   const dMaks = Number(a.diskonMaks) || 0, kel = a.kelipatanHarga || 1_000_000
   for (let n = Math.max(1, Math.ceil(totalH / a.hppMaks)); n <= Math.min(a.paxMaks || Infinity, Math.floor(totalH / a.hppMin)); n++) {
     const h = Math.ceil(totalP / n / kel) * kel, dk = n * h - totalP
-    if (h >= a.hargaMin && h <= a.hargaMaks && dk >= 0 && dk <= dMaks && h - totalH / n >= a.selisih && totalP / n - totalH / n <= (a.selisihMaks || Infinity)) return { n, h, dk }
+    if (h >= a.hargaMin && h <= a.hargaMaks && dk >= 0 && dk <= dMaks && totalP / n - totalH / n >= a.selisih && totalP / n - totalH / n <= (a.selisihMaks || Infinity)) return { n, h, dk }
   }
   return null
 }
@@ -1175,7 +1175,7 @@ export function tempelNamaSama(keberangkatan, P, H, a, tidakDipakai = []) {
     for (let n = Math.max(k.pax, Math.ceil(nH / a.hppMaks)); n <= Math.min(a.paxMaks || Infinity, Math.floor(nH / a.hppMin)) && !pilih; n++) {
       if (Number(a.totalPendapatan) > 0 && n * a.hargaMin > Number(a.totalPendapatan) * 0.2) break
       for (let h = Math.max(a.hargaMin, Math.ceil((nH / n + a.selisih) / kel) * kel); h <= Math.min(a.hargaMaks, Math.ceil((nH / n + (a.selisihMaks || Infinity)) / kel) * kel) && !pilih; h += kel)
-        for (let dk = 0; dk <= dMaks && !pilih; dk += 1_000) { const kurang = n * h - dk - sp; if (kurang > 0 && j.ada(kurang)) pilih = { n, h, dk, u: j.ambil(kurang) } }
+        for (let dk = Math.max(0, Math.ceil((n * h - nH - (a.selisihMaks || Infinity) * n) / 1_000) * 1_000); dk <= Math.min(dMaks, n * h - nH - a.selisih * n) && !pilih; dk += 1_000) { const kurang = n * h - dk - sp; if (kurang > 0 && j.ada(kurang)) pilih = { n, h, dk, u: j.ambil(kurang) } }
     }
     if (!pilih) continue
     const tambah = pilih.u.flatMap(u => u.isi || [u])
@@ -1430,7 +1430,7 @@ export function pasangPendapatan(berangkat, P, opsi = {}) {
         const hMin = Math.max(a.hargaMin, Math.ceil((d.totalHpp / n + a.selisih) / a.kelipatanHarga) * a.kelipatanHarga)
         let pilihH = null
         const hAtas = Math.min(a.hargaMaks, Math.ceil((d.totalHpp / n + (a.selisihMaks || Infinity)) / a.kelipatanHarga) * a.kelipatanHarga)
-        for (let h = hMin; h <= hAtas; h += a.kelipatanHarga) if (j.ada(n * h) && (pilihH == null || (bag > 0 && Math.abs(n * h - bag) < Math.abs(n * pilihH - bag)))) pilihH = h
+        for (let h = hMin; h <= hAtas; h += a.kelipatanHarga) if (n * h - d.totalHpp <= (a.selisihMaks || Infinity) * n && j.ada(n * h) && (pilihH == null || (bag > 0 && Math.abs(n * h - bag) < Math.abs(n * pilihH - bag)))) pilihH = h
         if (pilihH != null) { c = { n, h: pilihH, diskon: 0, pilih: j.ambil(n * pilihH) }; break }
       }
       // Baru bila tidak ada satu pun pax yang pas tanpa diskon, izinkan diskon paling banyak diskonMaks (Rp5 juta).
@@ -1439,7 +1439,7 @@ export function pasangPendapatan(berangkat, P, opsi = {}) {
         for (const n of d.daftarN) {
           const hMin = Math.max(a.hargaMin, Math.ceil((d.totalHpp / n + a.selisih) / a.kelipatanHarga) * a.kelipatanHarga)
           for (let h = hMin; h <= Math.min(a.hargaMaks, Math.ceil((d.totalHpp / n + (a.selisihMaks || Infinity)) / a.kelipatanHarga) * a.kelipatanHarga) && !c; h += a.kelipatanHarga)
-            for (let dk = 1_000; dk <= dMaks; dk += 1_000) if (j.ada(n * h - dk)) { c = { n, h, diskon: dk, pilih: j.ambil(n * h - dk) }; break }
+            for (let dk = Math.max(1_000, Math.ceil((n * h - d.totalHpp - (a.selisihMaks || Infinity) * n) / 1_000) * 1_000); dk <= Math.min(dMaks, n * h - d.totalHpp - a.selisih * n); dk += 1_000) if (j.ada(n * h - dk)) { c = { n, h, diskon: dk, pilih: j.ambil(n * h - dk) }; break }
           if (c) break
         }
       }
