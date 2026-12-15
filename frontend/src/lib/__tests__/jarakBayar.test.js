@@ -70,13 +70,13 @@ describe('potongan per nama (contoh tim, data fiktif)', () => {
     const p = potongNama([t('12/01/2025', 300_000_000), t('14/09/2025', 300_000_000), t('14/12/2025', 180_000_000)])
     expect(p).toHaveLength(1)
   })
-  it('nama besar dipotong di jeda 2 bulan kosong dan saat lewat 30 pax', () => {
+  it('nama besar dibagi 2 dengan nominal hampir sama (paling banyak 2 keberangkatan)', () => {
     const p = potongNama([
       t('16/01/2025', 600_000_000), t('03/02/2025', 50_000_000), t('26/04/2025', 7_000_000), t('28/05/2025', 50_000_000),
       t('06/08/2025', 300_000_000), t('03/09/2025', 500_000_000), t('28/10/2025', 80_000_000),
       t('10/11/2025', 40_000_000), t('01/12/2025', 30_000_000),
     ])
-    expect(p.map(x => x.total)).toEqual([707_000_000, 880_000_000, 70_000_000])
+    expect(p.map(x => x.total)).toEqual([707_000_000, 950_000_000])
   })
   it('keberangkatan akhir bulan pembayaran terakhir, potongan sebulan digabung, pax HPP = pax pendapatan', () => {
     const H = [t('20/01/2025', 150_000_000, 'Agen A'), t('10/02/2025', 160_000_000, 'Agen A'), t('05/02/2025', 140_000_000, 'Jamaah B')]
@@ -100,5 +100,19 @@ describe('pendapatan rekening PT dipakai per transaksi (data fiktif)', () => {
     const h = susunPotongNama(P, H, {})
     expect(h.keberangkatan).toHaveLength(1)
     expect(h.keberangkatan[0].pendapatan.length).toBeGreaterThanOrEqual(2)
+  })
+})
+
+describe('pasangan nama pendapatan dan HPP (data fiktif)', () => {
+  it('semua transaksi nama yang sama menjadi satu keberangkatan, tidak terpecah', () => {
+    const t = (tgl, nominal, nama, kategori = 'perorangan') => ({ tgl, nominal, nama, ket: nama, kategori })
+    const H = [t('10/01/2025', 300_000_000, 'Budi Contoh'), t('10/03/2025', 200_000_000, 'Budi Contoh'), t('05/05/2025', 40_000_000, 'Budi Contoh')]
+    const P = [t('05/01/2025', 200_000_000, 'BUDI CONTOH'), t('05/02/2025', 150_000_000, 'BUDI CONTOH'), t('02/05/2025', 225_000_000, 'BUDI CON')]
+    const h = susunDariHpp(P, H, {})
+    const k = h.keberangkatan.filter(x => x.hpp.some(r => r.nama === 'Budi Contoh'))
+    expect(k).toHaveLength(1)
+    expect(k[0].hpp).toHaveLength(3)
+    expect(k[0].pendapatan).toHaveLength(3)
+    expect(k[0].totalPendapatan - k[0].totalHpp).toBeGreaterThanOrEqual(k[0].pax * 2_000_000)
   })
 })
