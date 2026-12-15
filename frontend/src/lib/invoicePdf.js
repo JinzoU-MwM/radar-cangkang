@@ -438,7 +438,9 @@ function halaman(doc, inv, isian, y0, t, L, bawah = BAWAH) {
     doc.rect(xL - 3, y, KANAN - xL + 3, 10, 'F')
   }
   teks(doc, 'TOTAL PEMBAYARAN', xL, y + 6.5, { size: 9.5, bold: true, color: warnaTotal })
-  teks(doc, rp(inv.total), KANAN - 2, y + 6.5, { size: 10.5, bold: true, color: warnaTotal, align: 'right' })
+  // "Rp" TOTAL PEMBAYARAN sejajar dengan "Rp" SUB TOTAL dan DISKON di atasnya; angkanya rata kanan di tepi yang sama.
+  teks(doc, 'Rp', xRpRingkas, y + 6.5, { size: 10.5, bold: true, color: warnaTotal })
+  teks(doc, rp(inv.total).replace(/^Rp\s*/, ''), xKanan, y + 6.5, { size: 10.5, bold: true, color: warnaTotal, align: 'right' })
   y += 20
   // "Hormat kami," hanya tampil bila nama perusahaan diisi.
   if (String(isian.hormat || '').trim()) {
