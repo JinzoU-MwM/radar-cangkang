@@ -1790,7 +1790,7 @@ function susunPasangan(P0, H0, opsi) {
   const awal = []
   const namaPasangan = [...new Set(H.map(kn))].filter(k => k !== '(tanpa nama)' && P.some(r => kn(r) === k))
     .sort((x, y) => jumlah(H.filter(r => kn(r) === y)) - jumlah(H.filter(r => kn(r) === x)))
-  for (const k of namaPasangan) {
+  for (const k of opsi.sisaSaja ? [] : namaPasangan) {
     const Po = urut(P.filter(r => kn(r) === k)), Ho = urut(H.filter(r => kn(r) === k))
     if (!Po.length || !Ho.length) continue
     const bebasP = unitDari(P.filter(r => !namaPasangan.includes(kn(r))), true), bebasH = unitDari(H.filter(r => !namaPasangan.includes(kn(r))))
@@ -1855,11 +1855,17 @@ function susunPasangan(P0, H0, opsi) {
   }
   // Transfer rekening PT sendiri ("PTKRISMAMAKK") dipakai utuh dalam satu keberangkatan bila ada HPP yang cocok
   // paling lama 8 bulan sesudahnya (keputusan tim 15 Des 2026).
-  const namaPt = [...new Set(P.filter(r => rekeningPt(r)).map(kn))]
+  // Tahap sisa (opsi.sisaSaja): setiap nama pendapatan yang belum terpakai dicarikan HPP sisa, nama utuh, paling lama
+  // 6 bulan sesudah pembayaran terakhirnya.
+  const namaPt = [...new Set(P.filter(r => opsi.sisaSaja || rekeningPt(r)).map(kn))].filter(k => k !== '(tanpa nama)')
+    .sort((x, y) => jumlah(P.filter(r => kn(r) === y)) - jumlah(P.filter(r => kn(r) === x)))
   for (const k of namaPt) {
     const Po = urut(P.filter(r => kn(r) === k))
-    if (!Po.length) continue
-    const c = cari(Po, [], unitDari(P.filter(r => kn(r) !== k && !rekeningPt(r))).filter(() => false), unitDari(H), hariKe(Po[0].tgl) + JARAK_REKENING_PT)
+    if (!Po.length || !H.length) continue
+    const batasHari = opsi.sisaBebas ? Infinity : rekeningPt(Po[0]) ? hariKe(Po[0].tgl) + JARAK_REKENING_PT : hariKe(Po[Po.length - 1].tgl) + jarak
+    // Satu nama paling banyak di 3 keberangkatan.
+    const hitung = opsi.hitungNama || new Map()
+    const c = cari(Po, [], [], unitDari(H.filter(r => (hitung.get(kn(r)) || 0) < 3)), batasHari)
     if (!c) continue
     const rowsH = c.h.flatMap(u => u.rows), totP = jumlah(Po), totH = jumlah(rowsH), x = sah(totP, totH)
     if (!x) continue
@@ -1868,6 +1874,7 @@ function susunPasangan(P0, H0, opsi) {
       agen: [...new Set(rowsH.map(r => r.nama || namaPihak(r.ket || '')))].join(', '), pax: x.n, harga: x.h, diskon: x.diskon, hppPax: Math.round(totH / x.n),
       totalPendapatan: totP, totalHpp: totH, pendapatan: Po, hpp: urut(rowsH), pasangan: true })
     const pakai = new Set([...Po, ...rowsH])
+    for (const n of new Set([...Po, ...rowsH].map(kn))) hitung.set(n, (hitung.get(n) || 0) + 1)
     P = P.filter(r => !pakai.has(r)); H = H.filter(r => !pakai.has(r))
   }
   return { awal, P, H }
@@ -1898,6 +1905,24 @@ function susunTerbaik(P0, H0, opsi0) {
       for (const [a, b] of per.values()) if (a && b) n++
     }
     return n
+  }
+  // Tahap sisa: pendapatan yang belum terpakai dicarikan HPP yang belum terpakai. Dilewati bila pax diatur manual
+  // (paxTetap), supaya keberangkatan yang sengaja dikosongkan tidak muncul lagi.
+  const manual = opsi0.paxTetap && Object.keys(opsi0.paxTetap).length
+  for (const h of manual ? [] : hasil) {
+    const pakai = new Set(h.keberangkatan.flatMap(k => [...k.pendapatan, ...k.hpp]))
+    const hitungNama = new Map()
+    for (const k of h.keberangkatan) for (const n of new Set([...k.pendapatan, ...k.hpp].map(r => kunciNamaPax({ nama: r.nama || namaPihak(r.ket || '') })))) hitungNama.set(n, (hitungNama.get(n) || 0) + 1)
+    // Putaran kedua tanpa batas jarak (keputusan tim 15 Des 2026: sisa pendapatan seperti Siti Muthmai boleh dipakai).
+    const tgl = new Set(h.keberangkatan.map(k => k.tanggal))
+    for (const sisaBebas of [false, true]) {
+      const dipakai = new Set(h.keberangkatan.flatMap(k => [...k.pendapatan, ...k.hpp]))
+      const ps = susunPasangan((P0 || []).filter(r => !dipakai.has(r)), (H0 || []).filter(r => !dipakai.has(r)), { ...opsi0, sisaSaja: true, sisaBebas, hitungNama })
+      for (const k of ps.awal) if (!tgl.has(k.tanggal)) { tgl.add(k.tanggal); h.keberangkatan.push(k); h.total.pendapatan += k.totalPendapatan; h.total.hpp += k.totalHpp }
+    }
+    h.keberangkatan.sort((x, y) => hariKe(x.tanggal) - hariKe(y.tanggal))
+    h.keberangkatan.forEach((k, i) => { k.kunci = `${k.bulan}-k${i}` })
+    if (h.capai && h.target) { if (h.capai.pendapatan !== null) h.capai.pendapatan = h.total.pendapatan >= h.target.pendapatan; if (h.capai.hpp !== null) h.capai.hpp = h.total.hpp >= h.target.hpp }
   }
   const nilai = h => h.total.pendapatan + h.total.hpp
   const capai = h => (h.capai.pendapatan !== false ? 1 : 0) + (h.capai.hpp !== false ? 1 : 0)
