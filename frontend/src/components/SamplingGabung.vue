@@ -426,7 +426,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
                     <td class="rp">{{ k.harga ? rupiah(k.totalPendapatan) : '–' }}</td>
                     <td v-if="adaDiskonPax" class="rp">{{ k.diskon ? rupiah(k.diskon) : '–' }}</td>
                     <td class="rp">{{ k.harga ? rupiah(k.harga) : '–' }}</td>
-                    <td class="rp">{{ rupiah(k.totalHpp) }}</td><td class="rp">{{ rupiah(k.hppPax) }}</td><td class="rp">{{ k.harga ? rupiah(k.harga - k.hppPax) : '–' }}</td>
+                    <td class="rp">{{ rupiah(k.totalHpp) }}</td><td class="rp">{{ rupiah(k.hppPax) }}</td><td class="rp">{{ k.harga ? rupiah(Math.round((k.totalPendapatan - k.totalHpp) / k.pax)) : '–' }}</td>
                   </tr>
                   <tr v-if="bukaPax === (k.kunci ?? k.bulan)" class="rinci">
                     <td></td>
