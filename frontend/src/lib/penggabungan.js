@@ -759,9 +759,16 @@ function kelompokNamaMirip(rows) {
 }
 // maks: batas transaksi per nama (bawaan SATU_NAMA_MAKS); alur dari HPP memakai Infinity supaya nama yang sama
 // tidak pernah terpecah ke keberangkatan berbeda.
-export function satukanNama(rows, maks = SATU_NAMA_MAKS) {
+// jendela (bulan): pembayaran satu nama yang terentang lebih lama dipecah per rentang itu (mis. agen yang membayar
+// sepanjang tahun), supaya tetap bisa dipakai beberapa keberangkatan.
+export function satukanNama(rows, maks = SATU_NAMA_MAKS, jendela = Infinity) {
   const g = new Map(), lepas = [], kunciDari = kelompokNamaMirip(rows)
   for (const r of rows) { const k = kunciDari(r); if (k === '(tanpa nama)') lepas.push(r); else g.set(k, [...(g.get(k) || []), r]) }
+  if (jendela < Infinity) for (const [k, isi] of [...g]) {
+    g.delete(k); isi.sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl))
+    let n = 0, awal = null
+    for (const r of isi) { if (!awal || bulanKe(r.tgl) - bulanKe(awal.tgl) >= jendela) { awal = r; n++ } g.set(`${k}#${n}`, [...(g.get(`${k}#${n}`) || []), r]) }
+  }
   for (const isi of g.values()) {
     if (isi.length < 2 || isi.length > maks) { lepas.push(...isi); continue }
     const akhir = isi.reduce((a, r) => (hariKe(r.tgl) > hariKe(a.tgl) ? r : a))
@@ -1187,7 +1194,8 @@ export function tanggalDesember(th, tglTerakhir) {
 export function pasangPendapatan(berangkat, P, opsi = {}) {
   const a = { ...PAX, ...opsi }, persen = Number(a.persen) || 0
   const target = { pendapatan: (Number(opsi.totalPendapatan) || 0) * persen / 100, hpp: (Number(opsi.totalHpp) || 0) * persen / 100 }
-  const units = satukanNama((P || []).filter(r => r.nominal > 0), Infinity)
+  // Satu nama tetap satu keberangkatan, kecuali pembayarannya terentang lebih dari 3 bulan (agen sepanjang tahun).
+  const units = satukanNama((P || []).filter(r => r.nominal > 0), Infinity, 3)
   const tengah = (a.hppMin + a.hppMaks) / 2
   const data = berangkat.map((x, i) => {
     const b = x.bulan
