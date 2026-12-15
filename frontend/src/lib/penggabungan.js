@@ -1704,22 +1704,31 @@ export function potongNama(rows, opsi = {}) {
 function susunTerbaik(P, H, opsi) {
   const jumlah = h => h.total.pendapatan + h.total.hpp
   const namaDari = r => kunciNamaPax({ nama: r.nama || namaPihak(r.ket || '') })
-  const coba = lewati => {
-    const h = susunPotongNama(P, lewati.size ? H.filter(r => !lewati.has(namaDari(r))) : H, opsi)
+  const coba = (lewati, o) => {
+    const h = susunPotongNama(P, lewati.size ? H.filter(r => !lewati.has(namaDari(r))) : H, o)
     if (!lewati.size) return h
     const sisa = new Map()
     for (const r of H) if (lewati.has(namaDari(r))) { const n = r.nama || namaPihak(r.ket || ''); sisa.set(n, (sisa.get(n) || 0) + r.nominal) }
     return { ...h, tidakDipakai: [...(h.tidakDipakai || []), ...[...sisa].map(([nama, total]) => ({ nama, total, alasan: 'dilewati supaya total sampel lebih besar' }))] }
   }
-  let terbaik = coba(new Set()), lewati = new Set()
-  for (let putaran = 0; putaran < 2; putaran++) {
-    const calon = [...new Set(terbaik.keberangkatan.flatMap(k => k.hpp.map(namaDari)))].filter(n => n && !lewati.has(n))
-    let baru = null
-    for (const n of calon) { const l = new Set([...lewati, n]), h = coba(l); if (jumlah(h) > jumlah(baru?.h || terbaik)) baru = { h, l } }
-    if (!baru) break
-    terbaik = baru.h; lewati = baru.l
+  const cari = o => {
+    let terbaik = coba(new Set(), o), lewati = new Set()
+    for (let putaran = 0; putaran < 2; putaran++) {
+      const calon = [...new Set(terbaik.keberangkatan.flatMap(k => k.hpp.map(namaDari)))].filter(n => n && !lewati.has(n))
+      let baru = null
+      for (const n of calon) { const l = new Set([...lewati, n]), h = coba(l, o); if (jumlah(h) > jumlah(baru?.h || terbaik)) baru = { h, l } }
+      if (!baru) break
+      terbaik = baru.h; lewati = baru.l
+    }
+    return terbaik
   }
-  return terbaik
+  const awal = cari(opsi)
+  // Nama yang seluruh HPP-nya sudah berangkat: sisa pendapatannya (mis. Kifayatul Rp535 jt) boleh dipakai nama lain.
+  const pakaiH = new Set(awal.keberangkatan.flatMap(k => k.hpp))
+  const lepasNama = new Set([...new Set(H.map(namaDari))].filter(n => H.filter(r => namaDari(r) === n).every(r => pakaiH.has(r))))
+  if (!lepasNama.size) return awal
+  const lepas = cari({ ...opsi, lepasNama })
+  return jumlah(lepas) > jumlah(awal) ? lepas : awal
 }
 export function susunPotongNama(P, H, opsi = {}) {
   const a = { ...PAX, ...opsi }
@@ -1775,7 +1784,7 @@ export function susunPotongNama(P, H, opsi = {}) {
     // Pendapatan atas nama lain paling lama 6 bulan sebelum berangkat (keputusan tim 15 Des 2026, supaya target 50%
     // tercapai di PT Krisma); nama yang sama tanpa batas.
     const jarak = Number(opsi.jarakLain) > 0 ? Number(opsi.jarakLain) : 184
-    return pasangPendapatan([{ bulan: b, tanggal: tgl, nama, hpp: rows }], Psisa, { ...opsi, paxMin: 1, paxMaks: Infinity, jarakBayar: jarak, ...(opsi.kunciNama === false ? {} : { cadangan: Hbiasa }) }).keberangkatan[0] || null
+    return pasangPendapatan([{ bulan: b, tanggal: tgl, nama, hpp: rows }], Psisa, { ...opsi, paxMin: 1, paxMaks: Infinity, jarakBayar: jarak, ...(opsi.kunciNama === false ? {} : { cadangan: opsi.lepasNama?.size ? Hbiasa.filter(h => !opsi.lepasNama.has(kunciNamaPax({ nama: h.nama || namaPihak(h.ket || '') }))) : Hbiasa }) }).keberangkatan[0] || null
   }
   const berhasil = c => c && !c.tanpaPendapatan
   for (const [t, rows] of [...pasti].sort((x, y) => hariKe(x[0]) - hariKe(y[0]))) {

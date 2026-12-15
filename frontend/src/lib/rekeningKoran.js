@@ -62,7 +62,8 @@ export const badanUsaha = n => BADAN_USAHA_RX.test(n || '') || /^PT[A-Z]{4}/i.te
 export const namaTrx = t => pengirimMasuk(t) || namaPihak(t.ket)
 export function pengirimMasuk(t) {
   if (t?.arah !== 'K') return ''
-  const m = /^\s*(?:NBMB|MBMB|ATM|IBIZ|IBNK|MB)\s+(.+?)\s+TO\s+\S/i.exec(String(t.ket || ''))
+  // Remark PDF bisa diawali jam atau koma ("10:47:39 NBMB ...", ", NBMB ..."): dibersihkan dulu seperti di Excel.
+  const m = /(?:^|\s)(?:NBMB|MBMB|ATM|IBIZ|IBNK|MB)\s+(.+?)\s+TO\s+\S/i.exec(remarkSingkat(t.ket))
   const n = m ? m[1].replace(/\s+\d{4,}.*$/, '').trim() : ''
   return /[A-Za-z]{3,}/.test(n) ? n : ''
 }
