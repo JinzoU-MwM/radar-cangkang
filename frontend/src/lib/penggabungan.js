@@ -1688,20 +1688,156 @@ export function potongNama(rows, opsi = {}) {
   const maksPotong = (Number(opsi.paxPotong) || 30) * (a.hppMin + a.hppMaks) / 2
   const urut = [...rows].sort((x, y) => hariKe(x.tgl) - hariKe(y.tgl))
   if (urut.reduce((s, r) => s + r.nominal, 0) <= maksPotong) return urut.length ? [{ rows: urut, total: urut.reduce((s, r) => s + r.nominal, 0) }] : []
-  const potong = []
-  let kini = null
-  for (const b of [...new Set(urut.map(r => bulanKe(r.tgl)))]) {
-    const isi = urut.filter(r => bulanKe(r.tgl) === b), jumlah = isi.reduce((s, r) => s + r.nominal, 0)
-    const jeda = kini ? b - bulanKe(kini.rows[kini.rows.length - 1].tgl) - 1 : 0 // bulan kosong di antaranya
-    if (!kini || jeda >= 2 || kini.total + jumlah > maksPotong) { kini = { rows: [], total: 0 }; potong.push(kini) }
-    kini.rows.push(...isi); kini.total += jumlah
+  // Nama besar dibagi menjadi sesedikit mungkin keberangkatan dengan nominal hampir sama (keputusan tim 15 Des 2026:
+  // Kifayatul Rp1,65 M dipecah 2, bukan per jeda bulan). Batas potongan di pembayaran yang paling dekat ke bagian rata.
+  const total = urut.reduce((s, r) => s + r.nominal, 0), n = Math.ceil(total / maksPotong)
+  const potong = Array.from({ length: n }, () => ({ rows: [], total: 0 }))
+  let jalan = 0
+  for (const r of urut) {
+    const i = Math.min(n - 1, Math.floor((jalan + r.nominal / 2) / (total / n)))
+    potong[i].rows.push(r); potong[i].total += r.nominal; jalan += r.nominal
   }
-  return potong
+  return potong.filter(p => p.rows.length)
+}
+// Pasangan nama (keputusan tim 15 Des 2026): nama yang membayar pendapatan dan juga dibayari HPP (Kifayatul, Zumrotul)
+// menjadi keberangkatan sendiri berisi SEMUA transaksi nama itu di kedua sisi, berangkat sesudah pembayaran
+// terakhirnya, tanpa batas 30 pax. Selisih yang kurang/lebih ditutup dengan nama yang hanya ada di satu sisi (utuh,
+// atau sebagian awal/akhir supaya satu nama paling banyak di 2 keberangkatan). Bila satu keberangkatan tidak bisa,
+// nama itu dibagi 2 di satu tanggal. Nama yang tidak bisa dipasangkan diteruskan ke penyusunan biasa.
+function susunPasangan(P0, H0, opsi) {
+  const a = { ...PAX, ...opsi }
+  let P = (P0 || []).filter(r => r.nominal > 0), H = (H0 || []).filter(r => r.nominal > 0)
+  // Satu kunci untuk nama yang sama walau terpotong ("KIFAYATUL AZ", "KIFAYATUL AZKI", "KIFAYATUL AZKIYA").
+  const wakil = [], kunciRow = new Map()
+  for (const r of [...H, ...P]) {
+    const x = { nama: r.nama || namaPihak(r.ket || '') }
+    if (kunciNamaPax(x) === '(tanpa nama)') { kunciRow.set(r, '(tanpa nama)'); continue }
+    let w = wakil.find(w => samaNama(w, x))
+    if (!w) { w = { ...x, k: kunciNamaPax(x) }; wakil.push(w) }
+    kunciRow.set(r, w.k)
+  }
+  const kn = r => kunciRow.get(r) ?? kunciNamaPax({ nama: r.nama || namaPihak(r.ket || '') })
+  const urut = rows => [...rows].sort((x, y) => hariKe(x.tgl) - hariKe(y.tgl))
+  const jumlah = rows => rows.reduce((s, r) => s + r.nominal, 0)
+  const akhirDari = rows => rows.reduce((m, r) => Math.max(m, hariKe(r.tgl)), -Infinity)
+  const tanggalDari = hari => { const t = dariHari(hari), b = bulanKe(t); return tanggalPasti(b % 12 === 11 || hariBulan(t) <= HARI_AWAL ? b : b + 1, t) }
+  const jarak = Number(opsi.jarakLain) > 0 ? Number(opsi.jarakLain) : 184
+  // Pax sah: HPP/pax 27–33 jt, pendapatan - HPP 2–3 jt/pax (+ diskon), harga paling tinggi 35 jt.
+  // Sah bila ada pax n dan harga h (kelipatan Rp500 ribu, Rp29–35 jt) dengan n x h - pendapatan = diskon 0–5 jt
+  // dan h - HPP per pax Rp2–3 jt.
+  const sah = (p, hTot) => {
+    const kh = a.kelipatanHarga
+    for (let n = Math.max(1, Math.ceil(hTot / a.hppMaks)); n * a.hppMin <= hTot; n++) {
+      const hp = hTot / n
+      for (let h = Math.ceil(p / n / kh) * kh; n * h - p <= a.diskonMaks; h += kh) {
+        if (h < a.hargaMin || h > a.hargaMaks) continue
+        if (h - hp >= a.selisih && h - hp <= a.selisihMaks) return { n, h, diskon: n * h - p }
+      }
+    }
+    return null
+  }
+  // Unit tambahan per nama: utuh, bagian awal, atau bagian akhir.
+  const unitDari = rows => {
+    const per = new Map()
+    for (const r of rows) { const k = kn(r); if (!per.has(k)) per.set(k, []); per.get(k).push(r) }
+    const out = []
+    for (const [k, list] of per) {
+      const u = urut(list)
+      out.push({ k, rows: u })
+      for (let j = 1; j < u.length && u.length <= 30; j++) { out.push({ k, rows: u.slice(0, j) }); out.push({ k, rows: u.slice(j) }) }
+    }
+    return out.map(x => ({ ...x, total: jumlah(x.rows), akhir: akhirDari(x.rows), awal: hariKe(x.rows[0].tgl) }))
+  }
+  const kombinasi = (units, maks) => {
+    const out = [{ list: [], total: 0 }]
+    units.forEach((u, i) => { out.push({ list: [u], total: u.total }); if (maks > 1) for (let j = i + 1; j < units.length; j++) if (units[j].k !== u.k) out.push({ list: [u, units[j]], total: u.total + units[j].total }) })
+    return out
+  }
+  // Cari tambahan terbaik untuk satu kelompok (Po, Ho milik nama itu).
+  const cari = (Po, Ho, bebasP, bebasH) => {
+    const dasarAkhir = Math.max(akhirDari(Po), akhirDari(Ho))
+    const kp = kombinasi(bebasP, 2).sort((x, y) => x.total - y.total), kh = kombinasi(bebasH, 2)
+    const totP0 = jumlah(Po), totH0 = jumlah(Ho)
+    let terbaik = null
+    for (const h of kh) {
+      const H1 = totH0 + h.total
+      const akhirH = Math.max(dasarAkhir, ...h.list.map(u => u.akhir))
+      // pendapatan yang dibutuhkan: H1 + 2n .. H1 + 3n + diskon untuk n yang sah
+      const nMin = Math.ceil(H1 / a.hppMaks), nMaks = Math.floor(H1 / a.hppMin)
+      if (nMin > nMaks) continue
+      const lo = H1 + nMin * a.selisih - totP0, hi = H1 + nMaks * a.selisihMaks + a.diskonMaks - totP0
+      let i0 = 0, i1 = kp.length
+      while (i0 < i1) { const m = (i0 + i1) >> 1; if (kp[m].total < lo) i0 = m + 1; else i1 = m }
+      for (let i = i0; i < kp.length && kp[i].total <= hi; i++) {
+        const pc = kp[i], P1 = totP0 + pc.total
+        if (!sah(P1, H1)) continue
+        const hari = hariKe(tanggalDari(Math.max(akhirH, ...pc.list.map(u => u.akhir))))
+        if (pc.list.some(u => hari - u.awal > jarak) || [...pc.list, ...h.list].some(u => u.akhir >= hari)) continue
+        // Dua cara: tambahan sebanyak mungkin, atau sesedikit mungkin supaya nama lain tersisa untuk keberangkatan
+        // berikutnya; susunTerbaik memakai yang total sampelnya lebih besar.
+        const skor = opsi.pasanganHemat ? -(pc.total + h.total) : P1 + H1
+        if (!terbaik || skor > terbaik.skor) terbaik = { skor, p: pc.list, h: h.list, hari }
+      }
+    }
+    return terbaik
+  }
+  const awal = []
+  const namaPasangan = [...new Set(H.map(kn))].filter(k => k !== '(tanpa nama)' && P.some(r => kn(r) === k))
+    .sort((x, y) => jumlah(H.filter(r => kn(r) === y)) - jumlah(H.filter(r => kn(r) === x)))
+  for (const k of namaPasangan) {
+    const Po = urut(P.filter(r => kn(r) === k)), Ho = urut(H.filter(r => kn(r) === k))
+    if (!Po.length || !Ho.length) continue
+    const bebasP = unitDari(P.filter(r => !namaPasangan.includes(kn(r)))), bebasH = unitDari(H.filter(r => !namaPasangan.includes(kn(r))))
+    const buat = (Pk, Hk, bp, bh) => {
+      const c = cari(Pk, Hk, bp, bh)
+      if (!c) return null
+      const rowsP = [...Pk, ...c.p.flatMap(u => u.rows)], rowsH = [...Hk, ...c.h.flatMap(u => u.rows)]
+      const t = dariHari(c.hari), [dd, mm, yy] = t.split('/').map(Number)
+      const totP = jumlah(rowsP), totH = jumlah(rowsH), x = sah(totP, totH)
+      if (!x) return null
+      const k1 = { bulan: bulanKe(t), kunci: `${bulanKe(t)}-p${awal.length}`, nama: `${String(dd).padStart(2, '0')} ${BULAN[mm - 1]} ${yy}`, tanggal: t, jenis: 'umroh',
+        agen: [...new Set(rowsH.map(r => r.nama || namaPihak(r.ket || '')))].join(', '), pax: x.n, harga: x.h, diskon: x.diskon, hppPax: Math.round(totH / x.n),
+        totalPendapatan: totP, totalHpp: totH, pendapatan: urut(rowsP), hpp: urut(rowsH), pasangan: true }
+      return { k: k1, rowsP, rowsH }
+    }
+    let hasil = (() => { const x = buat(Po, Ho, bebasP, bebasH); return x ? [x] : null })()
+    if (!hasil) {
+      // Dibagi 2 di satu tanggal: bagian pertama dan kedua masing-masing harus sah.
+      const hariList = [...new Set([...Po, ...Ho].map(r => hariKe(r.tgl)))].sort((x, y) => x - y)
+      let best = null
+      for (const cut of hariList.slice(0, -1)) {
+        const P1 = Po.filter(r => hariKe(r.tgl) <= cut), H1 = Ho.filter(r => hariKe(r.tgl) <= cut)
+        if (!P1.length || !H1.length || P1.length === Po.length || H1.length === Ho.length) continue
+        const x1 = buat(P1, H1, bebasP, bebasH)
+        if (!x1) continue
+        const pakai1 = new Set([...x1.rowsP, ...x1.rowsH])
+        const x2 = buat(Po.filter(r => !pakai1.has(r)), Ho.filter(r => !pakai1.has(r)), bebasP.filter(u => !u.rows.some(r => pakai1.has(r))), bebasH.filter(u => !u.rows.some(r => pakai1.has(r))))
+        if (!x2) continue
+        const skor = x1.k.totalPendapatan + x1.k.totalHpp + x2.k.totalPendapatan + x2.k.totalHpp
+        if (!best || skor > best.skor) best = { skor, list: [x1, x2] }
+      }
+      hasil = best?.list || null
+    }
+    if (!hasil) continue
+    for (const x of hasil) {
+      const pakai = new Set([...x.rowsP, ...x.rowsH])
+      P = P.filter(r => !pakai.has(r)); H = H.filter(r => !pakai.has(r))
+      awal.push({ ...x.k, pasangan: true })
+    }
+  }
+  return { awal, P, H }
 }
 // Penyusunan berjalan per bulan, jadi nama HPP yang lebih awal bisa mengambil pendapatan yang lebih berguna untuk nama
 // HPP lain yang lebih besar (PT Krisma: Ayuberga Rp300 jt mengambil pendapatan yang bisa menutup Zumrotul Rp663 jt).
 // Dicoba juga dengan melewati satu atau dua nama HPP; susunan dengan total sampel terbesar dipakai.
-function susunTerbaik(P, H, opsi) {
+function susunTerbaik(P0, H0, opsi0) {
+  // Tahap 1: nama yang ada di pendapatan dan HPP dijadikan keberangkatan sendiri lebih dulu (susunPasangan).
+  if (opsi0.pasangan === false) return susunLanjut(P0, H0, opsi0)
+  const hasil = [false, true].map(hemat => { const ps = susunPasangan(P0, H0, { ...opsi0, pasanganHemat: hemat }); return susunLanjut(ps.P, ps.H, { ...opsi0, awal: ps.awal }) })
+  const nilai = h => h.total.pendapatan + h.total.hpp
+  return nilai(hasil[1]) > nilai(hasil[0]) ? hasil[1] : hasil[0]
+}
+function susunLanjut(P, H, opsi) {
   const jumlah = h => h.total.pendapatan + h.total.hpp
   const namaDari = r => kunciNamaPax({ nama: r.nama || namaPihak(r.ket || '') })
   const coba = (lewati, o) => {
@@ -1722,13 +1858,7 @@ function susunTerbaik(P, H, opsi) {
     }
     return terbaik
   }
-  const awal = cari(opsi)
-  // Nama yang seluruh HPP-nya sudah berangkat: sisa pendapatannya (mis. Kifayatul Rp535 jt) boleh dipakai nama lain.
-  const pakaiH = new Set(awal.keberangkatan.flatMap(k => k.hpp))
-  const lepasNama = new Set([...new Set(H.map(namaDari))].filter(n => H.filter(r => namaDari(r) === n).every(r => pakaiH.has(r))))
-  if (!lepasNama.size) return awal
-  const lepas = cari({ ...opsi, lepasNama })
-  return jumlah(lepas) > jumlah(awal) ? lepas : awal
+  return cari(opsi)
 }
 export function susunPotongNama(P, H, opsi = {}) {
   const a = { ...PAX, ...opsi }
@@ -1766,11 +1896,17 @@ export function susunPotongNama(P, H, opsi = {}) {
   for (const p of potongan) { const k = kunci({ ...p.rows[0], nama: p.rows[0].nama || namaPihak(p.rows[0].ket || '') }); if (!perNama.has(k)) perNama.set(k, []); perNama.get(k).push(p) }
   for (const list of perNama.values()) {
     if (list.length < 2 || opsi.pecahPendapatan === false) continue
-    // Batas potongan: pembayaran HPP terakhir tiap potongan (Kifayatul 28/05, 28/10, 01/12).
-    const batas = list.map(p => hariKe(p.akhir) + 1).sort((x, y) => x - y)
-    for (const r of Psisa) if (list[0].rows.some(h => samaNama(h, r))) { const i = batas.findIndex(t => hariKe(r.tgl) < t); r.kelompok = `p${i < 0 ? batas.length - 1 : i}` }
+    // Pendapatan nama itu dibagi dengan perbandingan yang sama dengan HPP-nya (urut tanggal): potongan HPP pertama
+    // 45% → pendapatan pertama juga ±45%.
+    const urutList = [...list].sort((x, y) => hariKe(x.akhir) - hariKe(y.akhir)), totH = urutList.reduce((s, p) => s + p.total, 0)
+    const milik = Psisa.filter(r => list[0].rows.some(h => samaNama(h, r))).sort((x, y) => hariKe(x.tgl) - hariKe(y.tgl))
+    const totP = milik.reduce((s, r) => s + r.nominal, 0)
+    const batasP = []; let kum = 0
+    for (const p of urutList) { kum += p.total; batasP.push(totP * kum / totH) }
+    let jalan = 0
+    for (const r of milik) { const i = batasP.findIndex(t => jalan + r.nominal / 2 < t); r.kelompok = `p${i < 0 ? batasP.length - 1 : i}`; jalan += r.nominal }
   }
-  const keberangkatan = []
+  const keberangkatan = [...(opsi.awal || []).map(k => ({ ...k }))]
   const pakaiP = c => { const u = new Set(c.pendapatan); Psisa = Psisa.filter(r => !u.has(r)) }
   // Pendapatan mengikuti HPP: pendapatan atas nama yang sama dengan HPP keberangkatan dipakai tanpa batas jarak, nama
   // lain paling lama 3 bulan sebelum berangkat.
@@ -1784,7 +1920,7 @@ export function susunPotongNama(P, H, opsi = {}) {
     // Pendapatan atas nama lain paling lama 6 bulan sebelum berangkat (keputusan tim 15 Des 2026, supaya target 50%
     // tercapai di PT Krisma); nama yang sama tanpa batas.
     const jarak = Number(opsi.jarakLain) > 0 ? Number(opsi.jarakLain) : 184
-    return pasangPendapatan([{ bulan: b, tanggal: tgl, nama, hpp: rows }], Psisa, { ...opsi, paxMin: 1, paxMaks: Infinity, jarakBayar: jarak, ...(opsi.kunciNama === false ? {} : { cadangan: opsi.lepasNama?.size ? Hbiasa.filter(h => !opsi.lepasNama.has(kunciNamaPax({ nama: h.nama || namaPihak(h.ket || '') }))) : Hbiasa }) }).keberangkatan[0] || null
+    return pasangPendapatan([{ bulan: b, tanggal: tgl, nama, hpp: rows }], Psisa, { ...opsi, paxMin: 1, paxMaks: Infinity, jarakBayar: jarak, ...(opsi.kunciNama === false ? {} : { cadangan: Hbiasa }) }).keberangkatan[0] || null
   }
   const berhasil = c => c && !c.tanpaPendapatan
   for (const [t, rows] of [...pasti].sort((x, y) => hariKe(x[0]) - hariKe(y[0]))) {
