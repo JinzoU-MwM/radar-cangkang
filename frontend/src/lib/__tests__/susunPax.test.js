@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { susunPax, lembarPax, bulanKe, lapkeuDariExcel, invoiceDariKotak, namaHpp, trxDariExcel, PAX, PAX_JENIS, invoicePax, satukanNama , susunDariHpp } from '../penggabungan.js'
+import bacaSemua from 'read-excel-file/node'
+import { susunPax, lembarPax, bulanKe, lapkeuDariExcel, invoiceDariKotak, invoiceDariExcel, namaHpp, trxDariExcel, PAX, PAX_JENIS, invoicePax, satukanNama, susunDariHpp } from '../penggabungan.js'
+import { xlsxDariLembar } from '../rekeningKoran.js'
 
 // Data fiktif: tiga bulan pembayaran, keberangkatan disusun di bulan sesudahnya.
 const P = [['10/01/2026', 150_000_000], ['20/01/2026', 170_000_000], ['05/02/2026', 200_000_000], ['18/02/2026', 130_000_000], ['03/03/2026', 12_345_678]]
@@ -285,5 +287,71 @@ describe('nama sama ikut walau tidak bulat', () => {
     ]
     expect(saringTrx(t, { minimal: 20_000_000, kelipatan: 1_000_000, satuNama: true }).map(r => r.nominal)).toEqual([250_000_000, 222_900_000])
     expect(saringTrx(t, { minimal: 20_000_000, kelipatan: 1_000_000 }).map(r => r.nominal)).toEqual([250_000_000])
+  })
+})
+
+describe('lembarPax & invoicePax perbaikan versi 2', () => {
+  it('diskon masuk sheet Pendapatan (rumus harga per pax tetap bulat) dan Data invoice serta terbaca lagi dari Excel', async () => {
+    const P = [{ id: 1, tgl: '05/02/2025', nominal: 319_500_000, nama: 'BUDI', bank: 'BRI 1111' }]
+    const H = [{ id: 2, tgl: '01/02/2025', nominal: 290_000_000, nama: 'AGEN', bank: 'BRI 1111' }]
+    const hasil = {
+      keberangkatan: [{
+        bulan: 2025 * 12 + 2, kunci: '24302-0', nama: '31 Maret 2025', tanggal: '31/03/2025',
+        pax: 10, harga: 32_000_000, diskon: 500_000, hppPax: 29_000_000,
+        totalPendapatan: 319_500_000, totalHpp: 290_000_000, pendapatan: P, hpp: H,
+      }],
+      target: { pendapatan: 0, hpp: 0 }, total: { pendapatan: 319_500_000, hpp: 290_000_000 }, capai: { pendapatan: null, hpp: null },
+    }
+    const lembar = lembarPax(hasil, P, H, {})
+    const pSheet = lembar.find(l => l.nama === 'Pendapatan')
+    const barisDiskon = pSheet.baris.find(r => r[5] === 'diskon')
+    const barisBagi = pSheet.baris.find(r => String(r[5] || '').startsWith('pembagian'))
+    expect(barisDiskon?.[6]).toMatchObject({ v: 500_000 })
+    expect(barisBagi?.[6]?.rumus).toMatch(/^\(G\d+\+G\d+\)\/H\d+$/)
+    expect(barisBagi?.[6]?.v).toBe(32_000_000)
+
+    const sheets = await bacaSemua(Buffer.from(xlsxDariLembar(lembar)))
+    const dariDataInv = invoiceDariExcel(sheets)
+    expect(dariDataInv).toHaveLength(1)
+    expect(dariDataInv[0]).toMatchObject({ pax: 10, harga: '32000000', diskon: '500000' })
+    const dariKotak = invoiceDariKotak(sheets.filter(s => s.sheet !== 'Data invoice'))
+    expect(dariKotak).toHaveLength(1)
+    expect(dariKotak[0]).toMatchObject({ pax: 10, harga: '32000000', diskon: '500000' })
+  })
+
+  it('keberangkatan tanpaPendapatan tidak membuat rumus SUM mundur dan tidak masuk invoicePax/Data invoice', () => {
+    const P = [{ id: 1, tgl: '05/02/2025', nominal: 320_000_000, nama: 'BUDI', bank: 'BRI' }]
+    const H = [
+      { id: 2, tgl: '01/02/2025', nominal: 290_000_000, nama: 'AGEN A', bank: 'BRI' },
+      { id: 3, tgl: '02/03/2025', nominal: 290_000_000, nama: 'AGEN B', bank: 'BRI' },
+    ]
+    const hasil = {
+      keberangkatan: [
+        { bulan: 2025 * 12 + 2, kunci: '24302-0', nama: '31 Maret 2025', tanggal: '31/03/2025', pax: 10, harga: 0, diskon: 0, hppPax: 29_000_000, totalPendapatan: 0, totalHpp: 290_000_000, pendapatan: [], hpp: [H[0]], tanpaPendapatan: true },
+        { bulan: 2025 * 12 + 3, kunci: '24303-1', nama: '30 April 2025', tanggal: '30/04/2025', pax: 10, harga: 32_000_000, diskon: 0, hppPax: 29_000_000, totalPendapatan: 320_000_000, totalHpp: 290_000_000, pendapatan: P, hpp: [H[1]], tanpaPendapatan: false },
+      ],
+      target: { pendapatan: 0, hpp: 0 }, total: { pendapatan: 320_000_000, hpp: 580_000_000 }, capai: { pendapatan: null, hpp: null },
+    }
+    expect(invoicePax(hasil)).toHaveLength(1)
+    expect(invoicePax(hasil)[0].tanggal).toBe('2025-04-30')
+    const lembar = lembarPax(hasil, P, H, {})
+    const pText = JSON.stringify(lembar.find(l => l.nama === 'Pendapatan'))
+    expect(pText).not.toMatch(/SUM\(G6:G5\)/)
+    const dInv = lembar.find(l => l.nama === 'Data invoice')
+    expect(dInv.baris).toHaveLength(2) // header + 1 baris pembayaran keberangkatan kedua
+    expect(dInv.baris[1][4].rumus).not.toBe('Pendapatan!G7') // merujuk kotak kedua, bukan kotak kosong pertama
+  })
+
+  it('susunDariHpp yang memecah 1 bulan menjadi 2 keberangkatan memberi kunci & tanggal unik serta nama grup bernomor', () => {
+    // 60 pax HPP di akhir Januari (siap berangkat Februari, dipecah karena batas 45 pax per keberangkatan).
+    const H = Array.from({ length: 6 }, (_, i) => ({ tgl: `${String(16 + i * 2).padStart(2, '0')}/01/2025`, nominal: 290_000_000, nama: `Vendor ${i}`, ket: `Vendor ${i}` }))
+    const P = Array.from({ length: 60 }, (_, i) => ({ tgl: `${String(1 + (i % 20)).padStart(2, '0')}/01/2025`, nominal: 32_000_000, nama: `Jamaah ${i}`, ket: `Jamaah ${i}` }))
+    const h = susunDariHpp(P, H, {})
+    const feb = h.keberangkatan.filter(k => k.bulan === 2025 * 12 + 1)
+    expect(feb.length).toBeGreaterThanOrEqual(2)
+    expect(new Set(feb.map(k => k.kunci)).size).toBe(feb.length)
+    expect(new Set(feb.map(k => k.tanggal)).size).toBe(feb.length)
+    const inv = invoicePax(h)
+    expect(new Set(inv.map(x => x.kepada)).size).toBe(inv.length)
   })
 })

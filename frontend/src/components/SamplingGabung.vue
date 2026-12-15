@@ -3,7 +3,7 @@
 // pendapatan per bank dari Excel hasil sampling (unduhan tab Rekening Koran) atau langsung dari hasil tab itu.
 // Logika di lib/penggabungan.js. Hasil: tabel per keberangkatan, Excel "Hasil penggabungan" (sel Credit diwarnai per
 // keberangkatan, kotak ringkasan di kanan), dan kiriman ke tab Invoice. Data tetap di browser.
-import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { namaUnduhan } from '../lib/daftarBerkas.js'
 import { AKSEN_TERIMA } from '../lib/bacaBerkas.js'
 import { rupiah, xlsxDariLembar, WARNA_XL, bacaCsv, parseAngka, SAMPLING, POLA_BULAT } from '../lib/rekeningKoran.js'
@@ -45,6 +45,7 @@ async function unggahExcel(e) {
     namaBerkas.value = file.name
     berkasUnggah = file
     sumber.value = 'excel'
+    resetPax()
   } catch (x) { err.value = x.message || String(x) } finally { memuat.value = '' }
 }
 
@@ -249,6 +250,15 @@ const opsiPax = () => ({ ...aturanPax, totalPendapatan: lkPakai.value.pendapatan
 let pekerja = null
 const polos = v => JSON.parse(JSON.stringify(v))
 function batalProses() { pekerja?.terminate(); pekerja = null; prosesPax.value = '' }
+function resetPax() {
+  batalProses()
+  hasilPax.value = null
+  bukaPax.value = null
+  for (const k of Object.keys(paxTetap)) delete paxTetap[k]
+}
+watch(() => [sumber.value, sumber.value === 'tab' ? props.hasil : null], () => resetPax())
+onBeforeUnmount(batalProses)
+const adaDiskonPax = computed(() => !!hasilPax.value?.keberangkatan?.some(k => Number(k.diskon) > 0))
 function proses(lalu) {
   batalProses()
   prosesPax.value = 'Menyusun keberangkatan…'
@@ -390,7 +400,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
           <div class="baris">
             <b>{{ hasilPax.keberangkatan.length }} keberangkatan, {{ hasilPax.keberangkatan.reduce((s, k) => s + k.pax, 0) }} pax</b>
             <span class="aksi">
-              <button v-if="!hasilPax.hanyaHpp" type="button" class="utama" @click="keInvoice">Kirim ke Invoice →</button>
+              <button v-if="!hasilPax.hanyaHpp" type="button" class="utama" :disabled="!daftarInvoice.length" @click="keInvoice">Kirim ke Invoice →</button>
               <button type="button" class="kedua" @click="unduhPax">Unduh Excel</button>
             </span>
           </div>
@@ -401,19 +411,21 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
             {{ nama }} sampel {{ rupiah(hasilPax.total[j]) }}<template v-if="hasilPax.target[j] > 0">, target {{ aturanPax.persen }}% {{ rupiah(hasilPax.target[j]) }}: {{ hasilPax.capai[j] ? 'tercapai' : `belum tercapai (kurang ${rupiah(hasilPax.target[j] - hasilPax.total[j])})` }}</template><template v-else> (isi total laporan keuangan untuk cek target)</template>.</p>
           <div class="tbl">
             <table>
-              <thead><tr><th></th><th>Keberangkatan</th><th class="rp">Pax</th><th class="rp">Pendapatan</th><th class="rp">Per pax</th><th class="rp">HPP</th><th class="rp">HPP per pax</th><th class="rp">Selisih</th></tr></thead>
+              <thead><tr><th></th><th>Keberangkatan</th><th class="rp">Pax</th><th class="rp">Pendapatan</th><th v-if="adaDiskonPax" class="rp">Diskon</th><th class="rp">Per pax</th><th class="rp">HPP</th><th class="rp">HPP per pax</th><th class="rp">Selisih</th></tr></thead>
               <tbody>
                 <template v-for="(k, i) in hasilPax.keberangkatan" :key="k.kunci ?? k.bulan">
                   <tr>
                     <td><span class="warna" :style="warnaPax(i)" aria-hidden="true"></span></td>
                     <td class="nw"><button type="button" class="link" @click="bukaPax = bukaPax === (k.kunci ?? k.bulan) ? null : (k.kunci ?? k.bulan)">{{ k.tanggal || k.nama }}</button><span v-if="k.agen" class="small muted"> · {{ k.agen }} ({{ JENIS_PAX[k.jenis] }})</span></td>
                     <td class="rp"><input :value="paxTetap[k.kunci ?? k.bulan] ?? k.pax" type="number" min="0" class="kecil" :aria-label="`Pax ${k.nama}`" @change="kunciPax(k.kunci ?? k.bulan, $event.target.value)"></td>
-                    <td class="rp">{{ k.harga ? rupiah(k.totalPendapatan) : '–' }}</td><td class="rp">{{ k.harga ? rupiah(k.harga) : '–' }}</td>
+                    <td class="rp">{{ k.harga ? rupiah(k.totalPendapatan) : '–' }}</td>
+                    <td v-if="adaDiskonPax" class="rp">{{ k.diskon ? rupiah(k.diskon) : '–' }}</td>
+                    <td class="rp">{{ k.harga ? rupiah(k.harga) : '–' }}</td>
                     <td class="rp">{{ rupiah(k.totalHpp) }}</td><td class="rp">{{ rupiah(k.hppPax) }}</td><td class="rp">{{ k.harga ? rupiah(k.harga - k.hppPax) : '–' }}</td>
                   </tr>
                   <tr v-if="bukaPax === (k.kunci ?? k.bulan)" class="rinci">
                     <td></td>
-                    <td colspan="7">
+                    <td :colspan="adaDiskonPax ? 8 : 7">
                       <table>
                         <tbody>
                           <tr v-for="r in k.pendapatan" :key="'p' + r.id"><td class="nw">{{ r.tgl }}</td><td class="nw">Pendapatan</td><td class="small">{{ r.nama || r.ket }}</td><td class="rp">{{ rupiah(r.nominal) }}</td></tr>
