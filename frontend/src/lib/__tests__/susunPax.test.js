@@ -311,11 +311,11 @@ describe('lembarPax & invoicePax perbaikan versi 2', () => {
     expect(barisDiskon?.[6]).toMatchObject({ v: 500_000 })
     expect(barisBagi?.[6]?.rumus).toMatch(/^\(G\d+\+G\d+\)\/H\d+$/)
     expect(barisBagi?.[6]?.v).toBe(32_000_000)
-    // Acuan PT Bin Umar Haromain: kolom I bersih dari nama panjang (hanya header/cek), dan baris transaksi kolom G putih (s: 3).
-    expect(pSheet.baris[4][8] || '').toBe('')
-    expect(pSheet.baris[5][8] || '').toBe('')
+    // Kolom I kotak: judul "nama" dan nama tiap transaksi di samping nominal (permintaan tim 15 Des 2026); kolom G putih (s: 3).
+    expect(pSheet.baris[4][8]?.v).toBe('nama')
+    expect(pSheet.baris[5][8]?.rumus).toMatch(/^E\d+$/)
     expect(pSheet.baris[5][6].s).toBe(3)
-    expect(hSheet.baris[4][8] || '').toBe('')
+    expect(hSheet.baris[4][8]?.v).toBe('nama')
 
     const sheets = await bacaSemua(Buffer.from(xlsxDariLembar(lembar)))
     const dariDataInv = invoiceDariExcel(sheets)

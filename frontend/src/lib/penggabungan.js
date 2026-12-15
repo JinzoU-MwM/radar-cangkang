@@ -954,7 +954,7 @@ export function lembarPax(hasil, pendapatan, hpp, opsi = {}) {
     const totalSel = [], paxSel = [], diskonSel = []
     hasil.keberangkatan.forEach((k, w) => {
       const rs = isP ? k.pendapatan : k.hpp, gp = gayaPax(w)
-      ;['tanggal transaksi', 'nominal', 'tanggal keberangkatan'].forEach((v, c) => isi(n, 5 + c, { v, s: gp.kepala }))
+      ;['tanggal transaksi', 'nominal', 'tanggal keberangkatan', 'nama'].forEach((v, c) => isi(n, 5 + c, { v, s: gp.kepala }))
       const awal = n + 1
       rs.forEach((r, i) => {
         // Baris keberangkatan dicari di daftar lewat objek atau id (hasil dari worker bisa berupa salinan);
@@ -963,6 +963,8 @@ export function lembarPax(hasil, pendapatan, hpp, opsi = {}) {
         isi(awal + i, 5, row ? { rumus: `A${row}`, v: tgl(r.tgl), s: 2 } : { v: tgl(r.tgl), s: 2 })
         isi(awal + i, 6, row ? { rumus: `C${row}`, v: r.nominal, s: 3 } : { v: r.nominal, s: 3 })
         if (i === 0) isi(awal + i, 7, { v: k.nama, s: GAYA_PAX.tglBiru })
+        // Nama pengirim/penerima di samping nominal supaya mudah dicek (permintaan tim 15 Des 2026).
+        isi(awal + i, 8, row ? { rumus: `E${row}`, v: r.nama || '' } : (r.nama || ''))
       })
       const t = awal + rs.length, adaDiskon = isP && Number(k.diskon) > 0, d = adaDiskon ? t + 1 : null, q = adaDiskon ? t + 2 : t + 1
       isi(t, 5, tebal('total'))
