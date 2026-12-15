@@ -10,8 +10,8 @@ describe('jarak bayar dan nama jamaah utuh', () => {
     const r = susunDariHpp(P, H, {})
     for (const k of r.keberangkatan) expect(k.pendapatan || []).toHaveLength(0)
   })
-  it('HPP jamaah yang membayar berbulan-bulan tetap satu keberangkatan', () => {
-    const H = [t('05/01/2026', 100_000_000, 'Ani Rahmawati'), t('05/03/2026', 100_000_000, 'Ani Rahmawati'), t('05/05/2026', 100_000_000, 'Ani Rahmawati')]
+  it('HPP jamaah yang membayar dalam rentang 3 bulan tetap satu keberangkatan', () => {
+    const H = [t('05/03/2026', 100_000_000, 'Ani Rahmawati'), t('05/04/2026', 100_000_000, 'Ani Rahmawati'), t('05/05/2026', 100_000_000, 'Ani Rahmawati')]
     const P = Array.from({ length: 10 }, (_, i) => t(`${String(i + 1).padStart(2, '0')}/05/2026`, 32_000_000, `Jamaah ${i}`))
     const r = susunDariHpp(P, H, {})
     const berisi = r.keberangkatan.filter(k => (k.hpp || []).some(x => x.nama === 'Ani Rahmawati'))

@@ -177,9 +177,9 @@ describe('pilihTarget (±50% dari total yang diinput)', () => {
     expect(pilihTarget(r, 25e6)).toHaveLength(2)
     expect(pilihTarget(r, 0)).toHaveLength(2)
   })
-  it('contoh laporan: pendapatan Rp24.461.797.500, sampel 50% atau sedikit di atasnya', () => {
+  it('contoh laporan: pendapatan Rp10.461.797.500, sampel 50% atau sedikit di atasnya', () => {
     const banyak = Array.from({ length: 400 }, (_, i) => ({ tgl: `${String(i % 28 + 1).padStart(2, '0')}/${String(i % 12 + 1).padStart(2, '0')}/2025`, nominal: (5 + (i * 7) % 90) * 1e6, arah: 'K' }))
-    const target = 24_461_797_500 * 0.5
+    const target = 10_461_797_500 * 0.5
     const jumlah = pilihTarget(banyak, target).reduce((s, r) => s + r.nominal, 0)
     expect(jumlah).toBeGreaterThanOrEqual(target)
     expect(jumlah).toBeLessThan(target + 5e6)

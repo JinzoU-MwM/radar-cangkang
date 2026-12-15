@@ -1250,7 +1250,12 @@ function susunDariHppBatas(P, H, opsi, batasNama) {
     // Jamaah perorangan: satu nama selalu satu keberangkatan, siap sesudah pembayaran terakhirnya (permintaan tim
     // 15 Des 2026). Vendor/badan usaha (agen, hotel, tiket) diisi per pembayaran urut tanggal seperti sebelumnya.
     const siapDari = r => bulanKe(r.tgl) + ((Number(String(r.tgl).split('/')[0]) || 0) <= HARI_AWAL ? 0 : 1)
-    if (perorangan(g.rows)) {
+    const rentang = bulanKe(g.rows.reduce((x, r) => (hariKe(r.tgl) > hariKe(x.tgl) ? r : x)).tgl) - bulanKe(g.rows.reduce((x, r) => (hariKe(r.tgl) < hariKe(x.tgl) ? r : x)).tgl)
+    // Jamaah yang membayar dalam rentang 3 bulan selalu utuh satu keberangkatan. Yang membayar lebih lama (mis. pembayaran
+    // HPP sepanjang tahun ke satu nama) dibagi per pembayaran; kalau dipaksa utuh, keberangkatannya jatuh di akhir tahun
+    // tanpa pendapatan 3 bulan sebelumnya, dan hasilnya bisa kosong sama sekali (data uji 15 Des 2026).
+    const utuh = opsi.namaUtuh === 'semua' ? true : opsi.namaUtuh === 'tidak' ? false : rentang < 3
+    if (perorangan(g.rows) && utuh) {
       const akhir = g.rows.reduce((x, r) => (hariKe(r.tgl) > hariKe(x.tgl) ? r : x))
       grup.push({ nama: g.nama, rows: g.rows, total: g.total, siap: siapDari(akhir) })
     } else for (const r of g.rows) grup.push({ nama: g.nama, rows: [r], total: r.nominal, siap: siapDari(r) })
