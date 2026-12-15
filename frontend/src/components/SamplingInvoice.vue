@@ -9,7 +9,7 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { namaUnduhan } from '../lib/daftarBerkas.js'
 import { rupiah } from '../lib/rekeningKoran.js'
 import { invoiceManual } from '../lib/invoice.js'
-import { pesanGagalPdf } from '../lib/bacaBerkas.js'
+import { pesanGagalPdf, bacaSheetExcel } from '../lib/bacaBerkas.js'
 import { TEMA, temaUntuk, TATA, tataUntuk, bacaKop, ruangUntukKop } from '../lib/invoicePdf.js'
 import { petaTemplat, blokBawah, areaMutasi, tepiKanan } from '../lib/invoiceTemplat.js'
 import { invoiceDariExcel, invoiceDariKotak, invoiceDariExcelWarna, cekInvoiceRekening, trxDariHasil } from '../lib/penggabungan.js'
@@ -263,8 +263,7 @@ async function unggahExcelPendapatan(e) {
   if (!file) return
   excelErr.value = ''; excelInfo.value = `Membaca ${file.name}…`
   try {
-    const { default: bacaSemua } = await import('read-excel-file/browser')
-    const sheets = await bacaSemua(file)
+    const sheets = await bacaSheetExcel(file)
     // Urutan: sheet "Data invoice", lalu kotak per keberangkatan di sheet Pendapatan (lembar kerja tim / versi 2).
     let list = invoiceDariExcel(sheets) || invoiceDariKotak(sheets)
     // Excel versi lama (tanpa sheet "Data invoice"): transaksi tiap keberangkatan dibaca dari warna selnya.

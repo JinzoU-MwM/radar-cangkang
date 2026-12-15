@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { pesanGagalPdf } from '../bacaBerkas.js'
+import { pesanGagalPdf, bacaSheetExcel } from '../bacaBerkas.js'
+import { invoiceGabung } from '../penggabungan.js'
 import { invoiceManual } from '../invoice.js'
 
 const galat = (name, message) => Object.assign(new Error(message), { name })
@@ -29,5 +30,24 @@ describe('invoiceManual: note pembayaran urut tanggal', () => {
     expect(inv.bayar.map(b => b.bank)).toEqual(['BANK A', 'BANK B', 'TUNAI'])
     expect(inv.tgl).toBe('01/02/2025')
     expect(inv.total).toBe(60_000_000)
+  })
+})
+
+describe('bacaSheetExcel', () => {
+  it('Excel rusak: pesan Indonesia, bukan pesan Inggris pembaca Excel', async () => {
+    const rusak = async () => { throw new Error("Can't find end of central directory : is this a zip file ?") }
+    await expect(bacaSheetExcel({ name: 'contoh.xlsx' }, rusak)).rejects.toThrow(/^Berkas Excel tidak bisa dibaca/)
+  })
+  it('Excel utuh: hasil pembaca diteruskan apa adanya', async () => {
+    const sheets = [{ sheet: 'Pendapatan', data: [['a']] }]
+    expect(await bacaSheetExcel({ name: 'contoh.xlsx' }, async () => sheets)).toBe(sheets)
+  })
+})
+
+describe('invoiceGabung note pembayaran', () => {
+  it('urut tanggal, baris tanpa tanggal terbaca di akhir', () => {
+    const rows = [{ tgl: '05/02/2025', bank: 'BSI', nominal: 1 }, { tgl: '', bank: 'BSI', nominal: 2 }, { tgl: '01/02/2025', bank: 'BSI', nominal: 3 }]
+    const [inv] = invoiceGabung([{ tgl: '20/02/2025', status: 'cocok', pax: 1, harga: 3, diskon: 0, rows }])
+    expect(inv.bayar.map(b => b.nominal)).toEqual(['3', '1', '2'])
   })
 })
