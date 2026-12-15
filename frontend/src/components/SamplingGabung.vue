@@ -262,6 +262,8 @@ const adaDiskonPax = computed(() => !!hasilPax.value?.keberangkatan?.some(k => N
 const transferSendiriPax = computed(() => cekTransferSendiri((hasilPax.value?.keberangkatan || []).flatMap(k => k.pendapatan || []), props.namaPt))
 function proses(lalu) {
   batalProses()
+  // Pesan gagal dari proses sebelumnya tidak boleh tertinggal di samping hasil baru.
+  err.value = ''
   prosesPax.value = 'Menyusun keberangkatan…'
   const P = trx.value, H = trxHpp.value
   const idP = new Map(P.map(r => [r.id, r])), idH = new Map(H.map(r => [r.id, r]))
@@ -295,7 +297,7 @@ const warnaPax = i => ({ background: '#' + WARNA_XL[i % WARNA_XL.length].slice(2
 const isiExcel = () => xlsxDariLembar(lembarGabung(hasilGabung.value, trxPakai.value, { ...aturanPakai.value, jenis: jenis.value, totalPendapatan: parseAngka(totalPendapatan.value), persenSampel: pakaiSampel.value ? persenSampel.value : 0 }))
 // Untuk tab "Unduh semua dokumen": Excel hasil Pendapatan (null bila belum dihitung) dan Excel rekening koran yang
 // diunggah di sini (dipakai bila tab Rekening Koran tidak punya hasil).
-// Tombol "Buat otomatis" di tab Rekening Koran: versi 2, sumber rekening koran, susun dari HPP per nama, lalu
+// Tombol "Buat otomatis" di tab Rekening Koran: versi 2, sumber rekening koran, susun dari HPP urut tanggal, lalu
 // Excel Pendapatan & HPP per keberangkatan langsung diunduh.
 async function otomatis() {
   versi.value = 'pax'; sumber.value = 'tab'; dariHpp.value = true; err.value = ''
@@ -422,7 +424,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
                   <tr>
                     <td><span class="warna" :style="warnaPax(i)" aria-hidden="true"></span></td>
                     <td class="nw"><button type="button" class="link" @click="bukaPax = bukaPax === (k.kunci ?? k.bulan) ? null : (k.kunci ?? k.bulan)">{{ k.tanggal || k.nama }}</button><span v-if="k.agen" class="small muted"> · {{ k.agen }} ({{ JENIS_PAX[k.jenis] }})</span></td>
-                    <td class="rp"><input :value="paxTetap[k.kunci ?? k.bulan] ?? k.pax" type="number" min="0" class="kecil" :aria-label="`Pax ${k.nama}`" @change="kunciPax(k.kunci ?? k.bulan, $event.target.value)"></td>
+                    <td class="rp"><input :value="paxTetap[k.kunci ?? k.bulan] ?? k.pax" type="number" min="0" class="kecil" :aria-label="`Pax ${k.tanggal || k.nama}`" @change="kunciPax(k.kunci ?? k.bulan, $event.target.value)"></td>
                     <td class="rp">{{ k.harga ? rupiah(k.totalPendapatan) : '–' }}</td>
                     <td v-if="adaDiskonPax" class="rp">{{ k.diskon ? rupiah(k.diskon) : '–' }}</td>
                     <td class="rp">{{ k.harga ? rupiah(k.harga) : '–' }}</td>

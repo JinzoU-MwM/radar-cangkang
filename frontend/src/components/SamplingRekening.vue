@@ -494,7 +494,7 @@ async function salin() {
         <button type="button" class="btn" @click="unduh">Unduh .txt</button>
         <button type="button" class="btn" @click="salin">{{ tersalin ? 'Tersalin' : 'Salin teks' }}</button>
         <span class="small muted">{{ nTrx }} transaksi terbaca dari {{ berkas.length }} berkas</span>
-        <button type="button" class="btn" title="Susun keberangkatan dari HPP per nama, pendapatan mengikuti, lalu unduh Excel Pendapatan &amp; HPP" @click="emit('otomatis')">Buat otomatis Pendapatan &amp; HPP</button>
+        <button type="button" class="btn" title="Susun keberangkatan dari HPP urut tanggal, pendapatan mengikuti, lalu unduh Excel Pendapatan &amp; HPP" @click="emit('otomatis')">Buat otomatis Pendapatan &amp; HPP</button>
         <button type="button" class="btn lanjut" @click="emit('lanjut')">Kirim ke Pendapatan &amp; HPP →</button>
       </div>
       <label for="smpteks" class="sr-only">Hasil teks</label>
