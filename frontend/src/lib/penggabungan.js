@@ -1907,8 +1907,8 @@ function susunTerbaik(P0, H0, opsi0) {
     return n
   }
   // Tahap sisa: pendapatan yang belum terpakai dicarikan HPP yang belum terpakai. Dilewati bila pax diatur manual
-  // (paxTetap), supaya keberangkatan yang sengaja dikosongkan tidak muncul lagi.
-  const manual = opsi0.paxTetap && Object.keys(opsi0.paxTetap).length
+  // (paxTetap) atau jumlah keberangkatan ditentukan, supaya pengaturan manual tidak berubah.
+  const manual = (opsi0.paxTetap && Object.keys(opsi0.paxTetap).length) || Number(opsi0.jumlahKeberangkatan) > 0
   for (const h of manual ? [] : hasil) {
     const pakai = new Set(h.keberangkatan.flatMap(k => [...k.pendapatan, ...k.hpp]))
     const hitungNama = new Map()
