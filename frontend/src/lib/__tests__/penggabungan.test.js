@@ -141,7 +141,7 @@ TOTAL 963`
       t('01/03/2025', 100 * jt),
     ])
     const rekap = [{ tgl: '20/01/2025', pax: 2 }, { tgl: '10/02/2025', pax: 3 }, { tgl: '11/02/2025', pax: 3, pakai: false }, { tgl: '20/03/2025', pax: 3 }]
-    const opsi = { hargaAwal: 32 * jt, langkah: 0.5 * jt, hargaMin: 31 * jt, hariSebelum: 7, diskonPax: 0 }
+    const opsi = { hargaAwal: 32 * jt, langkah: 0.5 * jt, hargaMin: 31 * jt, hariSebelum: 7, diskonPax: 75_000 }
     const [a, b, c, d] = gabungKeberangkatan(trx, rekap, opsi)
     // 20 Jan: 32 jt x 2 = 64 jt tidak tercapai (62,85 jt, selisih 1,15 jt > 0,5%); 31,5 jt x 2 = 63 jt → 62,85 jt, diskon 150 rb.
     expect(a).toMatchObject({ status: 'cocok', harga: 31.5 * jt, target: 63 * jt, terkumpul: 62.85 * jt, diskon: 150_000 })

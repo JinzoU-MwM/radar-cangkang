@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { gabungKeberangkatan, lembarGabung, invoiceGabung } from '../penggabungan.js'
+import { GABUNG, gabungKeberangkatan, lembarGabung, invoiceGabung } from '../penggabungan.js'
 import { barisExcel } from '../rekeningKoran.js'
 
 // Data fiktif: dua bank, satu nama membayar di beberapa bulan (rows keberangkatan dikelompokkan per nama).
@@ -32,5 +32,17 @@ describe('keluaran sampling', () => {
     const info = barisExcel({ pendapatan: { rows }, hpp: { rows: [] }, beban: null })[0].baris.flat().join('\n')
     expect(info).toMatch(/beban usaha tidak dipakai/)
     expect(info).not.toMatch(/beban usaha tanpa minimal/)
+  })
+})
+
+describe('diskon per pax 0', () => {
+  it('transaksi berjumlah pas pax x harga, tanpa diskon dan tanpa pecahan', () => {
+    const nom = [12_345_000, 20_000_000, 17_655_000, 30_000_000, 25_000_000, 41_250_000, 8_750_000, 15_000_000]
+    const trx = nom.map((n, i) => ({ id: i, tgl: `${String(i + 1).padStart(2, '0')}/01/2025`, nominal: n, ket: `Transfer Dari Fiktif ${i}`, bank: 'BRI 1111', judulBank: 'BRI 1111', sheet: 'Pendapatan BRI 1111', kategori: 'perorangan', nama: `Fiktif${i}` }))
+    const [h] = gabungKeberangkatan(trx, [{ tgl: '20/02/2025', pax: 4 }], { ...GABUNG, hargaAwal: 35_000_000, hargaMin: 29_000_000, diskonPax: 0, acak: 0 })
+    expect(h.status).toBe('cocok')
+    expect(h.diskon).toBe(0)
+    expect(h.rows.reduce((s, r) => s + r.nominal, 0)).toBe(h.target)
+    expect(h.target % 500_000).toBe(0)
   })
 })

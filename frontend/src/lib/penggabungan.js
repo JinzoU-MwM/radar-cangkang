@@ -383,9 +383,24 @@ export function gabungKeberangkatan(trx, rekapMentah, opsi = {}) {
         // Diskon dasar pax x diskon per pax; sisa yang tidak tertutup transaksi (paling banyak sebesar diskon dasar,
         // atau 0,5% target bila diskon per pax 0) ikut jadi diskon.
         const target = pax * harga, dasarDiskon = pax * Math.max(0, Number(o.diskonPax) || 0)
-        const sasaran = target - dasarDiskon, toleransi = dasarDiskon || target * 0.005
+        // Diskon per pax 0: tanpa diskon sama sekali, transaksi harus berjumlah pas pax x harga (subset sum per nama;
+        // permintaan tim 16 Des 2026). Selain itu sisa yang tidak tertutup boleh jadi diskon seperti biasa.
+        const pas = dasarDiskon === 0
+        const sasaran = target - dasarDiskon, toleransi = pas ? 0 : dasarDiskon || target * 0.005
         if (tersedia < sasaran - toleransi) continue
-        const rows = (berulang ? pilihBerulangDulu(satukan, sasaran, tingkat) : pilihMendekati(satukan, sasaran)).flatMap(u => u.rows)
+        let rows
+        if (pas) {
+          if (!berulang) continue
+          // Per transaksi (bukan per nama) supaya jumlah pas lebih mudah ditemukan; sisa transaksi nama itu tidak dipakai.
+          // Dicoba dari nama berulang yang utuh saja, lalu ditambah nama satu transaksi, lalu semua.
+          for (const lv of [0, 1, Infinity]) {
+            const kumpul = satukan.filter(u => tingkat(u) <= lv).flatMap(u => u.rows)
+            if (kumpul.reduce((x, r) => x + r.nominal, 0) < sasaran) continue
+            const j = jangkauan(kumpul, [1_000_000, 500_000, 100_000, 50_000, 10_000, 1_000], sasaran, (a, b) => b.nominal - a.nominal || hariKe(a.tgl) - hariKe(b.tgl), true)
+            if (j.ada(sasaran)) { rows = j.ambil(sasaran); break }
+          }
+          if (!rows) continue
+        } else rows = (berulang ? pilihBerulangDulu(satukan, sasaran, tingkat) : pilihMendekati(satukan, sasaran)).flatMap(u => u.rows)
         const terkumpul = rows.reduce((s, r) => s + r.nominal, 0)
         if (sasaran - terkumpul <= toleransi) { cocok = { harga, target, terkumpul, rows }; break }
       }
@@ -736,8 +751,8 @@ export function lembarGabung(hasil, trx, opsi = {}) {
     ...(adaHpp ? [{ v: cocok.reduce((s, h) => s + (h.hpp?.total || 0), 0), s: 4 }, '', '', ''] : [])])
   const info = [[tebal('HASIL PENGGABUNGAN KEBERANGKATAN DAN MUTASI')],
     [o.acak
-      ? `Harga per pax acak per keberangkatan antara ${rupiah(o.hargaMin)} dan ${rupiah(o.hargaAwal)} (berbeda dari keberangkatan sebelumnya dan sebulan), turun ${rupiah(o.langkah)} bila dana kurang; diskon ${rupiah(o.diskonPax)} per pax (ditambah sisa yang tidak tertutup transaksi, paling banyak sebesar itu lagi).`
-      : `Harga per pax dicoba dari ${rupiah(o.hargaAwal)} turun ${rupiah(o.langkah)} sampai ${rupiah(o.hargaMin)}; diskon ${rupiah(o.diskonPax)} per pax (ditambah sisa yang tidak tertutup transaksi, paling banyak sebesar itu lagi).`],
+      ? `Harga per pax acak per keberangkatan antara ${rupiah(o.hargaMin)} dan ${rupiah(o.hargaAwal)} (berbeda dari keberangkatan sebelumnya dan sebulan), turun ${rupiah(o.langkah)} bila dana kurang; ${Number(o.diskonPax) ? `diskon ${rupiah(o.diskonPax)} per pax (ditambah sisa yang tidak tertutup transaksi, paling banyak sebesar itu lagi).` : 'tanpa diskon: transaksi dipilih yang jumlahnya pas pax x harga.'}`
+      : `Harga per pax dicoba dari ${rupiah(o.hargaAwal)} turun ${rupiah(o.langkah)} sampai ${rupiah(o.hargaMin)}; ${Number(o.diskonPax) ? `diskon ${rupiah(o.diskonPax)} per pax (ditambah sisa yang tidak tertutup transaksi, paling banyak sebesar itu lagi).` : 'tanpa diskon: transaksi dipilih yang jumlahnya pas pax x harga.'}`],
     [`Transaksi dipakai dari ${o.rentangHari} hari sampai ${o.hariSebelum} hari sebelum keberangkatan; satu transaksi hanya untuk satu keberangkatan.`],
     ['Keberangkatan yang dananya tidak cukup tetap dicatat (TIDAK CUKUP) dan transaksinya ikut diwarnai, tidak dilanjutkan ke invoice.'],
     [`Warna sel ${J.kolom} di sheet bank = keberangkatan yang memakai transaksi itu (lihat kotak di kanan sheet bank pertama dan sheet Rekap).`]]
@@ -778,10 +793,13 @@ export const namaBulan = i => `${BULAN[i % 12]} ${Math.floor(i / 12)}`
 // Supaya cepat untuk data besar (ratusan transaksi, miliaran rupiah): satuan dipilih sebesar mungkin dari `satuan`
 // selama masih mencakup >= 85% transaksi, dan hanya JANGKAU_MAKS transaksi terbesar yang dipakai.
 const JANGKAU_MAKS = 60
-function jangkauan(semua, satuan, batas, urut = (a, b) => b.nominal - a.nominal) {
+// luas: jumlah transaksi yang dipakai menyesuaikan ukuran tabel (paling banyak 400), untuk pencarian jumlah pas dari
+// banyak transaksi kecil.
+function jangkauan(semua, satuan, batas, urut = (a, b) => b.nominal - a.nominal, luas = false) {
   const bulatRp = r => Math.round(r.nominal)
   const unit = satuan.find(u => semua.filter(r => bulatRp(r) % u === 0).length >= semua.length * 0.85) || satuan[satuan.length - 1]
-  const pakai = semua.filter(r => bulatRp(r) % unit === 0 && r.nominal <= batas).sort(urut).slice(0, JANGKAU_MAKS)
+  const maks = luas ? Math.max(JANGKAU_MAKS, Math.min(400, Math.floor(3e7 / Math.max(1, batas / unit)))) : JANGKAU_MAKS
+  const pakai = semua.filter(r => bulatRp(r) % unit === 0 && r.nominal <= batas).sort(urut).slice(0, maks)
   const rows = pakai
   const w = rows.map(r => Math.round(r.nominal) / unit)
   const cap = Math.max(0, Math.min(w.reduce((s, x) => s + x, 0), Math.floor(batas / unit)))
