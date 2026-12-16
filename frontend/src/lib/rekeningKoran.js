@@ -259,16 +259,23 @@ export const trxDariBaris = (baris, opsi) => bacaRekening(baris, opsi).trx
 
 // Total mutasi yang tercetak di rekening koran (mis. "MUTASI CR : 1,000.00", "Total Transaksi Kredit 1.000,00").
 const TOTAL_RX = /(?:TOTAL\s+(?:TRANSAKSI\s+|MUTASI\s+)?|MUTASI\s+|JUMLAH\s+)(KREDIT|CREDIT|CR|DEBET|DEBIT|DB)\b\s*(?:\([^)]*\)\s*)?:?\s*(?:RP\.?\s*)?([\d.,]{4,})/gi
-function catatSaldo(text, info) {
+function catatSaldo(text, info, adaTrx = false) {
   const a = nominalDi(text)
   if (!a.length) return null
   const awal = /AWAL|PEMBUKAAN|OPENING|BEGINNING/i.test(text), akhir = /AKHIR|PENUTUP|CLOSING/i.test(text)
+  // Kop tiap halaman yang mengulang saldo awal (Muamalat: "Saldo Awal : 0.00" di setiap halaman) sesudah transaksi
+  // terbaca: bukan saldo akhir, dan saldo berjalan tidak diulang.
+  if (awal && !akhir && adaTrx && info.saldoAwal != null && Math.abs(a[0].v - info.saldoAwal) < 0.005) return null
   // Kop yang salah tulis dua kali "saldo awal" (per tanggal awal dan per tanggal akhir periode): yang kedua saldo akhir.
   if (awal && info.saldoAwal != null && !akhir && info.saldoAkhir == null) { info.saldoAkhir = a.at(-1).v; return null }
   if (awal && info.saldoAwal == null) info.saldoAwal = a[0].v
   // Saldo akhir pertama (kop) dipakai: total di kop dihitung sampai tanggal saldo itu, padahal isi rekening bisa lebih
   // panjang (saldo akhir di kaki halaman terakhir).
-  if (akhir && info.saldoAkhir == null) info.saldoAkhir = a.at(-1).v
+  // Ringkasan sebaris ("Saldo Akhir : 1,464,070.46  Saldo Float : 0.00  Saldo Rata-rata : 1,479,069.83"): angka
+  // sesudah label saldo akhir, bukan angka terakhir.
+  const label = /AKHIR|PENUTUP|CLOSING/i.exec(text)
+  const sebaris = label && /SALDO\s*\S*\s*:?\s*[\d.,]+\s+SALDO/i.test(text) && a.find(x => x.i > label.index)
+  if (akhir && info.saldoAkhir == null) info.saldoAkhir = (sebaris || a.at(-1)).v
   return awal ? a[0].v : null
 }
 
@@ -322,7 +329,7 @@ export function bacaRekening(baris, { tahun = null } = {}) {
         else { info.totalD = v; jumlah.D += v }
       }
       if (BUKAN_TRX_RX.test(text)) {
-        const v = catatSaldo(text, info)
+        const v = catatSaldo(text, info, out.length > 0 || !!cur)
         if (v != null) saldo = v
         continue
       }
@@ -343,7 +350,7 @@ export function bacaRekening(baris, { tahun = null } = {}) {
     tutup()
     const sisa = text.slice(tg.panjang).replace(/^\s*\d{1,2}[/.-]\d{1,2}(?:[/.-]\d{2,4})?\s/, ' ')   // tanggal valuta
     if (BUKAN_TRX_RX.test(sisa)) {
-      const v = catatSaldo(sisa, info)
+      const v = catatSaldo(sisa, info, out.length > 0)
       if (v != null) saldo = v
       continue
     }
@@ -384,8 +391,10 @@ export function bacaRekening(baris, { tahun = null } = {}) {
       else if (/-\s*Rp\.?\s*$/i.test(depan)) t.arah = 'D'
     } else t.nominal = a[0].v
     if (!t.arah && t.saldo != null && saldo != null && t.nominal != null) {
-      if (Math.abs(saldo - t.nominal - t.saldo) < 1) t.arah = 'D'
-      else if (Math.abs(saldo + t.nominal - t.saldo) < 1) t.arah = 'K'
+      // Toleransi Rp1 untuk salah baca OCR; nominal di bawah Rp1 (bagi hasil giro Rp0,31) cocok ke dua arah, jadi
+      // dipilih yang selisihnya paling kecil.
+      const d = Math.abs(saldo - t.nominal - t.saldo), k = Math.abs(saldo + t.nominal - t.saldo)
+      if (Math.min(d, k) < 1) t.arah = d <= k ? 'D' : 'K'
     }
     if (t.saldo != null) saldo = t.saldo
     else if (saldo != null && t.arah && t.nominal != null) {

@@ -263,6 +263,25 @@ describe('periksaRekening (kesinambungan saldo)', () => {
     expect(trx).toHaveLength(3)
     expect(info).toEqual({ saldoAwal: 10e6, saldoAkhir: 20e6, totalK: 13e6, totalD: 3e6 })
   })
+  it('Muamalat: saldo awal diulang tiap halaman, bagi hasil di bawah Rp1, ringkasan sebaris', () => {
+    // Rekaan berformat Muamalat: kolom Dr/Cr di depan nominal, kop "Saldo Awal : 0.00" dicetak ulang di halaman 2.
+    const MUA = [
+      'Saldo Awal  :  0.00',
+      '02-02-2025  02-02-25  446  TRANSFER DARI PT ALFA  C  20,000,000.00  20,000,000.00',
+      '15-02-2025  15-02-25  311  BY MATERAI  D  10,000.00  19,990,000.00',
+      '28-02-2025  01-03-25  G21  PROFIT GIRO  C  0.31  19,990,000.31',
+      'Saldo Awal  :  0.00',
+      '31-03-2025  31-03-25  G21  PROFIT GIRO  C  5.23  19,990,005.54',
+      '31-03-2025  31-03-25  H00  BIAYA ADM  D  15,000.00  19,975,005.54',
+      'Total Debet  :  25,000.00',
+      'Total Kredit  :  20,000,005.54',
+      'Saldo Akhir  :  19,975,005.54  Saldo Float  :  0.00  Saldo Rata-rata  :  19,980,000.00',
+    ]
+    const { trx, info } = bacaRekening(MUA, { tahun: 2025 })
+    expect(info).toMatchObject({ saldoAwal: 0, saldoAkhir: 19_975_005.54 })
+    expect(trx.map(t => t.arah)).toEqual(['K', 'D', 'K', 'K', 'D'])
+    expect(periksaRekening(trx, info).cek.every(c => c.ok)).toBe(true)
+  })
   it('semua nyambung: COCOK', () => {
     const { trx, info } = bacaRekening(RK, { tahun: 2025 })
     const p = periksaRekening(trx, info)
