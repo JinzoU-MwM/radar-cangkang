@@ -46,3 +46,13 @@ describe('diskon per pax 0', () => {
     expect(h.target % 500_000).toBe(0)
   })
 })
+
+describe('saran tanpa diskon', () => {
+  it('tidak ada kombinasi pas: disarankan harga lebih rendah atau pax lebih sedikit', () => {
+    const nom = [27_000_000, 27_000_000, 27_000_000, 27_000_000]
+    const trx = nom.map((n, i) => ({ id: i, tgl: `0${i + 1}/01/2025`, nominal: n, ket: `Transfer Dari Fiktif ${i}`, bank: 'BRI 1111', judulBank: 'BRI 1111', sheet: 'Pendapatan BRI 1111', kategori: 'perorangan', nama: `Fiktif${i}` }))
+    const [h] = gabungKeberangkatan(trx, [{ tgl: '20/02/2025', pax: 4 }], { ...GABUNG, hargaAwal: 35_000_000, hargaMin: 29_000_000, diskonPax: 0, acak: 0 })
+    expect(h.status).toBe('kurang')
+    expect(h.saran).toEqual({ harga: 27_000_000, pax: 0, hargaPax: 0 })
+  })
+})
