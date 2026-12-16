@@ -1924,7 +1924,7 @@ function susunTerbaik(P0, H0, opsi0) {
     h.keberangkatan.forEach((k, i) => { k.kunci = `${k.bulan}-k${i}` })
     if (h.capai && h.target) { if (h.capai.pendapatan !== null) h.capai.pendapatan = h.total.pendapatan >= h.target.pendapatan; if (h.capai.hpp !== null) h.capai.hpp = h.total.hpp >= h.target.hpp }
   }
-  for (const h of manual ? [] : hasil) sebulanDua(h, opsi0)
+  for (const h of manual ? [] : hasil) (opsi0.paxMinWajib ? paxMinimalWajib : sebulanDua)(h, opsi0)
   const nilai = h => h.total.pendapatan + h.total.hpp
   const capai = h => (h.capai.pendapatan !== false ? 1 : 0) + (h.capai.hpp !== false ? 1 : 0)
   return hasil.map(h => ({ h, c: capai(h), b: bolong(h, true), v: nilai(h) })).sort((x, y) => y.c - x.c || x.b - y.b || y.v - x.v)[0].h
@@ -1932,16 +1932,44 @@ function susunTerbaik(P0, H0, opsi0) {
 // Satu bulan paling banyak 2 keberangkatan, di awal dan akhir bulan (keputusan tim 15 Des 2026). Bulan yang lebih
 // dari 2 digabung dua keberangkatan terkecil yang hasil gabungannya tetap memenuhi aturan pax (HPP/pax, harga, diskon,
 // margin 2–3 jt/pax); bila tidak ada yang bisa digabung, keberangkatan terkecil tidak dipakai.
-export function sebulanDua(h, opsi = {}) {
-  const a = { ...PAX, ...opsi }, kh = a.kelipatanHarga
-  const sah = (p, hTot) => {
-    for (let n = Math.max(1, Math.ceil(hTot / a.hppMaks)); n * a.hppMin <= hTot; n++)
-      for (let hg = Math.ceil(p / n / kh) * kh; n * hg - p <= a.diskonMaks; hg += kh) {
-        const m = (p - hTot) / n
-        if (hg >= a.hargaMin && hg <= a.hargaMaks && m >= a.selisih && m <= a.selisihMaks) return { n, h: hg, diskon: n * hg - p }
-      }
-    return null
+// Pax, harga, dan diskon untuk gabungan pendapatan p dan HPP hTot yang memenuhi aturan pax; null bila tidak ada.
+function sahGabung(a, p, hTot, nMin = 1) {
+  const kh = a.kelipatanHarga
+  for (let n = Math.max(nMin, Math.ceil(hTot / a.hppMaks)); n * a.hppMin <= hTot; n++)
+    for (let hg = Math.ceil(p / n / kh) * kh; n * hg - p <= a.diskonMaks; hg += kh) {
+      const m = (p - hTot) / n
+      if (hg >= a.hargaMin && hg <= a.hargaMaks && m >= a.selisih && m <= a.selisihMaks) return { n, h: hg, diskon: n * hg - p }
+    }
+  return null
+}
+// Dua keberangkatan digabung ke tanggal yang lebih akhir.
+function gabungDua(x, y, c) {
+  const akhir = hariKe(x.tanggal) >= hariKe(y.tanggal) ? x : y, P = x.totalPendapatan + y.totalPendapatan, H = x.totalHpp + y.totalHpp
+  return { ...akhir, pax: c.n, harga: c.h, diskon: c.diskon, hppPax: Math.round(H / c.n), totalPendapatan: P, totalHpp: H,
+    pendapatan: [...x.pendapatan, ...y.pendapatan].sort((p, q) => hariKe(p.tgl) - hariKe(q.tgl)), hpp: [...x.hpp, ...y.hpp].sort((p, q) => hariKe(p.tgl) - hariKe(q.tgl)),
+    agen: [...new Set([x.agen, y.agen].filter(Boolean).join(', ').split(', '))].join(', '), tanpaPendapatan: false }
+}
+// Pilihan "pax minimal wajib": keberangkatan di bawah paxMin digabung ke keberangkatan terdekat yang gabungannya
+// memenuhi aturan pax; bila tidak ada, tidak dipakai.
+export function paxMinimalWajib(h, opsi = {}) {
+  const a = { ...PAX, ...opsi }, L = h.keberangkatan, nMin = Math.max(1, Number(a.paxMin) || 1)
+  for (let ulang = 0; ulang < 200; ulang++) {
+    const kecil = L.filter(k => k.pax < nMin && !k.dariRemark).sort((p, q) => p.pax - q.pax)[0]
+    if (!kecil) break
+    const calon = L.filter(k => k !== kecil && !k.dariRemark).sort((p, q) => Math.abs(hariKe(p.tanggal) - hariKe(kecil.tanggal)) - Math.abs(hariKe(q.tanggal) - hariKe(kecil.tanggal)))
+    let g = null
+    for (const y of calon) {
+      const c = sahGabung(a, kecil.totalPendapatan + y.totalPendapatan, kecil.totalHpp + y.totalHpp)
+      if (c) { g = { y, c }; break }
+    }
+    L.splice(L.indexOf(kecil), 1)
+    if (g) { L.splice(L.indexOf(g.y), 1); L.push(gabungDua(kecil, g.y, g.c)) }
   }
+  return sebulanDua(h, opsi)
+}
+export function sebulanDua(h, opsi = {}) {
+  const a = { ...PAX, ...opsi }
+  const sah = (p, hTot) => sahGabung(a, p, hTot)
   const kerja = n => { const w = new Date(n * 864e5).getUTCDay(); return w !== 0 && w !== 6 }
   const batas = k => Math.max(...[...k.hpp, ...(k.pendapatan || [])].map(r => hariKe(r.tgl)))
   const label = k => { const [dd, mm, yy] = k.tanggal.split('/').map(Number); k.nama = `${String(dd).padStart(2, '0')} ${BULAN[mm - 1]} ${yy}` }
@@ -1959,10 +1987,7 @@ export function sebulanDua(h, opsi = {}) {
       if (c && (!pilih || P + H < pilih.P + pilih.H)) pilih = { x, y, P, H, c }
     }
     if (pilih) {
-      const { x, y, P, H, c } = pilih, akhir = hariKe(x.tanggal) >= hariKe(y.tanggal) ? x : y
-      const g = { ...akhir, pax: c.n, harga: c.h, diskon: c.diskon, hppPax: Math.round(H / c.n), totalPendapatan: P, totalHpp: H,
-        pendapatan: [...x.pendapatan, ...y.pendapatan].sort((p, q) => hariKe(p.tgl) - hariKe(q.tgl)), hpp: [...x.hpp, ...y.hpp].sort((p, q) => hariKe(p.tgl) - hariKe(q.tgl)),
-        agen: [...new Set([x.agen, y.agen].filter(Boolean).join(', ').split(', '))].join(', '), tanpaPendapatan: false }
+      const { x, y, c } = pilih, g = gabungDua(x, y, c)
       L.splice(L.indexOf(x), 1); L.splice(L.indexOf(y), 1); L.push(g)
     } else {
       const kecil = penuh.filter(k => !k.dariRemark).sort((p, q) => p.totalPendapatan + p.totalHpp - q.totalPendapatan - q.totalHpp)[0] || penuh[0]

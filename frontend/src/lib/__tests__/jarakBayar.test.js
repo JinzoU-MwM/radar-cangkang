@@ -150,3 +150,19 @@ describe('satu bulan paling banyak 2 keberangkatan (data fiktif)', () => {
     }
   })
 })
+
+describe('pax minimal wajib (data fiktif)', () => {
+  it('keberangkatan di bawah pax minimal digabung ke yang terdekat', async () => {
+    const { paxMinimalWajib } = await import('../penggabungan.js')
+    const r = (tgl, nama, nominal) => ({ tgl, nama, nominal })
+    const k = (tanggal, p, h, pax, harga) => ({ tanggal, nama: tanggal, bulan: tanggal.slice(3), pax, harga, diskon: pax * harga - p,
+      totalPendapatan: p, totalHpp: h, pendapatan: [r('10/08/2025', 'Fiktif P' + tanggal, p)], hpp: [r('15/08/2025', 'Fiktif H' + tanggal, h)] })
+    const h = { keberangkatan: [k('30/09/2025', 93_000_000, 85_500_000, 3, 31_000_000), k('31/10/2025', 620_000_000, 570_000_000, 20, 31_000_000)],
+      total: { pendapatan: 0, hpp: 0 } }
+    paxMinimalWajib(h, { paxMin: 10 })
+    expect(h.keberangkatan.length).toBe(1)
+    expect(h.keberangkatan[0].tanggal).toBe('31/10/2025')
+    expect(h.keberangkatan[0].pax).toBeGreaterThanOrEqual(10)
+    expect(h.total.pendapatan).toBe(713_000_000)
+  })
+})
