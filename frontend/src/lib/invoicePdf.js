@@ -1,7 +1,7 @@
 // PDF invoice: A4 tegak, tepat satu halaman per invoice dari susunInvoice, berapa pun banyaknya note pembayaran (note
 // dibagi ke beberapa kolom dan dirapatkan supaya muat). Bagian atas halaman (isian.ruangAtas mm, bawaan 40) dibiarkan
 // kosong untuk kertas berkop, atau diisi gambar kop surat yang diunggah (isian.kop).
-// Tema mengatur warna, tata letak mengatur susunan kepala invoice; isinya sama: judul, tanggal, nomor, tagihan ke,
+// Tema mengatur warna, tata letak mengatur susunan kepala, tabel, note, total, dan hiasan; isinya sama: judul, tanggal, nomor, tagihan ke,
 // rincian, note pembayaran, sub total, diskon, total pembayaran, lalu Hormat kami.
 // Dibuat di browser dengan jsPDF; tidak ada data yang dikirim ke server.
 import { isiTemplat } from './invoiceTemplat.js'
@@ -32,15 +32,20 @@ export const TEMA = [
 export const temaUntuk = (pilih, i) => (pilih === 'acak' ? TEMA[i % TEMA.length] : TEMA.find(t => t.k === pilih) || TEMA[0])
 // Tata letak kepala invoice. kepala: gaya kepala tabel ('garis' atau 'blok'); total: kotak total diisi warna ('isi')
 // atau bergaris ('garis'). Pilihan 'acak' bergiliran per invoice.
+// Selain kepala, tiap tata letak berbeda di: rincian ('garis', 'blok', 'kisi' = tabel bergaris kotak), note
+// ('polos', 'zebra' = baris berselang warna, 'kotak' = berjudul pita warna dan berbingkai, 'kisi', 'renggang' = tanpa
+// garis), ringkasan total ('isi', 'garis', 'kotak' = berbingkai, 'lebar' = pita total selebar halaman), tanda tangan
+// ('biasa', 'garis' = garis di atas nama), dan hiasan halaman ('sisi', 'bawah', 'sudut', 'bingkai'; tidak dipakai
+// bila ada kop surat).
 export const TATA = [
-  { k: 'klasik', nama: 'Klasik', kepala: 'garis', total: 'isi' },
-  { k: 'tengah', nama: 'Judul tengah', kepala: 'blok', total: 'isi' },
-  { k: 'pita', nama: 'Pita warna', kepala: 'blok', total: 'isi' },
-  { k: 'kolom', nama: 'Dua kolom', kepala: 'garis', total: 'garis' },
-  { k: 'travel', nama: 'Invoice travel (kotak tagihan dan detail)', kepala: 'blok', total: 'isi' },
-  { k: 'faktur', nama: 'Faktur (kotak bergaris)', kepala: 'blok', total: 'garis' },
-  { k: 'kepala', nama: 'Kepala berwarna penuh', kepala: 'blok', total: 'isi' },
-  { k: 'minimal', nama: 'Minimalis garis tipis', kepala: 'garis', total: 'garis' },
+  { k: 'klasik', nama: 'Klasik', kepala: 'garis', total: 'isi', note: 'polos', ttd: 'biasa', hiasan: '' },
+  { k: 'tengah', nama: 'Judul tengah', kepala: 'blok', total: 'kotak', note: 'zebra', ttd: 'garis', hiasan: 'bingkai' },
+  { k: 'pita', nama: 'Pita warna', kepala: 'blok', total: 'isi', note: 'polos', ttd: 'biasa', hiasan: 'sisi' },
+  { k: 'kolom', nama: 'Dua kolom', kepala: 'garis', total: 'garis', note: 'kotak', ttd: 'garis', hiasan: '' },
+  { k: 'travel', nama: 'Invoice travel (kotak tagihan dan detail)', kepala: 'blok', total: 'lebar', note: 'kotak', ttd: 'biasa', hiasan: 'bawah' },
+  { k: 'faktur', nama: 'Faktur (kotak bergaris)', kepala: 'kisi', total: 'kotak', note: 'kisi', ttd: 'garis', hiasan: '' },
+  { k: 'kepala', nama: 'Kepala berwarna penuh', kepala: 'blok', total: 'lebar', note: 'zebra', ttd: 'biasa', hiasan: 'sudut' },
+  { k: 'minimal', nama: 'Minimalis garis tipis', kepala: 'garis', total: 'garis', note: 'renggang', ttd: 'garis', hiasan: '' },
 ]
 export const tataUntuk = (pilih, i) => (pilih === 'acak' ? TATA[i % TATA.length] : TATA.find(t => t.k === pilih) || TATA[0])
 export const rp = v => 'Rp ' + Math.round(Number(v) || 0).toLocaleString('id-ID')
@@ -421,7 +426,15 @@ function kepalaInvoice(doc, inv, judul, y, t, L) {
 }
 
 function halaman(doc, inv, isian, y0, t, L, bawah = BAWAH) {
-  const AKSEN = t.aksen
+  const AKSEN = t.aksen, LEMBUT = t.lembut
+  // Hiasan halaman (di belakang isi), tidak dipakai bila ada kop surat.
+  if (!isian.kop) {
+    doc.setFillColor(...AKSEN); doc.setDrawColor(...AKSEN)
+    if (L.hiasan === 'sisi') doc.rect(0, 0, 6, H, 'F')
+    if (L.hiasan === 'bawah') { doc.rect(0, H - 7, W, 7, 'F'); doc.setFillColor(...LEMBUT); doc.rect(0, H - 9, W, 2, 'F') }
+    if (L.hiasan === 'sudut') { doc.triangle(W - 34, 0, W, 0, W, 34, 'F'); doc.setFillColor(...LEMBUT); doc.triangle(0, H - 26, 0, H, 26, H, 'F') }
+    if (L.hiasan === 'bingkai') { doc.setLineWidth(0.8); doc.rect(7, 7, W - 14, H - 14); doc.setLineWidth(0.2); doc.rect(9, 9, W - 18, H - 18) }
+  }
   let y = kepalaInvoice(doc, inv, (isian.judul || 'INVOICE').toUpperCase(), y0, t, L)
 
   // Rincian: NO, KETERANGAN, PAX, HARGA SATUAN, TOTAL.
@@ -434,10 +447,15 @@ function halaman(doc, inv, isian, y0, t, L, bawah = BAWAH) {
   const xPax = Math.min(X(120), xHarga - lebarHarga - 6)
   const kol = [{ t: 'NO', x: KIRI + 2, a: 'left' }, { t: 'KETERANGAN', x: KIRI + 12, a: 'left' }, { t: 'PAX', x: xPax, a: 'center' },
     { t: 'HARGA SATUAN', x: xHarga, a: 'right' }, { t: 'TOTAL', x: KANAN - 2, a: 'right' }]
+  const yTabel = y - 5
   if (L.kepala === 'blok') {
     doc.setFillColor(...AKSEN)
     doc.rect(KIRI, y - 5, LEBAR, 8, 'F')
     kol.forEach(k => teks(doc, k.t, k.x, y, { size: 8.5, bold: true, color: PUTIH, align: k.a }))
+  } else if (L.kepala === 'kisi') {
+    doc.setFillColor(...LEMBUT)
+    doc.rect(KIRI, y - 5, LEBAR, 8, 'F')
+    kol.forEach(k => teks(doc, k.t, k.x, y, { size: 8.5, bold: true, color: AKSEN, align: k.a }))
   } else {
     kol.forEach(k => teks(doc, k.t, k.x, y, { size: 8.5, bold: true, color: AKSEN, align: k.a }))
     doc.setDrawColor(...AKSEN)
@@ -457,6 +475,15 @@ function halaman(doc, inv, isian, y0, t, L, bawah = BAWAH) {
   doc.setDrawColor(...GARIS)
   doc.setLineWidth(0.3)
   doc.line(KIRI, y, KANAN, y)
+  if (L.kepala === 'kisi') {
+    // Tabel bergaris kotak: bingkai dan garis antarkolom.
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10)
+    const wTotal = Math.max(doc.getTextWidth(rp(inv.subtotal)), 22)
+    doc.setDrawColor(...AKSEN); doc.setLineWidth(0.4)
+    doc.rect(KIRI, yTabel, LEBAR, y - yTabel)
+    doc.line(KIRI, yTabel + 8, KANAN, yTabel + 8)
+    for (const x of [KIRI + 9, xPax - 9, xHarga - lebarHarga - 4, KANAN - wTotal - 5]) doc.line(x, yTabel, x, y)
+  }
 
   // Urutan ke bawah: note pembayaran, lalu sub total, diskon, total pembayaran, lalu "Hormat kami," dengan ruang tanda
   // tangan/stempel dan nama. Semua dalam satu halaman: note dibagi kolom dan dirapatkan sesuai sisa ruang.
@@ -465,23 +492,42 @@ function halaman(doc, inv, isian, y0, t, L, bawah = BAWAH) {
   y += 8
   const note = gabungNote(inv.bayar)
   if (note.length) {
-    const a = aturNote(note.length, bawah - BLOK - 4 - y, isian.maksHuruf ?? 9.5)
+    const tambah = L.note === 'kotak' ? 5 : 0
+    const a = aturNote(note.length, bawah - BLOK - 4 - tambah - y, isian.maksHuruf ?? 9.5)
     if (CATAT) CATAT.push(a.huruf)
     const jarak = 4
     const lebarKol = a.kolom === 1 ? 88 : (LEBAR - (a.kolom - 1) * jarak) / a.kolom
     const perKol = Math.ceil(note.length / a.kolom)
-    teks(doc, 'NOTE PEMBAYARAN', KIRI, y, { size: 8.5, bold: true, color: ABU })
-    y += 2
-    doc.setDrawColor(...GARIS)
-    doc.setLineWidth(0.2)
     const total = note.reduce((s, b) => s + b.nominal, 0)
     const k = kolomNote(doc, note, lebarKol, a.huruf, total, 1, 1)
+    const lebarNote = (a.kolom - 1) * (lebarKol + jarak) + k.lebar
+    const g = garisNote(a.baris, a.huruf)
+    if (L.note === 'kotak') {
+      // Judul di pita warna selebar note, baris di dalam bingkai.
+      doc.setFillColor(...AKSEN)
+      doc.rect(KIRI, y - 4.5, lebarNote, 6.5, 'F')
+      teks(doc, 'NOTE PEMBAYARAN', KIRI + 2, y, { size: 8.5, bold: true, color: PUTIH })
+      const yBawahPita = y + 2
+      y += 1
+      doc.setDrawColor(...AKSEN); doc.setLineWidth(0.3)
+      doc.rect(KIRI, yBawahPita, lebarNote, (perKol + 1) * a.baris + 1.5)
+    } else {
+      teks(doc, 'NOTE PEMBAYARAN', KIRI, y, { size: 8.5, bold: true, color: L.note === 'polos' || L.note === 'renggang' ? ABU : AKSEN })
+      y += 2
+    }
+    doc.setDrawColor(...GARIS)
+    doc.setLineWidth(0.2)
+    if (L.note === 'kisi') {
+      doc.setDrawColor(...AKSEN); doc.setLineWidth(0.3)
+      for (let c = 0; c < a.kolom; c++) doc.rect(KIRI + c * (lebarKol + jarak), y + g, k.lebar, Math.min(perKol, note.length - c * perKol) * a.baris)
+      doc.setDrawColor(...GARIS); doc.setLineWidth(0.2)
+    }
     note.forEach((b, i) => {
       const x = KIRI + Math.floor(i / perKol) * (lebarKol + jarak)
       const yb = y + ((i % perKol) + 1) * a.baris
+      if (L.note === 'zebra' && i % 2 === 0) { doc.setFillColor(...LEMBUT); doc.rect(x, yb + g - a.baris, k.lebar, a.baris, 'F') }
       barisNote(doc, b, x, yb, k, a.huruf)
-      const g = garisNote(a.baris, a.huruf)
-      doc.line(x, yb + g, x + k.lebar, yb + g)
+      if (L.note !== 'zebra' && L.note !== 'renggang') doc.line(x, yb + g, x + k.lebar, yb + g)
     })
     // Total di bawah kolom terakhir, tepat sesudah baris terakhirnya; huruf sama dengan baris supaya tidak menimpa.
     const xt = KIRI + (a.kolom - 1) * (lebarKol + jarak), hurufTotal = a.huruf
@@ -514,8 +560,18 @@ function halaman(doc, inv, isian, y0, t, L, bawah = BAWAH) {
   teks(doc, '(Rp', xRpRingkas, y, { size: 9.5 })
   teks(doc, (nDiskon ? angkaRp(nDiskon) : '-') + ')', xKanan, y, { size: 9.5, align: 'right' })
   y += 4
-  const warnaTotal = L.total === 'garis' ? AKSEN : PUTIH
-  if (L.total === 'garis') {
+  const warnaTotal = L.total === 'garis' || L.total === 'kotak' ? AKSEN : PUTIH
+  if (L.total === 'kotak') {
+    // Ringkasan berbingkai, baris total berlatar lembut.
+    doc.setFillColor(...LEMBUT)
+    doc.rect(xL - 3, y, KANAN - xL + 3, 10, 'F')
+    doc.setDrawColor(...AKSEN); doc.setLineWidth(0.5)
+    doc.rect(xL - 3, y - 17, KANAN - xL + 3, 27)
+    doc.line(xL - 3, y, KANAN, y)
+  } else if (L.total === 'lebar') {
+    doc.setFillColor(...AKSEN)
+    doc.rect(KIRI, y, LEBAR, 10, 'F')
+  } else if (L.total === 'garis') {
     doc.setDrawColor(...AKSEN)
     doc.setLineWidth(0.6)
     doc.line(xL - 3, y, KANAN, y)
@@ -540,6 +596,12 @@ function halaman(doc, inv, isian, y0, t, L, bawah = BAWAH) {
   // "Hormat kami," hanya tampil bila nama perusahaan diisi.
   if (String(isian.hormat || '').trim()) {
     teks(doc, 'Hormat kami,', KANAN - 2, y, { size: 10, bold: true, align: 'right' })
+    if (L.ttd === 'garis') {
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(10)
+      const w = Math.max(45, doc.getTextWidth(String(isian.hormat)) + 4)
+      doc.setDrawColor(...TINTA); doc.setLineWidth(0.3)
+      doc.line(KANAN - w, y + 17.5, KANAN, y + 17.5)
+    }
     teks(doc, isian.hormat, KANAN - 2, y + 22, { size: 10, bold: true, align: 'right' })
   }
 }
