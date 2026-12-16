@@ -415,7 +415,24 @@ export function gabungKeberangkatan(trx, rekapMentah, opsi = {}) {
     if (satu) for (const r of trx || []) if (!terpakai.has(r.id) && namaDipakai.has(kunci(r))) terpakai.add(r.id)
     const perBank = {}
     for (const r of rows) perBank[r.bank] = (perBank[r.bank] || 0) + r.nominal
-    if (!cocok) { const ada = rows.reduce((s, r) => s + r.nominal, 0); hasil.push({ ...dasar, status: 'kurang', rows, perBank, terkumpul: ada, tersedia, rataPax: ada / pax }); continue }
+    if (!cocok) {
+      const ada = rows.reduce((s, r) => s + r.nominal, 0)
+      // Diskon 0 tanpa kombinasi pas: saran harga terdekat di bawah harga terendah (paling jauh Rp10 juta) atau
+      // jumlah pax terdekat di rentang harga yang berjumlah pas, dari transaksi yang sama.
+      let saran = null
+      if (!(Number(o.diskonPax) > 0)) {
+        const kumpul = cara[cara.length - 1].flatMap(u => u.rows)
+        const j = jangkauan(kumpul, [1_000_000, 500_000, 100_000, 50_000, 10_000, 1_000], pax * o.hargaAwal, (a, b) => b.nominal - a.nominal || hariKe(a.tgl) - hariKe(b.tgl), true)
+        const langkah = o.langkah || 500_000
+        let harga = 0
+        for (let x = o.hargaMin - langkah; x >= Math.max(langkah, o.hargaMin - 10_000_000); x -= langkah) if (j.ada(pax * x)) { harga = x; break }
+        let paxSaran = 0, hargaPax = 0
+        for (let p = pax - 1; p >= 1 && !paxSaran; p--) for (let x = o.hargaAwal; x >= o.hargaMin; x -= langkah) if (j.ada(p * x)) { paxSaran = p; hargaPax = x; break }
+        if (harga || paxSaran) saran = { harga, pax: paxSaran, hargaPax }
+      }
+      hasil.push({ ...dasar, status: 'kurang', rows, perBank, terkumpul: ada, tersedia, rataPax: ada / pax, saran })
+      continue
+    }
     hargaSebelum = cocok.harga
     lantai = Math.max(lantai, ...rows.map(r => hariKe(r.tgl)))
     hargaBulan.set(bulan, [...(hargaBulan.get(bulan) || []), cocok.harga])
@@ -539,11 +556,19 @@ export function pesanPendapatan(c, jenis = 'pendapatan') {
 }
 
 export const STATUS = { cocok: 'cocok', kurang: 'TIDAK CUKUP', dilewati: 'dilewati' }
+// Saran untuk keberangkatan tanpa diskon yang tidak pas: harga terendah lebih rendah atau pax lebih sedikit.
+const saranTeks = x => {
+  if (!x) return ''
+  const a = []
+  if (x.harga) a.push(`harga terendah ${rupiah(x.harga)}`)
+  if (x.pax) a.push(`${x.pax} pax pada ${rupiah(x.hargaPax)}/pax`)
+  return `. Bisa pas dengan ${a.join(' atau ')}`
+}
 export function keteranganStatus(h, hargaMin = GABUNG.hargaMin) {
   if (h.status === 'cocok') return `${rupiah(h.harga)}/pax, diskon ${rupiah(h.diskon)}`
   if (h.status === 'kurang') return h.rataPax < hargaMin
-    ? `dana ${rupiah(h.tersedia)} (rata-rata ${rupiah(h.rataPax)}/pax) di bawah ${rupiah(hargaMin)}/pax, tidak dilanjutkan`
-    : `dana ${rupiah(h.tersedia)} cukup, tetapi tidak ada kombinasi transaksi yang pas dengan pax x harga, tidak dilanjutkan`
+    ? `dana ${rupiah(h.tersedia)} (rata-rata ${rupiah(h.rataPax)}/pax) di bawah ${rupiah(hargaMin)}/pax, tidak dilanjutkan${saranTeks(h.saran)}`
+    : `dana ${rupiah(h.tersedia)} cukup, tetapi tidak ada kombinasi transaksi yang pas dengan pax x harga, tidak dilanjutkan${saranTeks(h.saran)}`
   return 'tidak dihitung'
 }
 // Keterangan HPP versi 1 yang tidak cocok.

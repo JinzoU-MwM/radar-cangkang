@@ -17,11 +17,18 @@ import { invoiceDariExcel, invoiceDariKotak, invoiceDariExcelWarna, cekInvoiceRe
 const props = defineProps({ namaPt: { type: String, default: '' }, hasil: { type: Object, default: null }, kiriman: { type: Object, default: null }, dariGabung: { type: Array, default: () => [] }, mutasi: { type: Array, default: () => [] } })
 
 // Isian umum dan isian per invoice (nomor, tanggal, keterangan, pax, diskon).
-// Detail rekening disimpan di browser ini supaya tidak diketik ulang.
-const SIMPAN_REKENING = 'sampling-invoice-rekening'
+// Detail rekening dan pengaturan (judul, pola, mulai nomor, Hormat kami, ruang atas, tema, tata letak) disimpan di
+// browser ini supaya tidak diatur ulang tiap membuka halaman. Kop surat tidak disimpan (gambar besar).
+const SIMPAN_REKENING = 'sampling-invoice-rekening', SIMPAN_ISIAN = 'sampling-invoice-isian'
+const KUNCI_SIMPAN = ['judul', 'pola', 'mulai', 'hormat', 'ruangAtas', 'tema', 'tata']
+const tersimpan = (() => { try { const x = JSON.parse(localStorage.getItem(SIMPAN_ISIAN) || '{}'); return x && typeof x === 'object' ? x : {} } catch { return {} } })()
 const isian = reactive({ judul: 'INVOICE', pola: '{n}/RK/{bln}/{thn}', mulai: 1, hormat: '', rekening: (() => { try { return localStorage.getItem(SIMPAN_REKENING) || '' } catch { return '' } })(), ruangAtas: 40, tema: 'teal', tata: 'klasik', kop: null })
 // Hormat kami otomatis mengikuti Nama PT dari tab Rekening Koran selama pengguna belum mengisinya sendiri.
-let hormatManual = false
+let hormatManual = !!String(tersimpan.hormat || '').trim()
+for (const k of KUNCI_SIMPAN) if (tersimpan[k] != null && tersimpan[k] !== '') isian[k] = tersimpan[k]
+watch(() => KUNCI_SIMPAN.map(k => isian[k]), v => {
+  try { localStorage.setItem(SIMPAN_ISIAN, JSON.stringify(Object.fromEntries(KUNCI_SIMPAN.map((k, i) => [k, k === 'hormat' && !hormatManual ? '' : k === 'ruangAtas' && isian.kop ? (tersimpan.ruangAtas ?? 40) : v[i]])))) } catch { /* penyimpanan penuh: tetap dipakai */ }
+})
 watch(() => isian.rekening, v => { try { localStorage.setItem(SIMPAN_REKENING, v || '') } catch { /* penyimpanan penuh: tetap dipakai */ } })
 watch(() => props.namaPt, v => { if (!hormatManual && v) isian.hormat = v }, { immediate: true })
 // Kop surat (opsional): gambar (PNG/JPG/WEBP) atau PDF (halaman pertama). Dibaca otomatis (bacaKop):
@@ -98,6 +105,8 @@ function hapusKop() { isian.kop = null; isian.ruangAtas = 40 }
 // di sekitarnya, lalu ditulis ulang per invoice di tempat yang sama. Disimpan di browser ini saja (localStorage).
 const SIMPAN_TEMPLAT = 'radar.invoice.templat'
 const templatList = ref((() => { try { return JSON.parse(localStorage.getItem(SIMPAN_TEMPLAT) || '[]') } catch { return [] } })())
+// Tema unggahan tersimpan yang sudah dihapus: kembali ke tema bawaan.
+if (String(isian.tema).startsWith('u:') && !templatList.value.some(t => 'u:' + t.id === isian.tema)) isian.tema = 'teal'
 const templatErr = ref(''), templatProses = ref(false)
 const templatDipilih = computed(() => String(isian.tema).startsWith('u:') ? templatList.value.find(t => 'u:' + t.id === isian.tema) || null : null)
 const namaTema = i => templatDipilih.value ? templatDipilih.value.nama : temaUntuk(isian.tema, i).nama
