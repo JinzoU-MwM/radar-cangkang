@@ -20,6 +20,12 @@ export const TEMA = [
   { k: 'hijau', nama: 'Hijau', aksen: [21, 112, 74], lembut: [233, 245, 238] },
   { k: 'marun', nama: 'Marun', aksen: [128, 32, 48], lembut: [248, 236, 238] },
   { k: 'mono', nama: 'Hitam putih', aksen: [30, 30, 30], lembut: [240, 240, 240] },
+  { k: 'emas', nama: 'Emas', aksen: [146, 108, 24], lembut: [249, 244, 230] },
+  { k: 'ungu', nama: 'Ungu', aksen: [88, 52, 138], lembut: [242, 237, 249] },
+  { k: 'oranye', nama: 'Oranye', aksen: [196, 90, 20], lembut: [252, 240, 230] },
+  { k: 'tosca', nama: 'Hijau tosca', aksen: [0, 128, 118], lembut: [228, 245, 243] },
+  { k: 'abu', nama: 'Abu-abu modern', aksen: [70, 84, 102], lembut: [238, 241, 245] },
+  { k: 'cokelat', nama: 'Cokelat', aksen: [110, 72, 44], lembut: [246, 240, 234] },
 ]
 export const temaUntuk = (pilih, i) => (pilih === 'acak' ? TEMA[i % TEMA.length] : TEMA.find(t => t.k === pilih) || TEMA[0])
 // Tata letak kepala invoice. kepala: gaya kepala tabel ('garis' atau 'blok'); total: kotak total diisi warna ('isi')
@@ -29,6 +35,10 @@ export const TATA = [
   { k: 'tengah', nama: 'Judul tengah', kepala: 'blok', total: 'isi' },
   { k: 'pita', nama: 'Pita warna', kepala: 'blok', total: 'isi' },
   { k: 'kolom', nama: 'Dua kolom', kepala: 'garis', total: 'garis' },
+  { k: 'travel', nama: 'Invoice travel (kotak tagihan dan detail)', kepala: 'blok', total: 'isi' },
+  { k: 'faktur', nama: 'Faktur (kotak bergaris)', kepala: 'blok', total: 'garis' },
+  { k: 'kepala', nama: 'Kepala berwarna penuh', kepala: 'blok', total: 'isi' },
+  { k: 'minimal', nama: 'Minimalis garis tipis', kepala: 'garis', total: 'garis' },
 ]
 export const tataUntuk = (pilih, i) => (pilih === 'acak' ? TATA[i % TATA.length] : TATA.find(t => t.k === pilih) || TATA[0])
 export const rp = v => 'Rp ' + Math.round(Number(v) || 0).toLocaleString('id-ID')
@@ -342,6 +352,54 @@ function kepalaInvoice(doc, inv, judul, y, t, L) {
     doc.setLineWidth(0.3)
     doc.line(KIRI, y + 27, KANAN, y + 27)
     return y + 37
+  }
+  if (L.k === 'travel') {
+    // Gaya invoice biro perjalanan: judul di tengah bergaris, lalu kotak TAGIHAN KE dan DETAIL INVOICE berdampingan.
+    teks(doc, judul, W / 2, y + 8, { size: 22, bold: true, color: A, align: 'center' })
+    doc.setDrawColor(...A); doc.setLineWidth(0.8)
+    doc.line(W / 2 - 20, y + 11.5, W / 2 + 20, y + 11.5)
+    const yb = y + 17, h = 21, wKiri = LEBAR * 0.55 - 2, xKanan = KIRI + LEBAR * 0.55 + 2
+    for (const [x, w, label] of [[KIRI, wKiri, 'TAGIHAN KE'], [xKanan, KANAN - xKanan, 'DETAIL INVOICE']]) {
+      doc.setFillColor(...t.lembut); doc.rect(x, yb, w, 6, 'F')
+      doc.setDrawColor(...GARIS); doc.setLineWidth(0.3); doc.rect(x, yb, w, h, 'S')
+      teks(doc, label, x + 3, yb + 4.3, { size: 8, bold: true, color: A })
+    }
+    teksMuat(doc, String(inv.kepada || '').toUpperCase(), KIRI + 3, yb + 14.5, wKiri - 6, { size: 11, bold: true })
+    meta(doc, inv, yb + 11, ABU, TINTA, KANAN - 3)
+    return y + 48
+  }
+  if (L.k === 'faktur') {
+    // Faktur: judul di kiri, kotak bergaris tanggal dan nomor di kanan, kotak bergaris TAGIHAN KE di bawahnya.
+    teks(doc, judul, KIRI, y + 10, { size: 24, bold: true, color: A })
+    doc.setDrawColor(...GARIS); doc.setLineWidth(0.3)
+    doc.rect(KANAN - 70, y, 70, 16, 'S')
+    meta(doc, inv, y + 6, ABU, TINTA, KANAN - 3)
+    doc.setDrawColor(...A); doc.setLineWidth(0.5)
+    doc.rect(KIRI, y + 21, LEBAR, 15, 'S')
+    teks(doc, 'TAGIHAN KE', KIRI + 4, y + 26.5, { size: 8, color: ABU })
+    teksMuat(doc, String(inv.kepada || '').toUpperCase(), KIRI + 4, y + 32.5, LEBAR - 8, { size: 11, bold: true })
+    return y + 46
+  }
+  if (L.k === 'kepala') {
+    // Kepala berwarna penuh: judul, tanggal, dan nomor putih di atas blok aksen, kotak tagihan lembut di bawahnya.
+    doc.setFillColor(...A)
+    doc.rect(KIRI, y, LEBAR, 22, 'F')
+    teks(doc, judul, KIRI + 5, y + 14, { size: 22, bold: true, color: PUTIH })
+    meta(doc, inv, y + 8.5, PUTIH, PUTIH, KANAN - 5)
+    kotakTagihan(doc, inv, y + 26, t.lembut)
+    return y + 50
+  }
+  if (L.k === 'minimal') {
+    // Minimalis: garis aksen tipis di atas, judul kecil tinta, garis abu pemisah, tagihan tanpa kotak.
+    doc.setDrawColor(...A); doc.setLineWidth(0.8)
+    doc.line(KIRI, y, KANAN, y)
+    teks(doc, judul, KIRI, y + 10, { size: 18, bold: true })
+    meta(doc, inv, y + 6)
+    doc.setDrawColor(...GARIS); doc.setLineWidth(0.3)
+    doc.line(KIRI, y + 15, KANAN, y + 15)
+    teks(doc, 'TAGIHAN KE', KIRI, y + 21, { size: 8, color: ABU })
+    teksMuat(doc, String(inv.kepada || '').toUpperCase(), KIRI, y + 27, LEBAR, { size: 11, bold: true })
+    return y + 38
   }
   // Klasik: judul di kiri dengan garis aksen, tanggal dan nomor di kanan, kotak tagihan di bawahnya.
   teks(doc, judul, KIRI, y + 8, { size: 24, bold: true })
