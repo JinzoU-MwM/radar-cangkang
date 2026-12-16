@@ -216,6 +216,21 @@ export function pilihMendekati(pool, target) {
   return urut.filter(r => pakai.has(r))
 }
 
+// Nama dengan transaksi berulang yang utuh didahulukan, lalu nama satu transaksi, lalu nama yang masih berlanjut ke
+// keberangkatan berikutnya (tingkat lebih kecil lebih dulu). Dipakai bila kekurangannya masih dalam toleransi diskon
+// atau tidak lebih jauh dari pilihan tanpa urutan (permintaan tim 16 Des 2026).
+function pilihBerulangDulu(units, target, toleransi = 0, tingkat = u => ((u.rows?.length || 1) >= 2 ? 0 : 1)) {
+  const biasa = pilihMendekati(units, target), jml = x => x.reduce((s, u) => s + u.nominal, 0)
+  const urut = [...new Set(units.map(tingkat))].sort((a, b) => a - b)
+  if (urut.length < 2) return biasa
+  const dulu = []
+  for (const t of urut) {
+    const sisa = target - jml(dulu)
+    if (sisa <= 0) break
+    dulu.push(...pilihMendekati(units.filter(u => tingkat(u) === t), sisa))
+  }
+  return jml(dulu) >= jml(biasa) || target - jml(dulu) <= toleransi ? dulu : biasa
+}
 // Cocokkan rekap keberangkatan dengan transaksi. rekap: [{ tgl, pax, pakai }]; pakai === false → dilewati (mis. dua
 // keberangkatan berdekatan dan yang dipilih hanya satu). Hasil per keberangkatan:
 // { tgl, pax, status: 'cocok' | 'kurang' | 'dilewati', harga, target, terkumpul, diskon, perBank, rows, tersedia, rataPax, dari, sampai }.
@@ -353,6 +368,11 @@ export function gabungKeberangkatan(trx, rekapMentah, opsi = {}) {
     // satuNama 0: nama boleh terpecah ke beberapa keberangkatan (terakhir dipilih per transaksi).
     const satu = o.satuNama !== 0
     const cara = satu ? (utuh.length < unit.length ? [utuh, unit] : [unit]) : [utuh, unit, pool.map(r => ({ ...r, rows: [r] }))]
+    // Urutan pilih: nama berulang yang utuh, nama satu transaksi, lalu nama yang masih berlanjut (dipakai sebagian),
+    // yang paling banyak transaksinya sudah masuk periode ini lebih dulu.
+    const banyak = new Map()
+    for (const r of trx || []) if (!terpakai.has(r.id)) { const x = kunci(r); banyak.set(x, (banyak.get(x) || 0) + 1) }
+    const tingkat = u => lanjut.has(u.id) ? 3 - u.rows.length / (banyak.get(u.id) || 1) : u.rows.length >= 2 ? 0 : 1
     for (const satukan of cara) {
       for (const harga of urutanHarga(o, { tgl: k.tgl, hindari })) {
         // Diskon dasar pax x diskon per pax; sisa yang tidak tertutup transaksi (paling banyak sebesar diskon dasar,
@@ -360,7 +380,7 @@ export function gabungKeberangkatan(trx, rekapMentah, opsi = {}) {
         const target = pax * harga, dasarDiskon = pax * Math.max(0, Number(o.diskonPax) || 0)
         const sasaran = target - dasarDiskon, toleransi = dasarDiskon || target * 0.005
         if (tersedia < sasaran - toleransi) continue
-        const rows = pilihMendekati(satukan, sasaran).flatMap(u => u.rows)
+        const rows = pilihBerulangDulu(satukan, sasaran, toleransi, tingkat).flatMap(u => u.rows)
         const terkumpul = rows.reduce((s, r) => s + r.nominal, 0)
         if (sasaran - terkumpul <= toleransi) { cocok = { harga, target, terkumpul, rows }; break }
       }
