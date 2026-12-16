@@ -343,3 +343,28 @@ describe('versi 1: transaksi keberangkatan berikutnya sesudah yang sebelumnya (d
     expect(b.rows.every(r => Number(r.tgl.split('/').reverse().join('')) > akhirA)).toBe(true)
   })
 })
+
+describe('versi 1: HPP per keberangkatan (data fiktif)', () => {
+  it('HPP dicari sesuai aturan per pax, nama yang sama dengan pendapatan didahulukan', async () => {
+    const { gabungKeberangkatan, cocokkanHpp, lembarGabung, GABUNG, PAX } = await import('../penggabungan.js')
+    const t = (id, tgl, nominal, nama) => ({ id, tgl, nominal, nama, ket: nama, bank: 'BCA' })
+    const P = [t(0, '05/01/2025', 150_000_000, 'Fiktif Jamaah'), t(1, '06/01/2025', 150_000_000, 'Fiktif Jamaah')]
+    const H = [t(0, '03/01/2025', 280_000_000, 'Fiktif Lain'), t(1, '08/01/2025', 140_000_000, 'Fiktif Jamaah'), t(2, '09/01/2025', 140_000_000, 'Fiktif Jamaah')]
+    const o = { ...GABUNG, hargaAwal: 30_000_000, hargaMin: 30_000_000, diskonPax: 0, batasNama: 0 }
+    const [h] = cocokkanHpp(gabungKeberangkatan(P, [{ tgl: '20/02/2025', pax: 10 }], o), H, { ...PAX, rentangHari: 365, hariSebelum: 7 })
+    expect(h.status).toBe('cocok')
+    expect(h.hpp.status).toBe('cocok')
+    expect(h.hpp.rows.map(r => r.nama)).toEqual(['Fiktif Jamaah', 'Fiktif Jamaah'])
+    expect(h.hpp.perPax).toBe(28_000_000)
+    const L = lembarGabung([h], P, { ...o, hpp: H })
+    expect(L.map(x => x.nama)).toContain('HPP BCA')
+    expect(L.find(x => x.nama === 'Rekap').baris[0].map(c => c.v)).toContain('HPP/pax')
+  })
+  it('pendapatan per pax terlalu rendah: HPP tidak cukup dengan keterangan', async () => {
+    const { cocokkanHpp, keteranganHpp, PAX } = await import('../penggabungan.js')
+    const h = { tgl: '20/02/2025', pax: 10, status: 'cocok', terkumpul: 288_000_000, rows: [] }
+    cocokkanHpp([h], [{ tgl: '01/01/2025', nominal: 270_000_000, nama: 'Fiktif', ket: 'Fiktif', bank: 'BCA' }], { ...PAX, rentangHari: 365, hariSebelum: 7 })
+    expect(h.hpp.status).toBe('kurang')
+    expect(keteranganHpp(h)).toMatch(/terlalu rendah/)
+  })
+})

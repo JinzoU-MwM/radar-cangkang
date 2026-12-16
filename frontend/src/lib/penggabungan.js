@@ -410,6 +410,43 @@ export function gabungKeberangkatan(trx, rekapMentah, opsi = {}) {
 }
 
 
+// HPP versi 1 (permintaan tim 16 Des 2026): tiap keberangkatan yang pendapatannya cocok dicarikan transaksi HPP
+// dengan periode yang sama (rentangHari sampai hariSebelum sebelum berangkat, tidak lebih awal dari HPP keberangkatan
+// sebelumnya). Total HPP dipilih supaya HPP per pax dalam rentang hppMin–hppMaks dan selisih pendapatan per pax
+// (sesudah diskon) selisih–selisihMaks, seperti versi 2. Satu nama HPP satu keberangkatan; nama yang sama dengan
+// nama pendapatan keberangkatan itu didahulukan, lalu nama berulang, urut tanggal. Hasil ditambahkan ke tiap keberangkatan: h.hpp = { status, rows, total, perPax, perBank, rendah, tinggi }.
+export function cocokkanHpp(hasil, trxHpp, opsi = {}) {
+  const o = { ...GABUNG, ...PAX, ...Object.fromEntries(Object.entries(opsi).filter(([, v]) => v !== '' && v != null && !Number.isNaN(Number(v))).map(([k, v]) => [k, Number(v)])) }
+  const kunci = kunciKanon(trxHpp || []), terpakai = new Set()
+  let lantai = -Infinity
+  for (const h of [...(hasil || [])].sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl))) {
+    if (h.status !== 'cocok' || !h.pax) { h.hpp = null; continue }
+    const hari = hariKe(h.tgl)
+    const rendah = Math.max(h.pax * o.hppMin, h.terkumpul - h.pax * o.selisihMaks), tinggi = Math.min(h.pax * o.hppMaks, h.terkumpul - h.pax * o.selisih)
+    const pool = (trxHpp || []).filter(r => !terpakai.has(r) && hariKe(r.tgl) > lantai && hariKe(r.tgl) >= hari - o.rentangHari && hariKe(r.tgl) <= hari - o.hariSebelum)
+    const unit = unitNama(pool, kunci)
+    // Nama HPP yang sama dengan nama pendapatan keberangkatan ini lebih dulu, lalu nama berulang, lalu nama satu transaksi.
+    const namaP = h.rows || []
+    const sama = new Set(unit.filter(u => u.rows.some(r => namaP.some(p => samaNama(p, r)))))
+    const tingkat = u => sama.has(u) ? 0 : u.rows.length >= 2 ? 1 : 2
+    let rows = []
+    if (tinggi >= rendah) {
+      const jml = x => x.reduce((s, u) => s + u.nominal, 0)
+      for (const pilih of [pilihBerulangDulu(unit, tinggi, tingkat), pilihMendekati(unit, tinggi)]) if (jml(pilih) >= rendah) { rows = pilih.flatMap(u => u.rows); break }
+    }
+    const total = rows.reduce((s, r) => s + r.nominal, 0), perBank = {}
+    for (const r of rows) { perBank[r.bank] = (perBank[r.bank] || 0) + r.nominal; terpakai.add(r) }
+    if (rows.length) {
+      lantai = Math.max(lantai, ...rows.map(r => hariKe(r.tgl)))
+      const nama = new Set(rows.map(kunci).filter(k => k.startsWith('n:')))
+      for (const r of trxHpp || []) if (nama.has(kunci(r))) terpakai.add(r)
+    }
+    h.hpp = { status: rows.length ? 'cocok' : 'kurang', rows: urutPerNama(rows, kunci), total, perPax: rows.length ? total / h.pax : 0, perBank, rendah, tinggi,
+      tersedia: pool.reduce((s, r) => s + r.nominal, 0) }
+  }
+  return hasil
+}
+
 // Keberangkatan TIDAK CUKUP yang berurutan (tanpa keberangkatan cocok di antaranya, jarak antartanggal paling lama
 // `jarakHari`) dikelompokkan. Dari satu kelompok bisa dipilih satu saja (yang lain dilewati) supaya dana periode itu
 // terkumpul ke satu keberangkatan dan bulan tersebut tetap punya invoice. Hasil: [[tgl, ...], ...], tiap kelompok >= 2.
@@ -482,6 +519,13 @@ export function keteranganStatus(h, hargaMin = GABUNG.hargaMin) {
     ? `dana ${rupiah(h.tersedia)} (rata-rata ${rupiah(h.rataPax)}/pax) di bawah ${rupiah(hargaMin)}/pax, tidak dilanjutkan`
     : `dana ${rupiah(h.tersedia)} cukup, tetapi tidak ada kombinasi transaksi yang pas dengan pax x harga, tidak dilanjutkan`
   return 'tidak dihitung'
+}
+// Keterangan HPP versi 1 yang tidak cocok.
+export function keteranganHpp(h, opsi = {}) {
+  const o = { ...PAX, ...opsi }, x = h.hpp
+  if (!x || x.status === 'cocok') return ''
+  if (x.tinggi < x.rendah) return `pendapatan ${rupiah(h.terkumpul / h.pax)}/pax terlalu rendah untuk HPP paling sedikit ${rupiah(o.hppMin)}/pax dengan selisih ${rupiah(o.selisih)}/pax`
+  return `HPP tersedia ${rupiah(x.tersedia)}, tidak ada kombinasi ${rupiah(x.rendah)}–${rupiah(x.tinggi)}`
 }
 // Warna tiap keberangkatan yang memakai transaksi (cocok dan tidak cukup), urut tanggal: indeks warna Excel/layar.
 export function warnaKeberangkatan(hasil) {
@@ -601,19 +645,25 @@ export function lembarGabung(hasil, trx, opsi = {}) {
   for (const h of hasil) for (const r of h.rows) milik.set(r.id, h.tgl)
   const serial = t => { const n = hariKe(t); return Number.isNaN(n) ? t : { v: n - SERI_1900, s: 2 } }
 
-  // Sheet per bank, urut kemunculan.
-  const lembarBank = banks.map(bank => {
-    const rows = trx.filter(r => r.bank === bank)
+  // Sheet per bank, urut kemunculan. HPP (bila ada) memakai sheet sendiri per bank dengan warna keberangkatan yang sama.
+  const sheetBank = (daftar, punya, kolom, awalan) => daftarBank(daftar).map(bank => {
+    const rows = daftar.filter(r => r.bank === bank)
     const judul = rows[0]?.judulBank ? [[tebal(rows[0].judulBank)]] : []
-    const baris = [...judul, [tebal('Tanggal'), tebal('Remark'), tebal(J.kolom), tebal('Kategori'), tebal('Nama')]]
+    const baris = [...judul, [tebal('Tanggal'), tebal('Remark'), tebal(kolom), tebal('Kategori'), tebal('Nama')]]
     for (const r of rows) {
-      const t = milik.get(r.id)
+      const t = punya.get(r)
       baris.push([serial(r.tgl), r.ket, t != null && warna.has(t) ? { v: r.nominal, s: gayaWarna(warna.get(t)) } : r.nominal, r.kategori, r.nama])
     }
     const a = judul.length + 2
     baris.push([tebal('TOTAL'), tebal(`${rows.length} transaksi`), rows.length ? { rumus: `SUM(C${a}:C${rows.length + a - 1})`, v: rows.reduce((x, r) => x + r.nominal, 0), s: 4 } : { v: 0, s: 4 }, '', ''])
-    return { nama: String(rows[0]?.sheet || `${J.nama} ${bank}`).slice(0, 31), baris, lebar: [12, Math.min(80, Math.max(12, ...rows.map(r => r.ket.length))), 16, 14, 30], beku: judul.length + 1 }
+    return { nama: String(awalan ? (rows[0]?.sheet && !(trx || []).some(r => r.sheet === rows[0].sheet) ? rows[0].sheet : `${awalan} ${bank}`) : rows[0]?.sheet || `${J.nama} ${bank}`).slice(0, 31), baris, lebar: [12, Math.min(80, Math.max(12, ...rows.map(r => r.ket.length))), 16, 14, 30], beku: judul.length + 1 }
   })
+  const punyaP = new Map((trx || []).map(r => [r, milik.get(r.id)]))
+  const lembarBank = sheetBank(trx || [], punyaP, J.kolom, '')
+  const adaHpp = Array.isArray(o.hpp) && o.hpp.length && hasil.some(h => h.hpp)
+  const punyaH = new Map()
+  if (adaHpp) for (const h of hasil) for (const r of h.hpp?.rows || []) punyaH.set(r, h.tgl)
+  const lembarHpp = adaHpp ? sheetBank(o.hpp, punyaH, 'Debit', 'HPP') : []
 
   // Kotak per keberangkatan di kolom G dst. sheet bank pertama.
   if (lembarBank.length) {
@@ -651,17 +701,21 @@ export function lembarGabung(hasil, trx, opsi = {}) {
 
   // Rekap.
   const grup = namaGrup(hasil)
-  const rekap = [[tebal('No'), tebal('Keberangkatan'), tebal('Grup'), tebal('Pax'), tebal('Harga/pax'), tebal('Target'), ...banks.map(b => tebal(b)), tebal('Terkumpul'), tebal('Diskon'), tebal('Status'), tebal('Keterangan')]]
+  const kolomHpp = adaHpp ? [tebal('HPP'), tebal('HPP/pax'), tebal('Selisih/pax'), tebal('Status HPP')] : []
+  const rekap = [[tebal('No'), tebal('Keberangkatan'), tebal('Grup'), tebal('Pax'), tebal('Harga/pax'), tebal('Target'), ...banks.map(b => tebal(b)), tebal('Terkumpul'), tebal('Diskon'), tebal('Status'), tebal('Keterangan'), ...kolomHpp]]
   hasil.forEach((h, i) => {
     const w = warna.get(h.tgl)
+    const isiHpp = !adaHpp ? [] : !h.hpp ? ['', '', '', ''] : [h.hpp.total || '', h.hpp.total ? Math.round(h.hpp.perPax) : '', h.hpp.total ? Math.round((h.terkumpul - h.hpp.total) / h.pax) : '',
+      h.hpp.status === 'cocok' ? 'cocok' : { v: keteranganHpp(h, o), s: GAYA_TANDA }]
     rekap.push([i + 1, w != null ? { v: tanggalNama(h.tgl), s: gayaWarna(w, true) } : tanggalNama(h.tgl), grup.get(h.tgl) || '', h.pax, h.harga || '', h.target || '',
       ...banks.map(b => h.perBank[b] || ''), h.terkumpul || '', h.status === 'cocok' ? h.diskon : '',
-      h.status === 'kurang' ? { v: STATUS.kurang, s: GAYA_TANDA } : STATUS[h.status], keteranganStatus(h, o.hargaMin)])
+      h.status === 'kurang' ? { v: STATUS.kurang, s: GAYA_TANDA } : STATUS[h.status], keteranganStatus(h, o.hargaMin), ...isiHpp])
   })
   const cocok = hasil.filter(h => h.status === 'cocok')
   const jml = k => cocok.reduce((s, h) => s + h[k], 0)
   rekap.push([tebal('TOTAL'), tebal(`${cocok.length} cocok dari ${hasil.length}`), '', { v: jml('pax'), s: 4 }, '', { v: jml('target'), s: 4 },
-    ...banks.map(b => ({ v: cocok.reduce((s, h) => s + (h.perBank[b] || 0), 0), s: 4 })), { v: jml('terkumpul'), s: 4 }, { v: jml('diskon'), s: 4 }, '', ''])
+    ...banks.map(b => ({ v: cocok.reduce((s, h) => s + (h.perBank[b] || 0), 0), s: 4 })), { v: jml('terkumpul'), s: 4 }, { v: jml('diskon'), s: 4 }, '', '',
+    ...(adaHpp ? [{ v: cocok.reduce((s, h) => s + (h.hpp?.total || 0), 0), s: 4 }, '', '', ''] : [])])
   const info = [[tebal('HASIL PENGGABUNGAN KEBERANGKATAN DAN MUTASI')],
     [o.acak
       ? `Harga per pax acak per keberangkatan antara ${rupiah(o.hargaMin)} dan ${rupiah(o.hargaAwal)} (berbeda dari keberangkatan sebelumnya dan sebulan), turun ${rupiah(o.langkah)} bila dana kurang; diskon ${rupiah(o.diskonPax)} per pax (ditambah sisa yang tidak tertutup transaksi, paling banyak sebesar itu lagi).`
@@ -669,6 +723,7 @@ export function lembarGabung(hasil, trx, opsi = {}) {
     [`Transaksi dipakai dari ${o.rentangHari} hari sampai ${o.hariSebelum} hari sebelum keberangkatan; satu transaksi hanya untuk satu keberangkatan.`],
     ['Keberangkatan yang dananya tidak cukup tetap dicatat (TIDAK CUKUP) dan transaksinya ikut diwarnai, tidak dilanjutkan ke invoice.'],
     [`Warna sel ${J.kolom} di sheet bank = keberangkatan yang memakai transaksi itu (lihat kotak di kanan sheet bank pertama dan sheet Rekap).`]]
+  if (adaHpp) info.push([`HPP: tiap keberangkatan cocok dicarikan transaksi HPP periode yang sama, HPP per pax ${rupiah(o.hppMin ?? PAX.hppMin)}–${rupiah(o.hppMaks ?? PAX.hppMaks)}, selisih pendapatan per pax (sesudah diskon) ${rupiah(o.selisih ?? PAX.selisih)}–${rupiah(o.selisihMaks ?? PAX.selisihMaks)}; nama HPP yang sama dengan nama pendapatan didahulukan. Warna sel Debit di sheet HPP = keberangkatannya.`])
   const cek = cekPendapatan(hasil, o.totalPendapatan, o.persenSampel)
   if (cek) info.push([cek.lebih ? { v: pesanPendapatan(cek, o.jenis), s: GAYA_TANDA } : pesanPendapatan(cek, o.jenis)])
   const dataInvoice = [KOLOM_INVOICE.map(tebal)]
@@ -678,7 +733,8 @@ export function lembarGabung(hasil, trx, opsi = {}) {
   }
   return [
     ...lembarBank,
-    { nama: 'Rekap', baris: rekap, lebar: [5, 20, 18, 7, 14, 16, ...banks.map(() => 16), 16, 13, 14, 70] },
+    ...lembarHpp,
+    { nama: 'Rekap', baris: rekap, lebar: [5, 20, 18, 7, 14, 16, ...banks.map(() => 16), 16, 13, 14, 70, ...(adaHpp ? [16, 14, 14, 60] : [])] },
     { nama: 'Info', baris: info, lebar: [120] },
     { nama: 'Data invoice', baris: dataInvoice, lebar: [22, 14, 30, 6, 14, 12, 14, 10, 16], beku: 1 },
   ]
