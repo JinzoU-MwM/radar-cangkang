@@ -1924,9 +1924,69 @@ function susunTerbaik(P0, H0, opsi0) {
     h.keberangkatan.forEach((k, i) => { k.kunci = `${k.bulan}-k${i}` })
     if (h.capai && h.target) { if (h.capai.pendapatan !== null) h.capai.pendapatan = h.total.pendapatan >= h.target.pendapatan; if (h.capai.hpp !== null) h.capai.hpp = h.total.hpp >= h.target.hpp }
   }
+  for (const h of manual ? [] : hasil) sebulanDua(h, opsi0)
   const nilai = h => h.total.pendapatan + h.total.hpp
   const capai = h => (h.capai.pendapatan !== false ? 1 : 0) + (h.capai.hpp !== false ? 1 : 0)
   return hasil.map(h => ({ h, c: capai(h), b: bolong(h, true), v: nilai(h) })).sort((x, y) => y.c - x.c || x.b - y.b || y.v - x.v)[0].h
+}
+// Satu bulan paling banyak 2 keberangkatan, di awal dan akhir bulan (keputusan tim 15 Des 2026). Bulan yang lebih
+// dari 2 digabung dua keberangkatan terkecil yang hasil gabungannya tetap memenuhi aturan pax (HPP/pax, harga, diskon,
+// margin 2–3 jt/pax); bila tidak ada yang bisa digabung, keberangkatan terkecil tidak dipakai.
+export function sebulanDua(h, opsi = {}) {
+  const a = { ...PAX, ...opsi }, kh = a.kelipatanHarga
+  const sah = (p, hTot) => {
+    for (let n = Math.max(1, Math.ceil(hTot / a.hppMaks)); n * a.hppMin <= hTot; n++)
+      for (let hg = Math.ceil(p / n / kh) * kh; n * hg - p <= a.diskonMaks; hg += kh) {
+        const m = (p - hTot) / n
+        if (hg >= a.hargaMin && hg <= a.hargaMaks && m >= a.selisih && m <= a.selisihMaks) return { n, h: hg, diskon: n * hg - p }
+      }
+    return null
+  }
+  const kerja = n => { const w = new Date(n * 864e5).getUTCDay(); return w !== 0 && w !== 6 }
+  const batas = k => Math.max(...[...k.hpp, ...(k.pendapatan || [])].map(r => hariKe(r.tgl)))
+  const label = k => { const [dd, mm, yy] = k.tanggal.split('/').map(Number); k.nama = `${String(dd).padStart(2, '0')} ${BULAN[mm - 1]} ${yy}` }
+  const L = h.keberangkatan
+  for (let ulang = 0; ulang < 50; ulang++) {
+    const per = new Map()
+    for (const k of L) { const b = k.tanggal.slice(3); per.set(b, [...(per.get(b) || []), k]) }
+    const penuh = [...per.values()].find(x => x.length > 2)
+    if (!penuh) break
+    let pilih = null
+    for (let i = 0; i < penuh.length; i++) for (let j = i + 1; j < penuh.length; j++) {
+      const x = penuh[i], y = penuh[j]
+      if (x.dariRemark || y.dariRemark) continue
+      const P = x.totalPendapatan + y.totalPendapatan, H = x.totalHpp + y.totalHpp, c = sah(P, H)
+      if (c && (!pilih || P + H < pilih.P + pilih.H)) pilih = { x, y, P, H, c }
+    }
+    if (pilih) {
+      const { x, y, P, H, c } = pilih, akhir = hariKe(x.tanggal) >= hariKe(y.tanggal) ? x : y
+      const g = { ...akhir, pax: c.n, harga: c.h, diskon: c.diskon, hppPax: Math.round(H / c.n), totalPendapatan: P, totalHpp: H,
+        pendapatan: [...x.pendapatan, ...y.pendapatan].sort((p, q) => hariKe(p.tgl) - hariKe(q.tgl)), hpp: [...x.hpp, ...y.hpp].sort((p, q) => hariKe(p.tgl) - hariKe(q.tgl)),
+        agen: [...new Set([x.agen, y.agen].filter(Boolean).join(', ').split(', '))].join(', '), tanpaPendapatan: false }
+      L.splice(L.indexOf(x), 1); L.splice(L.indexOf(y), 1); L.push(g)
+    } else {
+      const kecil = penuh.filter(k => !k.dariRemark).sort((p, q) => p.totalPendapatan + p.totalHpp - q.totalPendapatan - q.totalHpp)[0] || penuh[0]
+      L.splice(L.indexOf(kecil), 1)
+    }
+  }
+  // Dua keberangkatan sebulan: yang pembayaran terakhirnya lebih awal ke awal bulan, yang lain ke akhir bulan
+  // (Desember paling lambat tanggal 20), selalu sesudah pembayaran terakhir dan di hari kerja.
+  const per = new Map()
+  for (const k of L) { const b = k.tanggal.slice(3); per.set(b, [...(per.get(b) || []), k]) }
+  for (const [b, list] of per) {
+    if (list.length !== 2 || list.some(k => k.dariRemark)) continue
+    const [mm, yy] = b.split('/').map(Number), awalB = hariKe(`01/${b}`), akhirB = hariKe(`${mm === 12 ? 20 : new Date(Date.UTC(yy, mm, 0)).getUTCDate()}/${b}`)
+    const [k0, k1] = [...list].sort((p, q) => batas(p) - batas(q))
+    let n1 = akhirB; while (n1 > batas(k1) && !kerja(n1)) n1--
+    let n0 = Math.max(awalB, batas(k0) + 1); while (n0 < n1 && !kerja(n0)) n0++
+    if (n1 <= batas(k1) || n0 >= n1) continue
+    k0.tanggal = dariHari(n0); k1.tanggal = dariHari(n1); label(k0); label(k1)
+  }
+  L.sort((x, y) => hariKe(x.tanggal) - hariKe(y.tanggal))
+  L.forEach((k, i) => { k.kunci = `${k.bulan}-k${i}` })
+  h.total.pendapatan = L.reduce((s, k) => s + k.totalPendapatan, 0); h.total.hpp = L.reduce((s, k) => s + k.totalHpp, 0)
+  if (h.capai && h.target) { if (h.capai.pendapatan !== null) h.capai.pendapatan = h.total.pendapatan >= h.target.pendapatan; if (h.capai.hpp !== null) h.capai.hpp = h.total.hpp >= h.target.hpp }
+  return h
 }
 function susunLanjut(P, H, opsi) {
   const jumlah = h => h.total.pendapatan + h.total.hpp
