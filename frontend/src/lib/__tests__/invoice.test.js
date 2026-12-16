@@ -219,3 +219,19 @@ describe('isi rekening sekaligus', () => {
     expect(isiRekeningKosong(list, '  ')).toBe(0)
   })
 })
+
+describe('berbeda tiap invoice dengan benih', () => {
+  it('acak, semua tata letak muncul tiap putaran, tidak sama berturut-turut, dan bisa diulang', async () => {
+    const { TATA, tataUntuk, TEMA, temaUntuk } = await import('../invoicePdf.js')
+    for (const benih of [1, 42, 987654321]) {
+      const tata = Array.from({ length: TATA.length * 3 }, (_, i) => tataUntuk('acak', i, benih))
+      expect(new Set(tata.slice(0, TATA.length).map(t => t.k)).size).toBe(TATA.length)
+      tata.forEach((t, i) => { if (i) expect(t.k).not.toBe(tata[i - 1].k) })
+      expect(tata.map(t => JSON.stringify(t))).toEqual(Array.from({ length: TATA.length * 3 }, (_, i) => JSON.stringify(tataUntuk('acak', i, benih))))
+      const tema = Array.from({ length: TEMA.length }, (_, i) => temaUntuk('acak', i, benih).k)
+      expect(new Set(tema).size).toBe(TEMA.length)
+    }
+    // Urutan berbeda antarbenih (tidak selalu Klasik dulu).
+    expect(new Set([1, 2, 3, 4, 5, 6].map(b => tataUntuk('acak', 0, b).k)).size).toBeGreaterThan(1)
+  })
+})

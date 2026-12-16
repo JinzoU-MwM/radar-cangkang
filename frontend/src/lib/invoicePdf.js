@@ -29,7 +29,22 @@ export const TEMA = [
   { k: 'abu', nama: 'Abu-abu modern', aksen: [70, 84, 102], lembut: [238, 241, 245] },
   { k: 'cokelat', nama: 'Cokelat', aksen: [110, 72, 44], lembut: [246, 240, 234] },
 ]
-export const temaUntuk = (pilih, i) => (pilih === 'acak' ? TEMA[i % TEMA.length] : TEMA.find(t => t.k === pilih) || TEMA[0])
+// Acak dengan benih (sama di pratinjau dan unduhan; "Acak ulang" mengganti benih): tiap putaran semua pilihan dikocok,
+// tanpa pilihan yang sama berturut-turut. Tanpa benih, pilihan bergiliran sesuai urutan daftar.
+function acakan(benih) { let s = (Number(benih) >>> 0) || 1; return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296 } }
+export function urutAcak(n, i, benih) {
+  const r = acakan(benih)
+  let akhir = -1, p = []
+  for (let b = 0; b <= Math.floor(i / n); b++) {
+    p = [...Array(n).keys()]
+    for (let j = n - 1; j > 0; j--) { const k = Math.floor(r() * (j + 1)); [p[j], p[k]] = [p[k], p[j]] }
+    if (n > 1 && p[0] === akhir) [p[0], p[1]] = [p[1], p[0]]
+    akhir = p[n - 1]
+  }
+  return p[i % n]
+}
+export const temaUntuk = (pilih, i, benih) => (pilih && typeof pilih === 'object' ? pilih
+  : pilih === 'acak' ? TEMA[benih == null ? i % TEMA.length : urutAcak(TEMA.length, i, benih)] : TEMA.find(t => t.k === pilih) || TEMA[0])
 // Tata letak kepala invoice. kepala: gaya kepala tabel ('garis' atau 'blok'); total: kotak total diisi warna ('isi')
 // atau bergaris ('garis'). Pilihan 'acak' bergiliran per invoice.
 // Selain kepala, tiap tata letak berbeda di: rincian ('garis', 'blok', 'kisi' = tabel bergaris kotak), note
@@ -47,7 +62,17 @@ export const TATA = [
   { k: 'kepala', nama: 'Kepala berwarna penuh', kepala: 'blok', total: 'lebar', note: 'zebra', ttd: 'biasa', hiasan: 'sudut' },
   { k: 'minimal', nama: 'Minimalis garis tipis', kepala: 'garis', total: 'garis', note: 'renggang', ttd: 'garis', hiasan: '' },
 ]
-export const tataUntuk = (pilih, i) => (pilih === 'acak' ? TATA[i % TATA.length] : TATA.find(t => t.k === pilih) || TATA[0])
+// Tata letak acak dengan benih: kepala dari salah satu tata letak, lalu gaya note, total, tanda tangan, dan hiasan
+// diacak sendiri-sendiri, supaya invoice satu berkas tidak ada yang persis sama.
+const BAGIAN = { note: ['polos', 'zebra', 'kotak', 'kisi', 'renggang'], total: ['isi', 'garis', 'kotak', 'lebar'], ttd: ['biasa', 'garis'], hiasan: ['', 'sisi', 'bawah', 'sudut', 'bingkai'] }
+export function tataUntuk(pilih, i, benih) {
+  if (pilih && typeof pilih === 'object') return pilih
+  if (pilih !== 'acak') return TATA.find(t => t.k === pilih) || TATA[0]
+  if (benih == null) return TATA[i % TATA.length]
+  const r = acakan((Number(benih) >>> 0) + (i + 1) * 7919)
+  const ambil = a => a[Math.floor(r() * a.length)]
+  return { ...TATA[urutAcak(TATA.length, i, benih)], note: ambil(BAGIAN.note), total: ambil(BAGIAN.total), ttd: ambil(BAGIAN.ttd), hiasan: ambil(BAGIAN.hiasan) }
+}
 export const rp = v => 'Rp ' + Math.round(Number(v) || 0).toLocaleString('id-ID')
 // Diskon sebagai pengurang, gaya akuntansi: (Rp 1.150.000); kosong = Rp -.
 export const rpDiskon = v => (Math.round(Number(v) || 0) ? `(${rp(v)})` : 'Rp -')
@@ -103,7 +128,7 @@ export function invoicePdf(daftar, { isian = {} } = {}, jsPDF) {
     if (i) doc.addPage()
     kopSurat(doc, isian.kop, atas)
     const bawah = isian.kop?.mode === 'halaman' && isian.kop.bawah ? Math.min(BAWAH, isian.kop.bawah) : BAWAH
-    halaman(doc, inv, isian, atas, temaUntuk(isian.tema, i), tataUntuk(isian.tata, i), bawah)
+    halaman(doc, inv, isian, atas, temaUntuk(isian.tema, i, isian.benih), tataUntuk(isian.tata, i, isian.benih), bawah)
   })
   return doc
 }

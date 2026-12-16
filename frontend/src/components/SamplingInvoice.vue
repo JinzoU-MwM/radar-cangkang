@@ -316,11 +316,13 @@ const total = computed(() => daftar.value.reduce((s, x) => s + x.total, 0))
 // PDF: pratinjau (invoice terpilih) diperbarui sebentar setelah isian berhenti diubah; unduh berisi semua invoice.
 const pratinjau = ref(''), sibuk = ref(false), pdfErr = ref('')
 let jeda = null
+// Benih acak untuk pilihan "berbeda tiap invoice": sama di pratinjau dan unduhan, diganti lewat "Acak ulang".
+const benih = ref(Math.floor(Math.random() * 1e9))
 async function buatPdf(isi, tema = isian.tema, tata = isian.tata) {
   const [{ jsPDF }, { invoicePdf, invoicePdfName }] = await Promise.all([import('jspdf'), import('../lib/invoicePdf.js')])
-  return { doc: invoicePdf(isi, { isian: { ...isian, tema, tata, templat: templatDipilih.value } }, jsPDF), nama: invoicePdfName(isi) }
+  return { doc: invoicePdf(isi, { isian: { ...isian, tema, tata, benih: benih.value, templat: templatDipilih.value } }, jsPDF), nama: invoicePdfName(isi) }
 }
-watch([daftar, () => ({ ...isian }), lihat], () => {
+watch([daftar, () => ({ ...isian }), lihat, benih], () => {
   clearTimeout(jeda)
   jeda = setTimeout(async () => {
     const inv = daftar.value[Math.min(lihat.value, daftar.value.length - 1)]
@@ -328,7 +330,7 @@ watch([daftar, () => ({ ...isian }), lihat], () => {
     pratinjau.value = ''
     if (!inv) return
     const i = daftar.value.indexOf(inv)
-    try { pdfErr.value = ''; pratinjau.value = String((await buatPdf([inv], temaUntuk(isian.tema, i).k, tataUntuk(isian.tata, i).k)).doc.output('bloburl')) + '#toolbar=0&view=FitH' } catch (e) { pdfErr.value = 'Pratinjau gagal: ' + (e.message || e) }
+    try { pdfErr.value = ''; pratinjau.value = String((await buatPdf([inv], temaUntuk(isian.tema, i, benih.value), tataUntuk(isian.tata, i, benih.value))).doc.output('bloburl')) + '#toolbar=0&view=FitH' } catch (e) { pdfErr.value = 'Pratinjau gagal: ' + (e.message || e) }
   }, 400)
 }, { deep: true, immediate: true })
 // Untuk tab "Unduh semua dokumen": PDF invoice (null bila belum ada invoice bertotal) dan Excel hasil Pendapatan yang
@@ -400,6 +402,7 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
               <option v-for="t in TATA" :key="t.k" :value="t.k">{{ t.nama }}</option>
               <option value="acak">berbeda tiap invoice</option>
             </select>
+            <button v-if="!templatDipilih && (isian.tata === 'acak' || isian.tema === 'acak')" type="button" class="link" @click="benih = Math.floor(Math.random() * 1e9)">Acak ulang</button>
           </label>
         </div>
         <p v-if="kopErr" class="err small">{{ kopErr }}</p>
