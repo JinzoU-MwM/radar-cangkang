@@ -504,7 +504,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
 
     <div v-if="versi === 'rekap'" class="kartu">
       <b>3. Aturan</b>
-      <fieldset class="isian">
+      <fieldset class="isian target">
         <legend class="small">Target sampel</legend>
         <label class="cek small">Total {{ J.kecil }} <input v-model="totalPendapatan" class="field angka" :class="{ wajib: !(parseAngka(totalPendapatan) > 0) }" inputmode="numeric" :placeholder="jenis === 'hpp' ? 'mis. 9.000.000.000' : 'mis. 10.000.000.000'" :aria-label="`Total ${J.kecil} laporan keuangan`"></label>
         <label class="cek small"><input v-model="pakaiSampel" type="checkbox" :aria-label="`Pakai sampel persen ${J.kecil}`"> Sampel</label>
@@ -673,4 +673,9 @@ tr.rinci > td{background:var(--sheet-2)}
 .muted{color:var(--ink-2)}
 .err{color:var(--strong)}
 .pisah-baris{flex-basis:100%;height:0}
+/* Target sampel: baris pendapatan dan HPP dibuat kolom yang sejajar, "Nama sama ikut" tetap di kanan. */
+.isian.target{display:grid;grid-template-columns:repeat(8,auto);justify-content:start;gap:10px 12px}
+.isian.target .pisah-baris{display:none}
+.isian.target .field.angka{width:130px}
+@media (max-width:1080px){.isian.target{display:flex}.isian.target .pisah-baris{display:block}}
 </style>
