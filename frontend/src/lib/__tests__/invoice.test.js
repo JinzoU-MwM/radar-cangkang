@@ -71,7 +71,7 @@ describe('invoice', () => {
     const rows = n => Array.from({ length: n }, (_, i) => ({ tanggal: `2025-01-${String((i % 28) + 1).padStart(2, '0')}`, ket: 'BRI', nominal: '30000000' }))
     const daftar = invoiceManual([10, 45, 150].map(n => ({ kepada: 'Grup Contoh', tanggal: '2025-01-20', uraian: 'Paket', pax: 24, harga: '32000000', bayar: rows(n) })), {})
     for (const t of [...TATA.map(x => x.k), 'acak']) expect(invoicePdf(daftar, { isian: { tata: t, hormat: 'PT Contoh Fiktif' } }, jsPDF).getNumberOfPages()).toBe(3)
-    expect([0, 1, TATA.length].map(i => tataUntuk('acak', i).k)).toEqual(['klasik', 'tengah', 'klasik'])
+    expect([0, 1, TATA.length].map(i => tataUntuk('acak', i).k)).toEqual(['t1', 't2', 't1'])
   })
 
   it('kop surat dibaca otomatis: satu halaman (kertas berkop) atau pita yang dipotong tepi kosongnya', async () => {
@@ -233,5 +233,39 @@ describe('berbeda tiap invoice dengan benih', () => {
     }
     // Urutan berbeda antarbenih (tidak selalu Klasik dulu).
     expect(new Set([1, 2, 3, 4, 5, 6].map(b => tataUntuk('acak', 0, b).k)).size).toBeGreaterThan(1)
+  })
+})
+
+describe('template bernomor', () => {
+  it('Template 1–58 dari contoh lalu 59–66 tata letak lama, semua berbeda dan muat satu halaman', async () => {
+    const { TATA } = await import('../invoicePdf.js')
+    expect(TATA).toHaveLength(66)
+    expect(TATA.map(t => t.nama)).toEqual(Array.from({ length: 66 }, (_, i) => 'Template ' + (i + 1)))
+    expect(TATA[0].k).toBe('t1')
+    expect(TATA[58].k).toBe('klasik')
+    const ciri = TATA.map(t => JSON.stringify([t.susun || t.k, t.kepala, t.note, t.total, t.hiasan, t.warna, t.huruf]))
+    expect(new Set(ciri).size).toBe(66)
+    expect(TATA.slice(0, 58).every(t => t.warna?.aksen?.length === 3 && t.warna?.lembut?.length === 3)).toBe(true)
+  })
+})
+
+describe('daftar pemakaian template per PT', () => {
+  it('PT lama memakai template miliknya, PT baru dapat template pertama yang belum dipakai', async () => {
+    const { pilihTemplat, catatPemakaian, dipakaiLain, kunciPt } = await import('../templatPt.js')
+    const urutan = ['t1', 't2', 't3']
+    let d = []
+    expect(pilihTemplat(d, 'PT Contoh Satu', urutan)).toBe('t1')
+    d = catatPemakaian(d, 't1', 'PT Contoh Satu', '2026-12-16')
+    expect(catatPemakaian(d, 't1', 'pt. contoh  satu', '2026-12-17')).toBe(d)
+    expect(kunciPt('PT. Contoh  Satu')).toBe(kunciPt('contoh satu'))
+    expect(pilihTemplat(d, 'Contoh Satu', urutan)).toBe('t1')
+    expect(pilihTemplat(d, 'PT Contoh Dua', urutan)).toBe('t2')
+    d = catatPemakaian(d, 't3', 'PT Contoh Satu', '2026-12-17')
+    expect(pilihTemplat(d, 'PT Contoh Satu', urutan)).toBe('t3')
+    expect(dipakaiLain(d, 't1', 'PT Contoh Dua')).toEqual(['PT Contoh Satu'])
+    expect(dipakaiLain(d, 't1', 'PT CONTOH SATU')).toEqual([])
+    d = catatPemakaian(d, 't2', 'PT Contoh Dua', '2026-12-17')
+    expect(pilihTemplat(d, 'PT Contoh Tiga', urutan)).toBe(null)
+    expect(pilihTemplat(d, '', urutan)).toBe(null)
   })
 })
