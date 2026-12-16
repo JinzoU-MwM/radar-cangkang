@@ -204,7 +204,7 @@ const aturanPax = reactive({ ...PAX }), paxTetap = reactive({}), hasilPax = ref(
 const SIMPAN_JENIS = 'radar.sampling.namaJenis'
 const perNama = ref(false), hanyaHpp = ref(false)
 // Susun dari HPP (alur 14 Des 2026): HPP disusun urut tanggal per keberangkatan, pendapatan mengikuti.
-const dariHpp = ref(false)
+const dariHpp = ref(false), paxMinWajib = ref(false)
 watch(dariHpp, () => { for (const k of Object.keys(paxTetap)) delete paxTetap[k] })
 const namaJenis = reactive((() => { try { return JSON.parse(localStorage.getItem(SIMPAN_JENIS) || '{}') } catch { return {} } })())
 watch(namaJenis, v => { try { localStorage.setItem(SIMPAN_JENIS, JSON.stringify(v)) } catch { /* penyimpanan penuh: pilihan tetap dipakai sesi ini */ } }, { deep: true })
@@ -242,7 +242,7 @@ const angkaRp = v => Number(String(v ?? '').replace(/[^\d]/g, '')) || 0
 const lkPakai = computed(() => ({ pendapatan: angkaRp(lkIsi.pendapatan) || angkaRp(totalPendapatan.value) || lapkeu.value.pendapatan, hpp: angkaRp(lkIsi.hpp) || angkaRp(totalHppTeks.value) || lapkeu.value.hpp }))
 const opsiPax = () => ({ ...aturanPax, totalPendapatan: lkPakai.value.pendapatan, totalHpp: lkPakai.value.hpp, paxTetap: { ...paxTetap },
   naikOtomatis: !Object.keys(paxTetap).length,
-  perNama: perNama.value, hanyaHpp: hanyaHpp.value, dariHpp: dariHpp.value, namaJenis: { ...namaJenis }, aturan: JSON.parse(JSON.stringify(aturanLain)) })
+  perNama: perNama.value, hanyaHpp: hanyaHpp.value, dariHpp: dariHpp.value, paxMinWajib: dariHpp.value && paxMinWajib.value, namaJenis: { ...namaJenis }, aturan: JSON.parse(JSON.stringify(aturanLain)) })
 // Dihitung di Web Worker (lib/susunPax.worker.js) supaya halaman tetap bisa dipakai; baris hasil dipetakan kembali
 // ke transaksi asli lewat id. Tombol Batal menghentikannya.
 let pekerja = null
@@ -362,6 +362,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
         </div>
       </details>
       <label class="small"><input v-model="dariHpp" type="checkbox"> Susun dari HPP urut tanggal, pendapatan mengikuti (maks. 45 pax per keberangkatan, kecuali satu nama utuh)</label>
+      <label v-if="dariHpp" class="small"><input v-model="paxMinWajib" type="checkbox"> Wajib pax minimal {{ aturanPax.paxMin }} per keberangkatan (keberangkatan kecil digabung ke yang terdekat atau tidak dipakai)</label>
       <label v-if="!dariHpp" class="small"><input v-model="hanyaHpp" type="checkbox"> Susun dari HPP saja (pendapatan dicocokkan belakangan)</label>
       <label v-if="!dariHpp" class="small"><input v-model="perNama" type="checkbox"> HPP dikelompokkan per nama di transaksi (agen): tiap keberangkatan dari satu nama, harga per pax sesuai jenisnya</label>
       <template v-if="perNama && !dariHpp && daftarNama.length">
