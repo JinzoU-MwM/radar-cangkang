@@ -17,9 +17,12 @@ import { invoiceDariExcel, invoiceDariKotak, invoiceDariExcelWarna, cekInvoiceRe
 const props = defineProps({ namaPt: { type: String, default: '' }, hasil: { type: Object, default: null }, kiriman: { type: Object, default: null }, dariGabung: { type: Array, default: () => [] }, mutasi: { type: Array, default: () => [] } })
 
 // Isian umum dan isian per invoice (nomor, tanggal, keterangan, pax, diskon).
-const isian = reactive({ judul: 'INVOICE', pola: '{n}/RK/{bln}/{thn}', mulai: 1, hormat: '', ruangAtas: 40, tema: 'teal', tata: 'klasik', kop: null })
+// Detail rekening disimpan di browser ini supaya tidak diketik ulang.
+const SIMPAN_REKENING = 'sampling-invoice-rekening'
+const isian = reactive({ judul: 'INVOICE', pola: '{n}/RK/{bln}/{thn}', mulai: 1, hormat: '', rekening: (() => { try { return localStorage.getItem(SIMPAN_REKENING) || '' } catch { return '' } })(), ruangAtas: 40, tema: 'teal', tata: 'klasik', kop: null })
 // Hormat kami otomatis mengikuti Nama PT dari tab Rekening Koran selama pengguna belum mengisinya sendiri.
 let hormatManual = false
+watch(() => isian.rekening, v => { try { localStorage.setItem(SIMPAN_REKENING, v || '') } catch { /* penyimpanan penuh: tetap dipakai */ } })
 watch(() => props.namaPt, v => { if (!hormatManual && v) isian.hormat = v }, { immediate: true })
 // Kop surat (opsional): gambar (PNG/JPG/WEBP) atau PDF (halaman pertama). Dibaca otomatis (bacaKop):
 // - kop satu halaman (kertas berkop, termasuk yang bukan persis A4) dipasang penuh A4, dan isi invoice diletakkan di
@@ -356,9 +359,12 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
         <div class="grid">
           <label>Judul <input v-model="isian.judul"></label>
           <label>Pola nomor <input v-model="isian.pola"></label>
-          <label>Mulai nomor <input v-model.number="isian.mulai" type="number" min="1"></label>
+          <div class="duaKecil">
+            <label>Mulai nomor <input v-model.number="isian.mulai" type="number" min="1"></label>
+            <label>Ruang atas (mm) <input v-model.number="isian.ruangAtas" type="number" min="10" max="150" title="Ruang kosong atas untuk kertas berkop"></label>
+          </div>
           <label>Hormat kami (nama) <input v-model="isian.hormat" placeholder="nama perusahaan" @input="hormatManual = true"></label>
-          <label>Ruang kosong atas (mm) <input v-model.number="isian.ruangAtas" type="number" min="10" max="150"></label>
+          <label>Detail nomor rekening <textarea v-model="isian.rekening" rows="2" placeholder="mis. BCA 1234567890 a.n. PT Contoh"></textarea></label>
           <label>Kop surat (gambar atau PDF, opsional)
             <input type="file" accept="image/png,image/jpeg,image/webp,application/pdf,.pdf" @change="unggahKop">
             <span v-if="kopProses" class="small muted">membaca kop…</span>
@@ -472,6 +478,8 @@ summary{cursor:pointer;font:600 13px var(--f-body)}
 .baris{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:flex-end}
 .baris .utama{margin-left:auto}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+.duaKecil{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.duaKecil input{min-width:0;width:100%}
 label{display:grid;gap:3px;font:600 12px var(--f-body);color:var(--ink-2)}
 input,select{font:14px var(--f-body);color:var(--ink);background:var(--sheet-2);border:1px solid var(--rule);border-radius:6px;padding:5px 8px}
 input[type=checkbox]{padding:0}

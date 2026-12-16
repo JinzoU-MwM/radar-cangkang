@@ -461,7 +461,7 @@ function halaman(doc, inv, isian, y0, t, L, bawah = BAWAH) {
   // Urutan ke bawah: note pembayaran, lalu sub total, diskon, total pembayaran, lalu "Hormat kami," dengan ruang tanda
   // tangan/stempel dan nama. Semua dalam satu halaman: note dibagi kolom dan dirapatkan sesuai sisa ruang.
   // Ruang ringkasan (sub total, diskon, total) dan, bila nama diisi, Hormat kami beserta ruang tanda tangan.
-  const BLOK = String(isian.hormat || '').trim() ? 61 : 31
+  const BLOK = String(isian.hormat || '').trim() || String(isian.rekening || '').trim() ? 61 : 31
   y += 8
   const note = gabungNote(inv.bayar)
   if (note.length) {
@@ -529,6 +529,14 @@ function halaman(doc, inv, isian, y0, t, L, bawah = BAWAH) {
   teks(doc, 'Rp', xRpRingkas, y + 6.5, { size: 10.5, bold: true, color: warnaTotal })
   teks(doc, angkaTotal, xKanan, y + 6.5, { size: 10.5, bold: true, color: warnaTotal, align: 'right' })
   y += 20
+  // Detail rekening (bila diisi) di kiri, sejajar dengan "Hormat kami,"; paling banyak 5 baris.
+  const rek = String(isian.rekening || '').trim()
+  if (rek) {
+    teks(doc, 'Pembayaran ke rekening:', KIRI, y, { size: 9, bold: true, color: AKSEN })
+    doc.setFontSize(9.5)
+    const baris = rek.split(/\r?\n/).flatMap(b => doc.splitTextToSize(b.trim(), LEBAR * 0.55)).filter(Boolean).slice(0, 5)
+    baris.forEach((b, i) => teks(doc, b, KIRI, y + 5.5 + i * 4.6, { size: 9.5 }))
+  }
   // "Hormat kami," hanya tampil bila nama perusahaan diisi.
   if (String(isian.hormat || '').trim()) {
     teks(doc, 'Hormat kami,', KANAN - 2, y, { size: 10, bold: true, align: 'right' })
