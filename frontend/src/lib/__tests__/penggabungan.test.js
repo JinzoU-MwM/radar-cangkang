@@ -329,3 +329,17 @@ describe('versi 1: nama berulang didahulukan (data fiktif)', () => {
     expect(h.rows.map(r => r.nama)).toEqual(['Fiktif A', 'Fiktif A', 'Fiktif A'])
   })
 })
+
+describe('versi 1: transaksi keberangkatan berikutnya sesudah yang sebelumnya (data fiktif)', () => {
+  it('keberangkatan kedua tidak memakai transaksi yang lebih awal dari transaksi terakhir keberangkatan pertama', async () => {
+    const { gabungKeberangkatan, GABUNG } = await import('../penggabungan.js')
+    const t = (id, tgl, nominal, nama) => ({ id, tgl, nominal, nama, ket: nama, bank: 'BCA' })
+    const trx = [t(0, '02/01/2025', 30_000_000, 'Fiktif A'), t(1, '20/01/2025', 30_000_000, 'Fiktif B'),
+      t(2, '10/01/2025', 30_000_000, 'Fiktif C'), t(3, '01/03/2025', 30_000_000, 'Fiktif D'), t(4, '02/03/2025', 30_000_000, 'Fiktif E')]
+    const opsi = { ...GABUNG, hargaAwal: 30_000_000, hargaMin: 30_000_000, diskonPax: 0, batasNama: 0 }
+    const [a, b] = gabungKeberangkatan(trx, [{ tgl: '01/02/2025', pax: 2 }, { tgl: '01/04/2025', pax: 2 }], opsi)
+    const akhirA = Math.max(...a.rows.map(r => Number(r.tgl.split('/').reverse().join(''))))
+    expect(b.status).toBe('cocok')
+    expect(b.rows.every(r => Number(r.tgl.split('/').reverse().join('')) > akhirA)).toBe(true)
+  })
+})
