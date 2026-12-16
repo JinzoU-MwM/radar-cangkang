@@ -4,6 +4,7 @@
 // rekening, Hormat kami). Riwayat pembayaran memakai note pembayaran yang tanggalnya sama digabung; tingginya menyesuaikan
 // sisa ruang (aturNote) supaya tetap satu halaman.
 import { aturNote, gabungNote } from './invoicePdf.js'
+import { jatuhTempo } from './invoice.js'
 
 export const W = 210
 export const TINTA = [20, 20, 20], ABU = [110, 110, 110], PUTIH = [255, 255, 255], GARIS = [170, 170, 170]
@@ -40,10 +41,18 @@ export function alat(doc, ctx, huruf) {
   return { KI, KA, LB, t, tm, kotak, garis, pecah, lebar, atur }
 }
 
+// Isian tambahan (isian.tambahan, sudah disaring untuk template ini oleh invoicePdf): termasuk / tidakTermasuk berupa
+// daftar (satu per baris, tanda daftar di depan dibuang), tempo = tanggal jatuh tempo, kotaTgl = "Kota, tanggal invoice".
 export function data(inv, isian) {
   const note = gabungNote(inv.bayar || [])
   const bayar = note.reduce((s, b) => s + b.nominal, 0)
+  const tb = isian.tambahan || {}
+  const daftar = v => String(v || '').split(/\r?\n/).map(s => s.trim().replace(/^[-*•√✓]\s*/, '')).filter(Boolean)
+  const kota = String(tb.kota || '').trim()
   return {
+    termasuk: daftar(tb.termasuk), tidakTermasuk: daftar(tb.tidakTermasuk),
+    jabatan: String(tb.jabatan || '').trim(), alamat: String(tb.alamat || '').trim(),
+    tempo: jatuhTempo(inv.tanggal, tb.jatuhTempo), kota, kotaTgl: kota ? `${kota}, ${inv.tanggal}` : '',
     judul: String(isian.judul || 'INVOICE').toUpperCase(),
     kepada: String(inv.kepada || '').toUpperCase(),
     uraian: String(inv.uraian || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean),
@@ -54,10 +63,21 @@ export function data(inv, isian) {
   }
 }
 
-// Baris uraian di sel selebar w (paling banyak maks baris).
+// Baris uraian di sel selebar w (paling banyak maks baris), lalu daftar harga termasuk / tidak termasuk (bila diisi)
+// seperti di sel deskripsi contoh.
 export function uraianSel(A, d, w, size, maks = 4) {
   const baris = d.uraian.flatMap(u => A.pecah(u, w, size))
-  return baris.length > maks ? [...baris.slice(0, maks - 1), baris[maks - 1].replace(/\s*\S*$/, ' …')] : baris
+  return [...(baris.length > maks ? [...baris.slice(0, maks - 1), baris[maks - 1].replace(/\s*\S*$/, ' …')] : baris), ...paketBaris(A, d, w, size)]
+}
+
+// Daftar harga termasuk / tidak termasuk sebagai baris teks selebar w: judul lalu "- butir"; paling banyak 14 baris.
+export function paketBaris(A, d, w, size, maks = 14) {
+  const baris = []
+  for (const [judul, isi] of [['Harga termasuk:', d.termasuk], ['Harga tidak termasuk:', d.tidakTermasuk]]) {
+    if (!isi?.length) continue
+    baris.push(judul, ...isi.flatMap(s => A.pecah('- ' + s, w, size)))
+  }
+  return baris.length > maks ? [...baris.slice(0, maks - 1), '- …'] : baris
 }
 
 // Daftar riwayat: baris (b, i, y, huruf) ditulis di antara y0 dan y0 + ruang; bila sangat banyak, 2 kolom
@@ -77,11 +97,19 @@ export function rekeningDi(A, d, x, y, { judul = 'Pembayaran ke rekening:', size
   return y + 5 + d.rek.length * 4.6
 }
 
+// Hormat kami: label, ruang tanda tangan, nama, lalu jabatan (isian tambahan) di bawah nama.
 export function hormatDi(A, d, x, y, align = 'right', { label = 'Hormat kami,', size = 10, garisNama = false } = {}) {
-  if (!d.hormat) return
+  if (!d.hormat && !d.jabatan) return
   A.t(label, x, y, { size, bold: true, align })
-  if (garisNama) { const w = Math.max(40, A.lebar(d.hormat, size, true) + 4), x0 = align === 'right' ? x - w : align === 'center' ? x - w / 2 : x; A.garis(x0, y + 18, x0 + w, y + 18) }
-  A.t(d.hormat, x, y + 22, { size, bold: true, align })
+  if (garisNama) { const w = Math.max(40, A.lebar(d.hormat || d.jabatan, size, true) + 4), x0 = align === 'right' ? x - w : align === 'center' ? x - w / 2 : x; A.garis(x0, y + 18, x0 + w, y + 18) }
+  if (d.hormat) A.t(d.hormat, x, y + 22, { size, bold: true, align })
+  jabatanDi(A, d, x, y + (d.hormat ? 26.5 : 22), align, size - 0.5)
+}
+
+// Jabatan penanda tangan (isian tambahan); kosong tidak ditulis. ganti: label bawaan contoh yang dipakai bila kosong.
+export function jabatanDi(A, d, x, y, align = 'left', size = 9, o = {}) {
+  const s = d.jabatan || o.ganti
+  if (s) A.t(s, x, y, { size, align, ...o })
 }
 
 // 1. BILL TO di kiri, nomor dan tanggal invoice, kolom tanpa garis berjudul abu, ringkasan rata kanan, Amount Due,
@@ -207,13 +235,15 @@ function c3(doc, inv, isian, y, bawah, ctx) {
   yy += 6
   A.kotak(KI, y, LB, yy - y, { garis: TINTA, tebal: 0.3 }); A.garis(xU, y, xU, y + 6 + hBaris); A.garis(xT, y, xT, y + 6 + hBaris); A.garis(xT + 7, y + 6, xT + 7, y + 6 + hBaris); A.garis(KI, y + 6, KA, y + 6)
   // Kotak keterangan pembayaran, Hormat Kami, Finance.
-  const hKotak = (d.rek.length ? 6 + d.rek.length * 4.4 : 4) + (d.hormat ? 30 : 4)
+  const tJab = d.hormat && d.jabatan ? 4.5 : 0
+  const hKotak = (d.rek.length ? 6 + d.rek.length * 4.4 : 4) + (d.hormat ? 30 + tJab : 4)
   A.t('Pembayaran dapat melalui cash maupun ditransfer ke rekening:', KI + 3, yy + 5, { size: 8.5 })
   d.rek.forEach((r, i) => A.t(r, KI + 3, yy + 10 + i * 4.4, { size: 8.5, bold: true }))
   if (d.hormat) {
-    const yh = yy + hKotak - 26
+    const yh = yy + hKotak - 26 - tJab
     A.t('Hormat Kami,', KI + 3, yh + 4, { size: 9 }); A.t(d.hormat, KI + 3, yh + 22, { size: 9, bold: true })
     A.garis(KI + 3, yh + 23, KI + 3 + A.lebar(d.hormat, 9, true), yh + 23, TINTA, 0.25)
+    jabatanDi(A, d, KI + 3, yh + 27, 'left', 9)
   }
   A.kotak(KI, yy, LB, hKotak, { garis: TINTA, tebal: 0.3 })
   y = yy + hKotak + 8
@@ -450,7 +480,7 @@ function c9(doc, inv, isian, y, bawah, ctx) {
   y += 14
   A.t('Note', KI + 1, y, { size: 10 })
   A.t('Pelunasan invoice paling lambat 1 minggu sebelum keberangkatan', KI + 3, y + 5, { size: 7.5 })
-  if (d.hormat) { A.t('Finance Dept.', KI + 1, y + 11, { size: 8, bold: true }); A.t(d.hormat.toUpperCase(), KI + 22, y + 11, { size: 8, bold: true }) }
+  if (d.hormat) { const jab = d.jabatan || 'Finance Dept.'; A.t(jab, KI + 1, y + 11, { size: 8, bold: true }); A.t(d.hormat.toUpperCase(), KI + 4 + A.lebar(jab, 8, true), y + 11, { size: 8, bold: true }) }
   y += 18
   if (d.rek.length) { A.t('Transfer Kepada:', KI + 1, y, { size: 10.5 }); d.rek.forEach((r, i) => A.t(r, KI + 1, y + 5.5 + i * 5, { size: 10.5 })) }
 }

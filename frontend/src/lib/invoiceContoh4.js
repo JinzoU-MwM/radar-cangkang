@@ -1,7 +1,7 @@
 // Template 35–46: meniru susunan contoh invoice tim nomor 35–46 (lihat invoiceContoh.js untuk aturan umum).
 // Yang ditiru hanya susunan (letak judul, kotak, tabel, warna kepala tabel, ringkasan, huruf); isinya dari isian invoice.
 // Kolom contoh yang tidak punya isian (jatuh tempo, alamat, referensi pelanggan, include/exclude) dilewati.
-import { alat, data, uraianSel, riwayat, rekeningDi, hormatDi, hex, angka, rp, TINTA, ABU, PUTIH } from './invoiceContoh.js'
+import { alat, data, uraianSel, riwayat, rekeningDi, hormatDi, jabatanDi, hex, angka, rp, TINTA, ABU, PUTIH } from './invoiceContoh.js'
 
 // Garis kotak bertitik pada contoh.
 const TITIK = [170, 170, 170]
@@ -70,7 +70,7 @@ function c35(doc, inv, isian, y, bawah, ctx) {
   })
   y += ring.length * 6 + 1
   // Sesudah riwayat: kotak rekening, pita Sisa Tagihan, Terima Kasih dan nama.
-  const sesudah = 3 + (d.rek.length ? 8 + d.rek.length * 4.4 : 0) + 13 + (d.hormat ? 16 : 2)
+  const sesudah = 3 + (d.rek.length ? 8 + d.rek.length * 4.4 : 0) + 13 + (d.hormat ? 16 + (d.jabatan ? 4.5 : 0) : 2)
   y = riwayat(A, d.note, x[3] + 1.5, KA - x[3] - 3, y - 2, bawah - y - sesudah, (b, i, x0, y1, hh, w) => {
     A.tm(`${b.tanggal}${b.bank ? ' ' + b.bank : ''}`, x0, y1, w - A.lebar('Rp' + angka(b.nominal), hh) - 2, { size: hh, color: ABU })
     A.t('Rp' + angka(b.nominal), x0 + w, y1, { size: hh, align: 'right', color: ABU })
@@ -88,7 +88,7 @@ function c35(doc, inv, isian, y, bawah, ctx) {
   A.t('Sisa Tagihan', KI + wK + 0.5, y + 4.2, { size: 9 }); A.t('Rp' + angka(d.sisa), X(150) - 0.5, y + 4.2, { size: 9, align: 'right' })
   y += 13
   A.t('Terima Kasih,', KI + 6, y, { size: 9.5 })
-  if (d.hormat) A.t(d.hormat, KI + 6, y + 14, { size: 8, bold: true })
+  if (d.hormat) { A.t(d.hormat, KI + 6, y + 14, { size: 8, bold: true }); jabatanDi(A, d, KI + 6, y + 18.5, 'left', 8) }
 }
 
 // 36. INVOICE kecil di kiri atas, kotak bertitik berisi Inv. No dan Date (serif), BILL TO dan nama tebal, tabel
@@ -149,16 +149,19 @@ function faktur(doc, inv, isian, y, bawah, ctx, gelap) {
   const BIRU = hex(gelap ? '17365D' : '335A8C'), BIRU_TEKS = hex('2E74B5')
   A.t('TAGIHAN', KI + 2, y + 3, { size: 9 }); A.tm(d.kepada, KI + 2, y + 8.5, 110, { size: 9 })
   A.t('TANGGAL FAKTUR #', KA, y + 16, { size: 9, align: 'right' })
+  // Jatuh tempo (isian tambahan): label di bawah TANGGAL FAKTUR #, tanggalnya di kotak ketiga.
+  if (d.tempo) A.t('JATUH TEMPO', KA, y + 20.5, { size: 9, align: 'right' })
   A.t(d.judul, KI, y + 20, { size: 9.5, color: BIRU_TEKS })
-  const wK = X(48) - KI
-  ;[inv.tanggal, inv.nomor].forEach((s, i) => { A.kotak(KI, y + 24 + i * 5.5, wK, 5.5, { garis: TINTA, tebal: 0.2 }); A.tm(s, KI + wK - 1, y + 28 + i * 5.5, wK - 2, { size: 8, align: 'right' }) })
-  y += 40
+  const wK = X(48) - KI, kotak = [inv.tanggal, inv.nomor, ...(d.tempo ? [d.tempo] : [])]
+  kotak.forEach((s, i) => { A.kotak(KI, y + 24 + i * 5.5, wK, 5.5, { garis: TINTA, tebal: 0.2 }); A.tm(s, KI + wK - 1, y + 28 + i * 5.5, wK - 2, { size: 8, align: 'right' }) })
+  y += 40 + (kotak.length - 2) * 5.5
   const x = [KI, X(96), X(126), X(140), KA]
   A.kotak(KI, y, LB, 10, { isi: BIRU })
   A.t('KETERANGAN', (x[0] + x[1]) / 2, y + 6.3, { size: 10, bold: true, color: PUTIH, align: 'center' })
   A.t('HARGA', (x[1] + x[2]) / 2, y + 4.3, { size: 9, bold: true, color: PUTIH, align: 'center' }); A.t('SATUAN (Rp.)', (x[1] + x[2]) / 2, y + 8.3, { size: 9, bold: true, color: PUTIH, align: 'center' })
   A.t('QTY', (x[2] + x[3]) / 2, y + 6.3, { size: 9, bold: true, color: PUTIH, align: 'center' }); A.t('JUMLAH (Rp.)', (x[3] + x[4]) / 2, y + 6.3, { size: 9, bold: true, color: PUTIH, align: 'center' })
-  const ur = uraianSel(A, { uraian: d.uraian.map(u => u.toUpperCase()) }, x[1] - KI - 8, 7.5, 8)
+  const up = a => a.map(u => u.toUpperCase())
+  const ur = uraianSel(A, { ...d, uraian: up(d.uraian), termasuk: up(d.termasuk), tidakTermasuk: up(d.tidakTermasuk) }, x[1] - KI - 8, 7.5, 8).map(s => s.toUpperCase())
   ur.forEach((s, i) => A.t(s, KI + 3, y + 15 + i * 5, { size: 7.5 }))
   const yN = y + 15 + Math.min(1, Math.max(0, ur.length - 1)) * 5
   A.t(angka(inv.harga) + ',00', (x[1] + x[2]) / 2, yN, { size: 7.5, align: 'center' }); A.t(String(inv.pax), (x[2] + x[3]) / 2, yN, { size: 7.5, align: 'center' })
@@ -266,6 +269,7 @@ function c39(doc, inv, isian, y, bawah, ctx) {
   A.t(d.judul, KI, y + 3, { size: 9, color: BIRU_TEKS })
   A.tm('#' + inv.nomor, KI, y + 9, 100, { size: 12, color: BIRU_TEKS })
   A.t('Tanggal :', KA - 22, y + 21, { size: 8.5, bold: true, align: 'right' }); A.t(inv.tanggal, KA, y + 21, { size: 8.5, bold: true, align: 'right' })
+  if (d.tempo) { A.t('Tgl. Jatuh Tempo :', KA - 22, y + 25.5, { size: 8.5, bold: true, align: 'right' }); A.t(d.tempo, KA, y + 25.5, { size: 8.5, bold: true, align: 'right' }) }
   A.tm(d.kepada, KI + 3, y + 33, LB - 6, { size: 9.5 })
   y += 41
   const x = [KI, X(104), X(124), X(150), KA]
@@ -368,7 +372,7 @@ function c41(doc, inv, isian, y, bawah, ctx) {
   sel(y, 5, BIRU); A.t('PAYMENT DETAIL', (KI + KA) / 2, y + 3.6, { size: 8, bold: true, align: 'center' })
   y += 5
   // Sesudah tabel pembayaran: dua baris total, rekening, Hormat kami.
-  const sesudah = 10 + 4 + (d.rek.length ? 6 + d.rek.length * 4.4 : 0) + (d.hormat ? 21 : 0)
+  const sesudah = 10 + 4 + (d.rek.length ? 6 + d.rek.length * 4.4 : 0) + (d.hormat ? 21 + (d.jabatan ? 4.5 : 0) : 0)
   if (d.note.length) {
     const f = [x[1], x[3], x[4]].map(v => (v - KI) / LB)
     y = tabelNote(A, d, KI, LB, y, bawah - y - sesudah, f, (b, i, xs, y1, hh) => {
@@ -385,7 +389,7 @@ function c41(doc, inv, isian, y, bawah, ctx) {
     d.rek.forEach((r, i) => A.tm(r, KI + 1.5, y + 4.4 + i * 4.4, LB - 3, { size: 8.5, bold: true }))
     y += 6 + d.rek.length * 4.4
   }
-  if (d.hormat) { A.t('Hormat kami,', KI + 1.5, y + 2, { size: 8.5 }); A.t(d.hormat, KI + 1.5, y + 18, { size: 8.5, bold: true }) }
+  if (d.hormat) { A.t('Hormat kami,', KI + 1.5, y + 2, { size: 8.5 }); A.t(d.hormat, KI + 1.5, y + 18, { size: 8.5, bold: true }); jabatanDi(A, d, KI + 1.5, y + 22.5, 'left', 8.5) }
 }
 
 // 42. Invoice kecil di kiri, Referensi dan Tanggal menjorok, Dari / Kepada berdampingan, tabel bergaris berkepala
@@ -397,6 +401,7 @@ function c42(doc, inv, isian, y, bawah, ctx) {
   A.t(kapital(d.judul), KI, y + 3, { size: 9.5 })
   A.t('Referensi', X(14), y + 9, { size: 9.5 }); A.t(inv.nomor, X(37), y + 9, { size: 9.5 })
   A.t('Tanggal', X(14), y + 13.5, { size: 9.5 }); A.t(inv.tanggal, X(31), y + 13.5, { size: 9.5 })
+  if (d.tempo) { A.t('Tanggal Jatuh Tempo', X(14), y + 18, { size: 9.5 }); A.t(d.tempo, X(14) + A.lebar('Tanggal Jatuh Tempo', 9.5) + 4, y + 18, { size: 9.5 }) }
   if (d.hormat) { A.t('Dari', X(3), y + 26, { size: 9.5 }); A.tm(d.hormat.toUpperCase(), X(3), y + 30.5, X(28) - X(3), { size: 7.5, bold: true }) }
   const xK = d.hormat ? X(31) : X(3)
   A.t('Kepada', xK, y + 26, { size: 9.5 }); A.tm(d.kepada, xK, y + 30.5, KA - xK, { size: 7.5, bold: true })
@@ -493,6 +498,7 @@ function c44(doc, inv, isian, y, bawah, ctx) {
   if (d.hormat) {
     A.kotak(KI, y, wK, 7.5, { isi: GELAP }); A.t('DISETUJUI', KI + wK / 2, y + 5, { size: 7.5, bold: true, color: PUTIH, align: 'center' })
     A.kotak(KI, y + 7.5, wK, 5.5, { garis: TINTA, tebal: 0.2 }); A.kotak(KI, y + 13, wK, 7.5, { garis: TINTA, tebal: 0.2 })
+    jabatanDi(A, d, KI + wK / 2, y + 11.3, 'center', 7.5, { ganti: '', bold: true })
     A.tm(d.hormat.toUpperCase(), KI + wK / 2, y + 18, wK - 4, { size: 7.5, align: 'center' })
     y += 20.5
   }
@@ -512,10 +518,13 @@ function c45(doc, inv, isian, y, bawah, ctx) {
   const A = alat(doc, ctx, 'helvetica'), S = alat(doc, ctx, 'times'), d = data(inv, isian), { KI, KA, LB } = A, X = skala(A)
   const MERAH = hex('FF0000'), NAVY = hex('1F2A44')
   A.t('Kepada', KI, y + 3, { size: 8.5 }); A.t(':', X(19), y + 3, { size: 8.5 }); S.tm(d.kepada, X(21), y + 3, LB - 25, { size: 11, bold: true, color: NAVY })
-  A.t('Tanggal', KI, y + 9.5, { size: 8.5 }); A.t(': ' + inv.tanggal, X(19), y + 9.5, { size: 8.5 })
-  S.t(kapital(d.judul), KI, y + 24, { size: 28, bold: true, color: MERAH })
-  A.t('No', KI, y + 30, { size: 8.5, bold: true }); A.t(': ' + inv.nomor, KI + A.lebar('No', 8.5, true), y + 30, { size: 8 })
-  y += 37
+  // Alamat klien (isian tambahan) di antara Kepada dan Tanggal seperti contohnya; bagian bawahnya turun 6 mm.
+  const tA = d.alamat ? 6 : 0
+  if (d.alamat) { A.t('Alamat', KI, y + 9.5, { size: 8.5 }); A.tm(': ' + d.alamat, X(19), y + 9.5, LB - (X(19) - KI), { size: 8.5 }) }
+  A.t('Tanggal', KI, y + 9.5 + tA, { size: 8.5 }); A.t(': ' + inv.tanggal, X(19), y + 9.5 + tA, { size: 8.5 })
+  S.t(kapital(d.judul), KI, y + 24 + tA, { size: 28, bold: true, color: MERAH })
+  A.t('No', KI, y + 30 + tA, { size: 8.5, bold: true }); A.t(': ' + inv.nomor, KI + A.lebar('No', 8.5, true), y + 30 + tA, { size: 8 })
+  y += 37 + tA
   const x = [KI, X(17), X(103), X(124), X(148), KA]
   A.kotak(KI, y, LB, 6.5, { garis: TINTA, tebal: 0.5 })
   ;['Item', 'Item Description', 'Qty', 'Unit Price', 'Amount'].forEach((s, i) => A.t(s, i === 1 ? (x[1] + x[2]) / 2 : x[i] + 3, y + 4.7, { size: 10, bold: true, align: i === 1 ? 'center' : 'left' }))

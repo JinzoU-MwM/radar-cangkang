@@ -74,6 +74,28 @@ describe('invoice', () => {
     expect([0, 1, TATA.length].map(i => tataUntuk('acak', i).k)).toEqual(['t1', 't2', 't1'])
   })
 
+  it('isian tambahan per template: hanya milik template itu, kosong tidak ditulis, tetap satu halaman', async () => {
+    const { jatuhTempo } = await import('../invoice.js')
+    const { TATA, isianTambahan, ISIAN_TAMBAHAN } = await import('../invoicePdf.js')
+    expect(jatuhTempo('25 Jan 2025', 14)).toBe('8 Feb 2025')
+    expect(jatuhTempo('25 Jan 2025', 0)).toBe('')
+    expect(jatuhTempo('bukan tanggal', 7)).toBe('')
+    const t11 = TATA.find(x => x.k === 't11')
+    expect(t11.tambahan).toEqual(['termasuk', 'tidakTermasuk', 'jabatan', 'jatuhTempo'])
+    expect(TATA.find(x => x.k === 't1').tambahan).toEqual([])
+    expect(isianTambahan(t11, { jabatan: ' Finance Manager ', alamat: 'Jl. Contoh', termasuk: '  ' })).toEqual({ jabatan: 'Finance Manager' })
+    const isi = Object.fromEntries(ISIAN_TAMBAHAN.map(f => [f.k, f.k === 'jatuhTempo' ? '14' : f.k === 'termasuk' || f.k === 'tidakTermasuk' ? 'Tiket pesawat\nHotel\nVisa' : 'Isian ' + f.k]))
+    const rows = n => Array.from({ length: n }, (_, i) => ({ tanggal: `2025-01-${String((i % 28) + 1).padStart(2, '0')}`, ket: 'BRI', nominal: '30000000' }))
+    const daftar = invoiceManual([{ kepada: 'Grup Contoh', tanggal: '2025-01-20', uraian: 'Paket', pax: 24, harga: '32000000', bayar: rows(30) }], {})
+    for (const t of TATA) {
+      const doc = invoicePdf(daftar, { isian: { tata: t.k, hormat: 'PT Contoh Fiktif', tambahan: isi } }, jsPDF)
+      expect(doc.getNumberOfPages()).toBe(1)
+      const teks = doc.output()
+      if (t.tambahan.includes('jabatan')) expect(teks).toMatch(/Isian jabatan|ISIAN JABATAN/)
+      if (!t.tambahan.includes('alamat')) expect(teks).not.toContain('Isian alamat')
+    }
+  })
+
   it('kop surat dibaca otomatis: satu halaman (kertas berkop) atau pita yang dipotong tepi kosongnya', async () => {
     const { bacaKop } = await import('../invoicePdf.js')
     const isi = (n, ...rentang) => Array.from({ length: n }, (_, i) => rentang.some(([a, b]) => i >= a && i < b))
