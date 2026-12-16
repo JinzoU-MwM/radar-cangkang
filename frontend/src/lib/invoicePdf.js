@@ -5,6 +5,7 @@
 // rincian, note pembayaran, sub total, diskon, total pembayaran, lalu Hormat kami.
 // Dibuat di browser dengan jsPDF; tidak ada data yang dikirim ke server.
 import { isiTemplat } from './invoiceTemplat.js'
+import { GAMBAR_CONTOH } from './invoiceContoh.js'
 const W = 210, H = 297
 // Tepi kiri/kanan isi; kop halaman berbingkai mempersempitnya ke dalam bingkai (lihat invoicePdf). Posisi kolom tetap
 // (PAX, HARGA SATUAN) ditulis untuk tepi bawaan 18–192 mm dan digeser sebanding lewat X().
@@ -128,8 +129,9 @@ const CONTOH = [
   ['pita', 'kisi', 'kisi', 'kotak', 'garis', 'kanan', '', 'h', [54, 95, 145], [197, 217, 240]],
 ]
 // Semua pilihan template: 1–58 dari contoh (warna sendiri), lalu 59–66 tata letak sebelumnya (warna mengikuti Tema).
+// Template yang sudah dibuat ulang persis seperti contohnya (invoiceContoh.js) memakai fungsi gambar sendiri.
 export const TATA = [
-  ...CONTOH.map(([susun, kepala, note, total, ttd, posTtd, hiasan, h, aksen, lembut], i) => ({ k: 't' + (i + 1), susun, kepala, note, total, ttd, posTtd, hiasan, huruf: h === 't' ? 'times' : 'helvetica', warna: { aksen, lembut } })),
+  ...CONTOH.map(([susun, kepala, note, total, ttd, posTtd, hiasan, h, aksen, lembut], i) => ({ k: 't' + (i + 1), susun, kepala, note, total, ttd, posTtd, hiasan, huruf: h === 't' ? 'times' : 'helvetica', warna: { aksen, lembut }, ...(GAMBAR_CONTOH[i] ? { gambar: GAMBAR_CONTOH[i] } : {}) })),
   ...TATA_LAMA,
 ].map((t, i) => ({ ...t, nama: 'Template ' + (i + 1) }))
 // Template acak dengan benih: tiap putaran semua template dipakai sekali dalam urutan acak.
@@ -193,7 +195,9 @@ export function invoicePdf(daftar, { isian = {} } = {}, jsPDF) {
     if (i) doc.addPage()
     kopSurat(doc, isian.kop, atas)
     const bawah = isian.kop?.mode === 'halaman' && isian.kop.bawah ? Math.min(BAWAH, isian.kop.bawah) : BAWAH
-    halaman(doc, inv, isian, atas, temaUntuk(isian.tema, i, isian.benih), tataUntuk(isian.tata, i, isian.benih), bawah)
+    const L = tataUntuk(isian.tata, i, isian.benih)
+    if (L.gambar) L.gambar(doc, inv, isian, atas, bawah, { kiri: KIRI, kanan: KANAN, maksHuruf: isian.maksHuruf, catat: h => CATAT?.push(h) })
+    else halaman(doc, inv, isian, atas, temaUntuk(isian.tema, i, isian.benih), L, bawah)
   })
   return doc
 }
