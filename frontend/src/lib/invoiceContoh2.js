@@ -2,7 +2,7 @@
 // hanya susunan (letak judul, kotak/tabel, warna kepala tabel, gaya ringkasan, label, huruf); isiannya sama dengan
 // template lain. Riwayat pembayaran selalu lewat riwayat() dengan ruang = sisa ruang dikurangi tinggi bagian sesudahnya,
 // supaya tetap satu halaman berapa pun banyaknya note.
-import { alat, data, uraianSel, riwayat, rekeningDi, hormatDi, hex, angka, W, TINTA, PUTIH } from './invoiceContoh.js'
+import { alat, data, uraianSel, paketBaris, riwayat, rekeningDi, hormatDi, jabatanDi, hex, angka, W, TINTA, PUTIH } from './invoiceContoh.js'
 
 // Posisi kolom ditulis untuk lebar isi 174 mm (tepi 18–192) lalu disebandingkan dengan lebar sebenarnya.
 const skala = A => v => A.KI + v * A.LB / 174
@@ -31,7 +31,7 @@ function c11(doc, inv, isian, y, bawah, ctx) {
   const NAVY = hex('0F2341')
   A.t(d.judul, KI, y + 6, { size: 16 })
   A.garis(KI, y + 9.5, X(166), y + 9.5, TINTA, 0.6)
-  ;[['DATE', inv.tanggal], ['NO', inv.nomor], ['CLIENT', d.kepada]].forEach(([l, v], i) => {
+  ;[['DATE', inv.tanggal], ['NO', inv.nomor], ['CLIENT', d.kepada], ...(d.tempo ? [['DUE DATE', d.tempo.toUpperCase()]] : [])].forEach(([l, v], i) => {
     A.t(l, KI + 1.5, y + 14.5 + i * 5, { size: 7.5, bold: true }); A.tm(': ' + v, KI + 15, y + 14.5 + i * 5, 120, { size: 7.5 })
   })
   y += 36
@@ -56,7 +56,7 @@ function c11(doc, inv, isian, y, bawah, ctx) {
   baris('AMOUNT DUE', 'Rp. ' + angka(d.sisa), y)
   y += 6
   if (d.hormat) {
-    A.t('FINANCE STAFF', X(60), y, { size: 6.5, bold: true, align: 'center' })
+    A.t((d.jabatan || 'FINANCE STAFF').toUpperCase(), X(60), y, { size: 6.5, bold: true, align: 'center' })
     A.tm(d.hormat.toUpperCase(), X(60), y + 18, 80, { size: 6.5, bold: true, align: 'center' })
     y += 28
   }
@@ -76,6 +76,7 @@ function c12(doc, inv, isian, y, bawah, ctx) {
   A.garis(KA - A.lebar(d.judul, 16, true), y + 7.2, KA, y + 7.2, TINTA, 0.5)
   A.t(d.judul + ' #' + inv.nomor, KI, y + 18, { size: 8.5 }); A.t('Date: ' + inv.tanggal, KI, y + 23, { size: 8.5 })
   A.tm('To : ' + d.kepada, KI + 5, y + 33, LB - 10, { size: 8.5, bold: true })
+  if (d.alamat) { A.tm('Address : ' + d.alamat, KI + 5, y + 37.5, LB - 10, { size: 8.5 }); y += 4.5 }
   y += 39
   const x = [KI, X(37), X(117), KA]
   A.kotak(KI, y, LB, 12, { isi: ABU3 })
@@ -143,7 +144,7 @@ function c13(doc, inv, isian, y, bawah, ctx) {
   A.t('TGL DEPOSIT', x[1] + 1.5, y + 3.6, { size: 7, bold: true }); A.t('KETERANGAN', x[2] + 2, y + 3.6, { size: 7, bold: true })
   A.garis(KI, y, KA, y)
   y += 5
-  const sesudah = 3 * 5.5 + 7 + (d.rek.length ? 6 + d.rek.length * 4.6 : 0) + 12 + (d.hormat ? 18 : 0)
+  const sesudah = 3 * 5.5 + 7 + (d.rek.length ? 6 + d.rek.length * 4.6 : 0) + 12 + (d.hormat ? 18 + (d.jabatan ? 4 : 0) : 0)
   const ruang = bawah - y - sesudah
   const u = ukur(A, d.note.length, ruang)
   const ya = riwayat(A, d.note, KI, LB, y - u.baris * 0.3, ruang, (b, i, x0, y1, h, w) => {
@@ -184,6 +185,7 @@ function c13(doc, inv, isian, y, bawah, ctx) {
     const w = Math.max(20, A.lebar(d.hormat, 7, true) + 4)
     A.garis(X(87) - w / 2, y + 12, X(87) + w / 2, y + 12, TINTA, 0.25)
     A.t(d.hormat, X(87), y + 16, { size: 7, bold: true, align: 'center' })
+    jabatanDi(A, d, X(87), y + 20, 'center', 7)
   }
 }
 
@@ -308,8 +310,9 @@ function c16(doc, inv, isian, y, bawah, ctx) {
   const A = alat(doc, ctx, 'helvetica'), S = alat(doc, ctx, 'times'), d = data(inv, isian), { KI, KA, LB } = A, X = skala(A)
   A.t(d.judul, KI, y + 3, { size: 9 })
   A.t('NO', KI + 7, y + 11, { size: 6.5, bold: true }); A.t(': ' + inv.nomor, KI + 14, y + 11, { size: 9.5, bold: true })
-  A.t(inv.tanggal, KI + 20 + A.lebar(': ' + inv.nomor, 9.5, true), y + 11, { size: 8, bold: true })
+  A.tm(d.kotaTgl || inv.tanggal, KI + 20 + A.lebar(': ' + inv.nomor, 9.5, true), y + 11, KA - KI - 21 - A.lebar(': ' + inv.nomor, 9.5, true), { size: 8, bold: true })
   A.t('To', KI + 7, y + 19.5, { size: 11 }); A.tm(':  ' + d.kepada, KI + 19, y + 19.5, LB - 20, { size: 11 })
+  if (d.alamat) { A.t('Address', KI + 7, y + 25, { size: 9 }); A.tm(':  ' + d.alamat, KI + 19, y + 25, LB - 20, { size: 9 }); y += 5 }
   y += 25
   const x = [KI, X(9), X(84), X(109), X(142), KA]
   ;[['NO', 0], ['DESCRIPTION', 1]].forEach(([s, i]) => A.t(s, (x[i] + x[i + 1]) / 2, y + 9, { size: 6.5, bold: true, align: 'center' }))
@@ -457,7 +460,7 @@ function c18(doc, inv, isian, y, bawah, ctx) {
     d.rek.forEach((r, i) => A.tm(r, KI + 4, y + 4.2 + i * 4.6, X(85) - KI - 6, { size: 7.5, bold: i > 0 }))
     y += 4 + d.rek.length * 4.6 + 8
   }
-  const sesudah = 8 + (d.hormat ? 22 : 2)
+  const sesudah = 8 + (d.hormat ? 22 + (d.jabatan ? 4 : 0) : 2)
   if (d.note.length) {
     const ruang = bawah - y - 6 - sesudah
     const u = ukur(A, d.note.length, ruang)
@@ -469,8 +472,9 @@ function c18(doc, inv, isian, y, bawah, ctx) {
     y += 6 + u.h
   }
   y += 8
-  A.t(inv.tanggal, KA, y, { size: 8.5, align: 'right' })
+  A.t(d.kotaTgl || inv.tanggal, KA, y, { size: 8.5, align: 'right' })
   if (d.hormat) A.tm(d.hormat.toUpperCase(), X(150), y + 20, 60, { size: 8, bold: true, align: 'center' })
+  jabatanDi(A, d, X(150), y + (d.hormat ? 24.5 : 20), 'center', 8, { bold: true })
 }
 
 // 19. Judul biru muda, kotak INVOICE # / DATE / CUSTOMER ID / TERMS berkepala abu, kotak BILL TO, tabel berkepala abu
@@ -547,8 +551,9 @@ function c19(doc, inv, isian, y, bawah, ctx) {
   if (d.hormat) {
     // FINANCE DEPT di sebelah kanan bawah kotak bank, nama di bawahnya.
     const xf = d.rek.length ? X(56) : KI, yf = d.rek.length ? y + tRek - 5 : y + 1
-    putus(doc, A, xf, yf, 26, 5)
-    A.t('FINANCE DEPT', xf + 1, yf + 3.7, { size: 6.5 })
+    const jab = (d.jabatan || 'FINANCE DEPT').toUpperCase()
+    putus(doc, A, xf, yf, Math.max(26, A.lebar(jab, 6.5) + 2), 5)
+    A.t(jab, xf + 1, yf + 3.7, { size: 6.5 })
     A.tm(d.hormat.toUpperCase(), xf + 1, yf + 20, 70, { size: 7, bold: true })
   }
 }
@@ -619,7 +624,7 @@ function c21(doc, inv, isian, y, bawah, ctx) {
   A.t('DESCRIPTION', KI + 3, y + 5.5, { size: 7, bold: true }); A.t('QTY', X(97), y + 5.5, { size: 7, bold: true, align: 'center' })
   A.t('PRICE', X(125), y + 5.5, { size: 7, bold: true, align: 'right' }); A.t('AMOUNT', xA - 1, y + 5.5, { size: 7, bold: true, align: 'right' })
   const semua = d.uraian.flatMap(u => A.pecah(u, X(80) - KI, 7.5))
-  const atas = semua.slice(0, 2), lanjut = semua.slice(2, 14)
+  const atas = semua.slice(0, 2), lanjut = [...semua.slice(2, 14), ...paketBaris(A, d, X(80) - KI, 8)]
   atas.forEach((u, i) => A.t(u, KI + 3, y + 15.5 + i * 4.4, { size: 7.5 }))
   A.t(String(inv.pax), X(97), y + 15.5, { size: 7.5, align: 'center' }); A.t('Rp' + angka(inv.harga), X(125), y + 15.5, { size: 7.5, align: 'right' }); A.t('Rp' + angka(inv.subtotal), xA - 1, y + 15.5, { size: 7.5, align: 'right' })
   y += 15.5 + Math.max(1, atas.length) * 4.4 + 2
@@ -676,7 +681,7 @@ function c22(doc, inv, isian, y, bawah, ctx) {
   A.t('Rp', (x[3] + x[4]) / 2, y + 5.5, { size: 7.5, align: 'center' }); A.t(angka(inv.subtotal), KA - 2, y + 5.5, { size: 7.5, align: 'right' })
   y += 10
   // Uraian lanjutan berlatar abu, dibagi dua kolom di dalam kolom DESCRIPTION.
-  const lanjut = d.uraian.slice(1).flatMap(u => A.pecah(u, X(42), 6.5)).slice(0, 16)
+  const lanjut = [...d.uraian.slice(1).flatMap(u => A.pecah(u, X(42), 6.5)).slice(0, 16), ...paketBaris(A, d, X(42), 6.5)]
   if (lanjut.length) {
     const per = Math.ceil(lanjut.length / 2), h = Math.max(10, per * 4.2 + 4)
     A.kotak(KI, y, LB, h, { isi: MUDA })

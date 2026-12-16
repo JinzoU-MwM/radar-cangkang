@@ -10,7 +10,7 @@ import { namaUnduhan } from '../lib/daftarBerkas.js'
 import { rupiah } from '../lib/rekeningKoran.js'
 import { invoiceManual, isiRekeningKosong } from '../lib/invoice.js'
 import { pesanGagalPdf, bacaSheetExcel } from '../lib/bacaBerkas.js'
-import { TEMA, temaUntuk, TATA, tataUntuk, bacaKop, ruangUntukKop } from '../lib/invoicePdf.js'
+import { TEMA, temaUntuk, TATA, tataUntuk, bacaKop, ruangUntukKop, ISIAN_TAMBAHAN } from '../lib/invoicePdf.js'
 import { pilihTemplat, dipakaiLain, catatPemakaian } from '../lib/templatPt.js'
 import { petaTemplat, blokBawah, areaMutasi, tepiKanan } from '../lib/invoiceTemplat.js'
 import { invoiceDariExcel, invoiceDariKotak, invoiceDariExcelWarna, cekInvoiceRekening, trxDariHasil } from '../lib/penggabungan.js'
@@ -30,6 +30,12 @@ for (const k of KUNCI_SIMPAN) if (tersimpan[k] != null && tersimpan[k] !== '') i
 watch(() => KUNCI_SIMPAN.map(k => isian[k]), v => {
   try { localStorage.setItem(SIMPAN_ISIAN, JSON.stringify(Object.fromEntries(KUNCI_SIMPAN.map((k, i) => [k, k === 'hormat' && !hormatManual ? '' : k === 'ruangAtas' && isian.kop ? (tersimpan.ruangAtas ?? 40) : v[i]])))) } catch { /* penyimpanan penuh: tetap dipakai */ }
 })
+// Isian tambahan per template (harga termasuk/tidak termasuk, jabatan, jatuh tempo, alamat klien, kota): yang tampil
+// hanya isian milik template terpilih (semua isian bila template berbeda tiap invoice). Disimpan di browser ini; kosong =
+// tidak ditulis di PDF.
+const SIMPAN_TAMBAHAN = 'sampling-invoice-tambahan'
+isian.tambahan = (() => { try { const x = JSON.parse(localStorage.getItem(SIMPAN_TAMBAHAN) || '{}'); return Object.fromEntries(ISIAN_TAMBAHAN.map(f => [f.k, x && x[f.k] != null ? String(x[f.k]) : ''])) } catch { return Object.fromEntries(ISIAN_TAMBAHAN.map(f => [f.k, ''])) } })()
+watch(() => isian.tambahan, v => { try { localStorage.setItem(SIMPAN_TAMBAHAN, JSON.stringify(v)) } catch { /* penyimpanan penuh: tetap dipakai */ } }, { deep: true })
 watch(() => isian.rekening, v => { try { localStorage.setItem(SIMPAN_REKENING, v || '') } catch { /* penyimpanan penuh: tetap dipakai */ } })
 watch(() => props.namaPt, v => { if (!hormatManual && v) isian.hormat = v }, { immediate: true })
 // Kop surat (opsional): gambar (PNG/JPG/WEBP) atau PDF (halaman pertama). Dibaca otomatis (bacaKop):
@@ -113,6 +119,11 @@ function catatTemplat() {
   if (!props.namaPt || templatDipilih.value || isian.tata === 'acak') return
   pemakaian.value = catatPemakaian(pemakaian.value, isian.tata, props.namaPt, new Date().toISOString().slice(0, 10))
 }
+const isianTambahanTampil = computed(() => {
+  if (templatDipilih.value) return []
+  const punya = isian.tata === 'acak' ? new Set(TATA.flatMap(t => t.tambahan || [])) : new Set(TATA.find(t => t.k === isian.tata)?.tambahan || [])
+  return ISIAN_TAMBAHAN.filter(f => punya.has(f.k))
+})
 const urutPemakaian = computed(() => [...pemakaian.value].sort((a, b) => URUTAN_TEMPLAT.indexOf(a.t) - URUTAN_TEMPLAT.indexOf(b.t)))
 const hapusPemakaian = d => { pemakaian.value = pemakaian.value.filter(x => x !== d) }
 // Nama template di belakang nama berkas unduhan.
@@ -426,6 +437,15 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
             <button v-if="!templatDipilih && (isian.tata === 'acak' || isian.tema === 'acak')" type="button" class="link" @click="benih = Math.floor(Math.random() * 1e9)">Acak ulang</button>
           </label>
         </div>
+        <div v-if="isianTambahanTampil.length" class="tambahan">
+          <span class="small muted">Isian tambahan {{ isian.tata === 'acak' ? 'template' : namaTemplat(isian.tata) }} (kosong = tidak ditulis di PDF)</span>
+          <div class="grid">
+            <label v-for="f in isianTambahanTampil" :key="f.k">{{ f.label }}
+              <textarea v-if="f.baris" v-model="isian.tambahan[f.k]" rows="3" :placeholder="f.contoh"></textarea>
+              <input v-else v-model="isian.tambahan[f.k]" :type="f.angka ? 'number' : 'text'" :min="f.angka ? 0 : null" :placeholder="f.contoh">
+            </label>
+          </div>
+        </div>
         <details class="pemakaian">
           <summary class="small">Daftar pemakaian template ({{ pemakaian.length }} PT)</summary>
           <p v-if="!pemakaian.length" class="small muted">Belum ada. Template tercatat untuk Nama PT saat PDF invoice diunduh.</p>
@@ -511,6 +531,8 @@ summary{cursor:pointer;font:600 13px var(--f-body)}
 .manual{display:grid;gap:12px}
 .kop{display:flex;gap:8px;align-items:center}
 .pemakaian{margin:8px 0}
+.tambahan{display:grid;gap:6px}
+.tambahan textarea{font:14px var(--f-body);color:var(--ink);background:var(--sheet-2);border:1px solid var(--rule);border-radius:6px;padding:5px 8px;resize:vertical}
 .pemakaian table{margin:6px 0}
 .kop img{max-height:36px;max-width:220px;border:1px solid var(--rule);border-radius:4px;background:var(--sheet)}
 .inv{border:1px solid var(--rule);border-radius:8px;padding:10px 12px;display:grid;gap:8px}

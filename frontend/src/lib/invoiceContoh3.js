@@ -1,6 +1,6 @@
 // Template 23–34: meniru susunan contoh invoice tim nomor 23–34 (lihat invoiceContoh.js untuk aturan umum).
 // Yang ditiru hanya susunan (letak judul, tabel, warna kepala, ringkasan, label); isian tetap dari invoice.
-import { alat, data, uraianSel, riwayat, rekeningDi, hex, angka, rp, TINTA, PUTIH } from './invoiceContoh.js'
+import { alat, data, uraianSel, riwayat, rekeningDi, jabatanDi, hex, angka, rp, TINTA, PUTIH } from './invoiceContoh.js'
 
 // Kolom dari proporsi lebar isi: [0, .1, ..., 1] → x mutlak.
 const kolom = (A, p) => p.map(v => A.KI + v * A.LB)
@@ -72,7 +72,7 @@ function c23(doc, inv, isian, y, bawah, ctx) {
   baris('Sub total', angka(inv.subtotal), y + 1)
   let yy = y + 1
   if (inv.diskon) { yy += 4.8; baris('Diskon', '(' + angka(inv.diskon) + ')', yy) }
-  const sesudah = 5 + 7 + 6 + (d.hormat ? 10 : 0)
+  const sesudah = 5 + 7 + 6 + (d.hormat ? 10 + (d.jabatan ? 4.5 : 0) : 0)
   yy = riwayat(A, d.note, xL + 1, KA - xL - 3, yy, bawah - yy - sesudah, (b, i, x0, y1, h, w) => {
     const satu = w > 60
     A.tm(`DP ${romawi(i + 1)} ${caraBayar(b)} ${b.tanggal}`, x0, y1, satu ? xD - x0 - 3 : w * 0.6, { size: h })
@@ -82,7 +82,7 @@ function c23(doc, inv, isian, y, bawah, ctx) {
   A.kotak(xL, yy + 2, KA - xL, 6.5, { isi: KREM })
   baris('Sisa Pembayaran', 'Rp. ' + angka(d.sisa), yy + 6.6, { bold: true })
   y = Math.max(yKiri, yy + 8.5) + 8
-  if (d.hormat) { A.t('Hormat Kami,', KI + 1, y, { size: 8.5 }); A.tm(d.hormat, KI + 2 + A.lebar('Hormat Kami,', 8.5), y, LB / 2, { size: 8.5, bold: true }) }
+  if (d.hormat) { A.t('Hormat Kami,', KI + 1, y, { size: 8.5 }); A.tm(d.hormat, KI + 2 + A.lebar('Hormat Kami,', 8.5), y, LB / 2, { size: 8.5, bold: true }); jabatanDi(A, d, KI + 1, y + 4.5, 'left', 8.5) }
 }
 
 // 24. Judul polos kecil, INVOICE NO./DATE/KEPADA bertitik dua, keterangan PURCHASE ORDER toska, tabel bergaris berkepala
@@ -146,7 +146,7 @@ function c24(doc, inv, isian, y, bawah, ctx) {
   // Kotak penutup: kalimat terima kasih dan Hormat kami di kanan.
   A.kotak(KI, y, LB, hKotak, { garis: TINTA })
   A.t('Demikian rincian ini kami buat, terima kasih atas perhatiannya.', KI + 3, y + 4.5, { size: 8.5 })
-  if (d.hormat) { A.t('Hormat kami,', xV, y + 10, { size: 8.5, bold: true }); A.tm(d.hormat, xV, y + hKotak - 3, KA - xV - 2, { size: 8.5, bold: true }) }
+  if (d.hormat) { A.t('Hormat kami,', xV, y + 10, { size: 8.5, bold: true }); A.tm(d.hormat, xV, y + hKotak - (d.jabatan ? 7 : 3), KA - xV - 2, { size: 8.5, bold: true }); jabatanDi(A, d, xV, y + hKotak - 3, 'left', 8.5) }
   y += hKotak
   if (d.rek.length) {
     A.kotak(KI, y, LB, hKaki, { isi: BIRU, garis: TINTA })
@@ -165,6 +165,7 @@ function c25(doc, inv, isian, y, bawah, ctx) {
   A.t('Kepada', KI + 6, y + 13, { size: 7.5 }); A.tm(': ' + d.kepada, KI + 25, y + 13, LB - 28, { size: 7.5 })
   A.t('Tanggal', KI + 6, y + 23, { size: 7.5 }); A.t(': ' + inv.tanggal, KI + 32, y + 23, { size: 7.5, bold: true })
   A.t('Invoice No', KI + 6, y + 28, { size: 10.5 }); A.t(': ' + inv.nomor, KI + 32, y + 28, { size: 10.5 })
+  if (d.tempo) { A.t('Due Date', KI + 6, y + 33, { size: 7.5 }); A.t(': ' + d.tempo.toUpperCase(), KI + 32, y + 33, { size: 7.5, bold: true }); y += 4 }
   y += 36
   const x = kolom(A, [0, 0.08, 0.51, 0.6, 0.77, 0.83, 1])
   A.kotak(KI, y, LB, 6, { isi: BIRU })
@@ -270,7 +271,7 @@ function c26(doc, inv, isian, y, bawah, ctx) {
     d.rek.forEach((r, i) => A.tm(`${i + 1}. ${r}`, KI + 1, y + 4.6 + i * 4.6, LB, { size: 8.5 }))
     y += hRek
   }
-  if (d.hormat) { A.tm(d.hormat, KI + 1, y + 3, LB / 2, { size: 8.5 }); A.t('Finance', KI + 1, y + 7.5, { size: 8.5, bold: true }) }
+  if (d.hormat) { A.tm(d.hormat, KI + 1, y + 3, LB / 2, { size: 8.5 }); A.t(d.jabatan || 'Finance', KI + 1, y + 7.5, { size: 8.5, bold: true }) }
 }
 
 // Kepala bersama template 27 dan 31: kotak bertitik di atas (nama perusahaan, bila Hormat kami diisi), kotak "To:" dengan
@@ -283,11 +284,13 @@ function kepalaKotak(A, d, y) {
     A.tm(d.hormat.toUpperCase(), KI + 1, y + 5.8, LB - 2, { size: 8, bold: true })
     y += 11
   }
-  const wTo = Math.min(LB * 0.5, Math.max(30, A.lebar('To: ' + d.kepada, 7.5, true) + 3))
-  A.kotak(KI, y, wTo, 9, { garis: BINGKAI, tebal: 0.2 })
+  // Alamat klien (isian tambahan) di bawah nama di dalam kotak To:.
+  const wTo = Math.min(LB * 0.5, Math.max(30, A.lebar('To: ' + d.kepada, 7.5, true) + 3, d.alamat ? A.lebar(d.alamat, 7) + 3 : 0)), hTo = d.alamat ? 12.5 : 9
+  A.kotak(KI, y, wTo, hTo, { garis: BINGKAI, tebal: 0.2 })
   A.tm('To: ' + d.kepada, KI + 1, y + 4.5, wTo - 2, { size: 7.5, bold: true })
-  A.t(d.judul, KI + wTo + 1, y + 7.5, { size: 9.5, color: hex('00796B') })
-  return y + 9
+  if (d.alamat) A.tm(d.alamat, KI + 1, y + 9.5, wTo - 2, { size: 7 })
+  A.t(d.judul, KI + wTo + 1, y + hTo - 1.5, { size: 9.5, color: hex('00796B') })
+  return y + hTo
 }
 
 // 27. Kotak nama perusahaan bertitik, kotak To: dan judul hijau toska, INVOICE NO./DATE, tabel berkepala hitam dengan
@@ -322,7 +325,7 @@ function c27(doc, inv, isian, y, bawah, ctx) {
   }
   if (inv.diskon) { sel('DISKON', '(' + angka(inv.diskon) + ')', yy); yy += 6 }
   const hRek = d.rek.length ? 8 + d.rek.length * 4.6 : 0
-  const sesudah = 6 + 8 + hRek
+  const sesudah = 6 + 8 + Math.max(hRek, d.jabatan ? 24 : 0)
   if (d.note.length) {
     // Baris DOWN PAYMENT per pembayaran di dalam tabel.
     A.kotak(KI, yy, LB, 1, { isi: LEMBUT })
@@ -338,6 +341,8 @@ function c27(doc, inv, isian, y, bawah, ctx) {
   sel('TOTAL INVOICE', angka(d.sisa), yy, true)
   y = yy + 6 + 8
   rekeningDi(A, d, KI, y, { size: 8.5 })
+  // Jabatan (isian tambahan) di kanan bawah, tempat tanda tangan di contoh.
+  jabatanDi(A, d, KA - 2, y + 22, 'right', 8.5, { bold: true })
 }
 
 // 28. Kepala dua kolom bergaris biru tua: nama klien di kiri bawah, judul besar di atas pita biru muda serta nomor dan
@@ -367,7 +372,7 @@ function c28(doc, inv, isian, y, bawah, ctx) {
   let yy = y + 4.5 + Math.max(4, ur.length + 1) * 4.2
   const baris = (l, v, yb) => { s(l, x[2] - 3, yb, { bold: true, size: 8, align: 'right' }); s('IDR', x[2] + 7, yb, { bold: true, size: 8 }); s(v, KA - 1.5, yb, { bold: true, size: 8, align: 'right' }) }
   if (inv.diskon) { baris('Diskon', '(' + angka(inv.diskon) + ')', yy); yy += 4.4 }
-  const hInfo = Math.max(d.rek.length ? 8 + d.rek.length * 5 : 0, d.hormat ? 24 : 0)
+  const hInfo = Math.max(d.rek.length ? 8 + d.rek.length * 5 : 0, d.hormat ? 24 + (d.jabatan ? 4.5 : 0) : 0)
   const sesudah = 6 + 7 + 6 + hInfo
   let dua = false
   const yList = yy - 4.4
@@ -391,6 +396,7 @@ function c28(doc, inv, isian, y, bawah, ctx) {
     doc.setFont('times', 'bold'); doc.setFontSize(9)
     const w = doc.getTextWidth(d.hormat)
     A.garis(xc - w / 2, y + 20.8, xc + w / 2, y + 20.8, TINTA, 0.25)
+    jabatanDi(A, d, xc, y + 24.8, 'center', 8.5)
   }
 }
 
@@ -501,7 +507,7 @@ function c30(doc, inv, isian, y, bawah, ctx) {
     A.tm(d.hormat, KI + 4, y + 15, LB * 0.36 - 6, { size: 8, bold: true })
     y += hTtd
   }
-  A.t(inv.tanggal, KI + LB * 0.6, y - 4, { size: 7 })
+  A.t(d.kotaTgl || inv.tanggal, KI + LB * 0.6, y - 4, { size: 7 })
 }
 
 // 31. Kotak nama perusahaan bertitik, kotak To: dan judul hijau toska, tabel berkepala hijau mint dengan sel abu muda dan
@@ -637,7 +643,7 @@ function c33(doc, inv, isian, y, bawah, ctx) {
   sel('Grand Total', inv.total, yy); yy += 6
   const yBayar = yy
   const hRek = d.rek.length ? 8 + d.rek.length * 5 : 0
-  const sesudah = 6 + 10 + (d.hormat ? 22 : 0) + hRek
+  const sesudah = 6 + 10 + (d.hormat ? 22 + (d.jabatan ? 4.5 : 0) : 0) + hRek
   let satu = true
   if (d.note.length) {
     A.garis(KI, yy, KA, yy, TINTA, 0.3)
@@ -656,6 +662,7 @@ function c33(doc, inv, isian, y, bawah, ctx) {
   y = yAkhir + 10
   if (d.hormat) {
     A.t('Prepared By,', KI, y + 12, { size: 8.5, bold: true }); A.tm(d.hormat, KI + A.lebar('Prepared By,', 8.5, true) + 1.5, y + 12, LB / 2, { size: 8.5, bold: true })
+    if (d.jabatan) { A.t(d.jabatan.toUpperCase(), KI + A.lebar('Prepared By,', 8.5, true) + 1.5, y + 16.5, { size: 8.5 }); y += 4.5 }
     y += 20
   }
   if (d.rek.length) {
@@ -695,7 +702,7 @@ function c34(doc, inv, isian, y, bawah, ctx) {
     d.rek.forEach((r, i) => A.tm(r, KI, y + 5 + i * 4.8, LB, { size: 9, bold: true }))
     y += hRek
   }
-  if (d.hormat) { A.tm(d.hormat, KI + 1, y + 3, LB / 2, { size: 9, bold: true }); A.t('Finance', KI + 1, y + 7.5, { size: 9 }) }
+  if (d.hormat) { A.tm(d.hormat, KI + 1, y + 3, LB / 2, { size: 9, bold: true }); A.t(d.jabatan || 'Finance', KI + 1, y + 7.5, { size: 9 }) }
 }
 
 export const GAMBAR = { 23: c23, 24: c24, 25: c25, 26: c26, 27: c27, 28: c28, 29: c29, 30: c30, 31: c31, 32: c32, 33: c33, 34: c34 }

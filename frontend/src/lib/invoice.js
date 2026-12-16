@@ -50,6 +50,17 @@ export function tanggalPendek(tgl) {
   const m = String(tgl || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/)
   return m && BULAN[+m[2] - 1] ? `${+m[1]} ${BULAN[+m[2] - 1].slice(0, 3)} ${m[3]}` : String(tgl || '')
 }
+// Jatuh tempo: tanggal invoice pendek ("23 Jun 2025") ditambah sejumlah hari, hasilnya tanggal pendek juga.
+// Hari kosong, nol, atau tanggal yang tidak terbaca menghasilkan '' (tidak ditulis di invoice).
+export function jatuhTempo(tanggal, hari) {
+  const n = Math.round(Number(hari))
+  if (!(n > 0)) return ''
+  const m = String(tanggal || '').match(/^(\d{1,2}) (\S{3}) (\d{4})$/)
+  const b = m ? BULAN.findIndex(x => x.slice(0, 3) === m[2]) : -1
+  if (b < 0) return ''
+  const t = new Date(Date.UTC(+m[3], b, +m[1] + n))
+  return tanggalPendek(`${t.getUTCDate()}/${t.getUTCMonth() + 1}/${t.getUTCFullYear()}`)
+}
 // "2025-06-20" (input tanggal) ↔ "20/06/2025" (format rekening koran).
 export const dariIso = v => { const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? `${m[3]}/${m[2]}/${m[1]}` : '' }
 export const keIso = t => { const m = String(t || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : '' }

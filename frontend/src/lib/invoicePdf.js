@@ -134,12 +134,38 @@ const CONTOH = [
   ['klasik', 'garis', 'polos', 'garis', 'biasa', 'tengah', 'sisi', 'h', [40, 40, 40], [234, 234, 234]],
   ['pita', 'kisi', 'kisi', 'kotak', 'garis', 'kanan', '', 'h', [54, 95, 145], [197, 217, 240]],
 ]
+// Isian tambahan yang hanya dipakai sebagian template (yang contohnya memuat isian itu). Diisi di tab Invoice; kosong =
+// tidak ditulis. kode: huruf di daftar TAMBAHAN.
+export const ISIAN_TAMBAHAN = [
+  { k: 'termasuk', kode: 't', label: 'Harga termasuk', baris: true, contoh: 'satu per baris, mis. Tiket pesawat PP' },
+  { k: 'tidakTermasuk', kode: 'n', label: 'Harga tidak termasuk', baris: true, contoh: 'satu per baris, mis. Kebutuhan pribadi' },
+  { k: 'jabatan', kode: 'j', label: 'Jabatan penanda tangan', contoh: 'mis. Finance' },
+  { k: 'jatuhTempo', kode: 'h', label: 'Jatuh tempo (hari)', angka: true, contoh: 'mis. 14' },
+  { k: 'alamat', kode: 'a', label: 'Alamat klien', contoh: 'mis. Kota Padang' },
+  { k: 'kota', kode: 'k', label: 'Kota (di samping tanggal)', contoh: 'mis. Jakarta' },
+]
+// Isian tambahan per nomor template, sesuai isian yang ada di contohnya (t termasuk, n tidak termasuk, j jabatan,
+// h jatuh tempo, a alamat klien, k kota). Template yang tidak tercantum tidak punya isian tambahan.
+const TAMBAHAN = {
+  3: 'j', 4: 'tnj', 6: 't', 7: 'tnj', 8: 'tn', 9: 'tnj', 10: 'tn', 11: 'tnjh', 12: 'a', 13: 'j', 14: 't', 15: 't',
+  16: 'tnak', 17: 't', 18: 'jk', 19: 'tnj', 21: 'tn', 22: 'tn', 23: 'j', 24: 'tnj', 25: 'th', 26: 'j', 27: 'j', 28: 'j',
+  30: 'tk', 31: 'tna', 32: 'tn', 33: 'tj', 34: 'tj', 35: 'j', 36: 'tn', 37: 'th', 38: 'tj', 39: 'tjh', 40: 't', 41: 'j',
+  42: 'tnh', 43: 'h', 44: 'j', 45: 'a', 46: 't', 48: 'jh', 49: 'tjha', 50: 'tnj', 51: 'jk', 52: 'tn', 53: 'tnja', 54: 'j',
+  55: 'j', 56: 'tn', 57: 'h', 58: 'tjk',
+}
+const tambahanUntuk = n => ISIAN_TAMBAHAN.filter(f => (TAMBAHAN[n] || '').includes(f.kode)).map(f => f.k)
 // Semua pilihan template: 1–58 dari contoh (warna sendiri), lalu 59–66 tata letak sebelumnya (warna mengikuti Tema).
 // Template yang sudah dibuat ulang persis seperti contohnya (invoiceContoh.js) memakai fungsi gambar sendiri.
 export const TATA = [
-  ...CONTOH.map(([susun, kepala, note, total, ttd, posTtd, hiasan, h, aksen, lembut], i) => ({ k: 't' + (i + 1), susun, kepala, note, total, ttd, posTtd, hiasan, huruf: h === 't' ? 'times' : 'helvetica', warna: { aksen, lembut }, ...(GAMBAR_CONTOH[i + 1] ? { gambar: GAMBAR_CONTOH[i + 1] } : {}) })),
-  ...TATA_LAMA,
+  ...CONTOH.map(([susun, kepala, note, total, ttd, posTtd, hiasan, h, aksen, lembut], i) => ({ k: 't' + (i + 1), susun, kepala, note, total, ttd, posTtd, hiasan, huruf: h === 't' ? 'times' : 'helvetica', warna: { aksen, lembut }, ...(GAMBAR_CONTOH[i + 1] ? { gambar: GAMBAR_CONTOH[i + 1] } : {}), tambahan: tambahanUntuk(i + 1) })),
+  ...TATA_LAMA.map(t => ({ ...t, tambahan: [] })),
 ].map((t, i) => ({ ...t, nama: 'Template ' + (i + 1) }))
+// Isian tambahan yang ditulis untuk template L: hanya yang dimiliki template itu dan tidak kosong.
+export function isianTambahan(L, nilai) {
+  const hasil = {}
+  for (const k of L?.tambahan || []) { const v = String(nilai?.[k] ?? '').trim(); if (v) hasil[k] = v }
+  return hasil
+}
 // Template acak dengan benih: tiap putaran semua template dipakai sekali dalam urutan acak.
 export function tataUntuk(pilih, i, benih) {
   if (pilih && typeof pilih === 'object') return pilih
@@ -202,7 +228,7 @@ export function invoicePdf(daftar, { isian = {} } = {}, jsPDF) {
     kopSurat(doc, isian.kop, atas)
     const bawah = isian.kop?.mode === 'halaman' && isian.kop.bawah ? Math.min(BAWAH, isian.kop.bawah) : BAWAH
     const L = tataUntuk(isian.tata, i, isian.benih)
-    if (L.gambar) L.gambar(doc, inv, isian, atas, bawah, { kiri: KIRI, kanan: KANAN, maksHuruf: isian.maksHuruf, catat: h => CATAT?.push(h) })
+    if (L.gambar) L.gambar(doc, inv, { ...isian, tambahan: isianTambahan(L, isian.tambahan) }, atas, bawah, { kiri: KIRI, kanan: KANAN, maksHuruf: isian.maksHuruf, catat: h => CATAT?.push(h) })
     else halaman(doc, inv, isian, atas, temaUntuk(isian.tema, i, isian.benih), L, bawah)
   })
   return doc
