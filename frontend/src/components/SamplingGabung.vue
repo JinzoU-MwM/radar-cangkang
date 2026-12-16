@@ -576,8 +576,8 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
                 <td class="rp">{{ h.status === 'cocok' ? rupiah(h.diskon) : '' }}</td>
                 <td><span :class="['st', h.status]">{{ STATUS[h.status] }}</span> <span class="small muted">{{ keteranganStatus(h, aturan.hargaMin) }}</span></td>
                 <template v-if="adaHppGabung">
-                  <template v-if="h.hpp?.status === 'cocok'">
-                    <td class="rp">{{ rupiah(h.hpp.total) }}</td><td class="rp">{{ rupiah(Math.round(h.hpp.perPax)) }}</td><td class="rp">{{ rupiah(Math.round((h.terkumpul - h.hpp.total) / h.pax)) }}</td>
+                  <template v-if="h.hpp?.status === 'cocok' || h.hpp?.status === 'longgar'">
+                    <td class="rp">{{ rupiah(h.hpp.total) }}<div v-if="h.hpp.status === 'longgar'" class="small muted">{{ keteranganHpp(h) }}</div></td><td class="rp">{{ rupiah(Math.round(h.hpp.perPax)) }}</td><td class="rp">{{ rupiah(Math.round((h.terkumpul - h.hpp.total) / h.pax)) }}</td>
                   </template>
                   <td v-else-if="h.hpp" colspan="3"><span class="st kurang">HPP TIDAK CUKUP</span> <span class="small muted">{{ keteranganHpp(h) }}</span></td>
                   <td v-else colspan="3"></td>

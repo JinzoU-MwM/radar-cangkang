@@ -429,10 +429,21 @@ export function cocokkanHpp(hasil, trxHpp, opsi = {}) {
     const namaP = h.rows || []
     const sama = new Set(unit.filter(u => u.rows.some(r => namaP.some(p => samaNama(p, r)))))
     const tingkat = u => sama.has(u) ? 0 : u.rows.length >= 2 ? 1 : 2
-    let rows = []
+    let rows = [], longgar = false
+    const jml = x => x.reduce((s, u) => s + u.nominal, 0)
     if (tinggi >= rendah) {
-      const jml = x => x.reduce((s, u) => s + u.nominal, 0)
       for (const pilih of [pilihBerulangDulu(unit, tinggi, tingkat), pilihMendekati(unit, tinggi)]) if (jml(pilih) >= rendah) { rows = pilih.flatMap(u => u.rows); break }
+    }
+    // Aturan ketat tidak bisa (mis. pendapatan per pax terlalu rendah): HPP yang memungkinkan saja untuk keberangkatan
+    // dan pax yang sama (permintaan tim 16 Des 2026), sebesar mungkin tanpa melebihi pax x HPP tertinggi dan tetap
+    // menyisakan selisih minimal; bila itu pun tidak ada, tanpa batas selisih.
+    if (!rows.length) {
+      for (const batas of [Math.min(h.pax * o.hppMaks, h.terkumpul - h.pax * o.selisih), Math.min(h.pax * o.hppMaks, h.terkumpul)]) {
+        if (batas <= 0) continue
+        let terbaik = []
+        for (const pilih of [pilihBerulangDulu(unit, batas, tingkat), pilihMendekati(unit, batas)]) if (jml(pilih) > jml(terbaik)) terbaik = pilih
+        if (terbaik.length) { rows = terbaik.flatMap(u => u.rows); longgar = true; break }
+      }
     }
     const total = rows.reduce((s, r) => s + r.nominal, 0), perBank = {}
     for (const r of rows) { perBank[r.bank] = (perBank[r.bank] || 0) + r.nominal; terpakai.add(r) }
@@ -441,7 +452,7 @@ export function cocokkanHpp(hasil, trxHpp, opsi = {}) {
       const nama = new Set(rows.map(kunci).filter(k => k.startsWith('n:')))
       for (const r of trxHpp || []) if (nama.has(kunci(r))) terpakai.add(r)
     }
-    h.hpp = { status: rows.length ? 'cocok' : 'kurang', rows: urutPerNama(rows, kunci), total, perPax: rows.length ? total / h.pax : 0, perBank, rendah, tinggi,
+    h.hpp = { status: !rows.length ? 'kurang' : longgar ? 'longgar' : 'cocok', rows: urutPerNama(rows, kunci), total, perPax: rows.length ? total / h.pax : 0, perBank, rendah, tinggi,
       tersedia: pool.reduce((s, r) => s + r.nominal, 0) }
   }
   return hasil
@@ -524,6 +535,13 @@ export function keteranganStatus(h, hargaMin = GABUNG.hargaMin) {
 export function keteranganHpp(h, opsi = {}) {
   const o = { ...PAX, ...opsi }, x = h.hpp
   if (!x || x.status === 'cocok') return ''
+  if (x.status === 'longgar') {
+    const pp = x.total / h.pax, sel = (h.terkumpul - x.total) / h.pax, catat = []
+    if (pp < o.hppMin) catat.push(`HPP/pax di bawah ${rupiah(o.hppMin)}`)
+    if (sel < o.selisih) catat.push(`selisih/pax di bawah ${rupiah(o.selisih)}`)
+    if (sel > o.selisihMaks) catat.push(`selisih/pax di atas ${rupiah(o.selisihMaks)}`)
+    return `HPP yang memungkinkan${catat.length ? ': ' + catat.join(', ') : ''}`
+  }
   if (x.tinggi < x.rendah) return `pendapatan ${rupiah(h.terkumpul / h.pax)}/pax terlalu rendah untuk HPP paling sedikit ${rupiah(o.hppMin)}/pax dengan selisih ${rupiah(o.selisih)}/pax`
   return `HPP tersedia ${rupiah(x.tersedia)}, tidak ada kombinasi ${rupiah(x.rendah)}–${rupiah(x.tinggi)}`
 }
@@ -706,7 +724,7 @@ export function lembarGabung(hasil, trx, opsi = {}) {
   hasil.forEach((h, i) => {
     const w = warna.get(h.tgl)
     const isiHpp = !adaHpp ? [] : !h.hpp ? ['', '', '', ''] : [h.hpp.total || '', h.hpp.total ? Math.round(h.hpp.perPax) : '', h.hpp.total ? Math.round((h.terkumpul - h.hpp.total) / h.pax) : '',
-      h.hpp.status === 'cocok' ? 'cocok' : { v: keteranganHpp(h, o), s: GAYA_TANDA }]
+      h.hpp.status === 'cocok' ? 'cocok' : h.hpp.status === 'longgar' ? keteranganHpp(h, o) : { v: keteranganHpp(h, o), s: GAYA_TANDA }]
     rekap.push([i + 1, w != null ? { v: tanggalNama(h.tgl), s: gayaWarna(w, true) } : tanggalNama(h.tgl), grup.get(h.tgl) || '', h.pax, h.harga || '', h.target || '',
       ...banks.map(b => h.perBank[b] || ''), h.terkumpul || '', h.status === 'cocok' ? h.diskon : '',
       h.status === 'kurang' ? { v: STATUS.kurang, s: GAYA_TANDA } : STATUS[h.status], keteranganStatus(h, o.hargaMin), ...isiHpp])

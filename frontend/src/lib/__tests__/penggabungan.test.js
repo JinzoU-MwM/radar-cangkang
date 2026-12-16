@@ -360,11 +360,16 @@ describe('versi 1: HPP per keberangkatan (data fiktif)', () => {
     expect(L.map(x => x.nama)).toContain('HPP BCA')
     expect(L.find(x => x.nama === 'Rekap').baris[0].map(c => c.v)).toContain('HPP/pax')
   })
-  it('pendapatan per pax terlalu rendah: HPP tidak cukup dengan keterangan', async () => {
+  it('pendapatan per pax terlalu rendah: HPP yang memungkinkan tetap dipakai dengan keterangan', async () => {
     const { cocokkanHpp, keteranganHpp, PAX } = await import('../penggabungan.js')
+    const t = (tgl, nominal) => ({ tgl, nominal, nama: 'Fiktif', ket: 'Fiktif', bank: 'BCA' })
     const h = { tgl: '20/02/2025', pax: 10, status: 'cocok', terkumpul: 288_000_000, rows: [] }
-    cocokkanHpp([h], [{ tgl: '01/01/2025', nominal: 270_000_000, nama: 'Fiktif', ket: 'Fiktif', bank: 'BCA' }], { ...PAX, rentangHari: 365, hariSebelum: 7 })
-    expect(h.hpp.status).toBe('kurang')
-    expect(keteranganHpp(h)).toMatch(/terlalu rendah/)
+    cocokkanHpp([h], [t('01/01/2025', 260_000_000)], { ...PAX, rentangHari: 365, hariSebelum: 7 })
+    expect(h.hpp.status).toBe('longgar')
+    expect(h.hpp.total).toBe(260_000_000)
+    expect(keteranganHpp(h)).toMatch(/HPP\/pax di bawah/)
+    const k = { tgl: '20/02/2025', pax: 10, status: 'cocok', terkumpul: 288_000_000, rows: [] }
+    cocokkanHpp([k], [t('01/01/2025', 400_000_000)], { ...PAX, rentangHari: 365, hariSebelum: 7 })
+    expect(k.hpp.status).toBe('kurang')
   })
 })
