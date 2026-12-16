@@ -5,14 +5,14 @@
 // sisa ruang (aturNote) supaya tetap satu halaman.
 import { aturNote, gabungNote } from './invoicePdf.js'
 
-const W = 210
-const TINTA = [20, 20, 20], ABU = [110, 110, 110], PUTIH = [255, 255, 255], GARIS = [170, 170, 170]
-const hex = h => [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)]
-const angka = v => Math.round(Number(v) || 0).toLocaleString('id-ID')
-const rp = v => 'Rp ' + angka(v)
+export const W = 210
+export const TINTA = [20, 20, 20], ABU = [110, 110, 110], PUTIH = [255, 255, 255], GARIS = [170, 170, 170]
+export const hex = h => [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)]
+export const angka = v => Math.round(Number(v) || 0).toLocaleString('id-ID')
+export const rp = v => 'Rp ' + angka(v)
 
 // Alat tulis satu halaman: huruf (helvetica/times), tepi kiri/kanan, dan ukuran huruf riwayat bersama (maksHuruf).
-function alat(doc, ctx, huruf) {
+export function alat(doc, ctx, huruf) {
   const KI = ctx.kiri, KA = ctx.kanan, LB = KA - KI
   const t = (s, x, y, { size = 10, bold = false, italic = false, color = TINTA, align = 'left', spasi = 0 } = {}) => {
     doc.setFont(huruf, bold && italic ? 'bolditalic' : bold ? 'bold' : italic ? 'italic' : 'normal')
@@ -40,7 +40,7 @@ function alat(doc, ctx, huruf) {
   return { KI, KA, LB, t, tm, kotak, garis, pecah, lebar, atur }
 }
 
-function data(inv, isian) {
+export function data(inv, isian) {
   const note = gabungNote(inv.bayar || [])
   const bayar = note.reduce((s, b) => s + b.nominal, 0)
   return {
@@ -55,14 +55,14 @@ function data(inv, isian) {
 }
 
 // Baris uraian di sel selebar w (paling banyak maks baris).
-function uraianSel(A, d, w, size, maks = 4) {
+export function uraianSel(A, d, w, size, maks = 4) {
   const baris = d.uraian.flatMap(u => A.pecah(u, w, size))
   return baris.length > maks ? [...baris.slice(0, maks - 1), baris[maks - 1].replace(/\s*\S*$/, ' …')] : baris
 }
 
 // Daftar riwayat: baris (b, i, y, huruf) ditulis di antara y0 dan y0 + ruang; bila sangat banyak, 2 kolom
 // (x0..x0+w dibagi dua). Mengembalikan y akhir.
-function riwayat(A, note, x0, w, y0, ruang, tulis) {
+export function riwayat(A, note, x0, w, y0, ruang, tulis) {
   if (!note.length) return y0
   const a = A.atur(note.length, ruang)
   const kol = a.kolom, perKol = Math.ceil(note.length / kol), wKol = (w - (kol - 1) * 4) / kol
@@ -70,14 +70,14 @@ function riwayat(A, note, x0, w, y0, ruang, tulis) {
   return y0 + (perKol + 0.6) * a.baris
 }
 
-function rekeningDi(A, d, x, y, { judul = 'Pembayaran ke rekening:', size = 9.5, warnaJudul = TINTA, tebalIsi = false } = {}) {
+export function rekeningDi(A, d, x, y, { judul = 'Pembayaran ke rekening:', size = 9.5, warnaJudul = TINTA, tebalIsi = false } = {}) {
   if (!d.rek.length) return y
   A.t(judul, x, y, { size, bold: true, color: warnaJudul })
   d.rek.forEach((r, i) => A.t(r, x, y + 5 + i * 4.6, { size, bold: tebalIsi }))
   return y + 5 + d.rek.length * 4.6
 }
 
-function hormatDi(A, d, x, y, align = 'right', { label = 'Hormat kami,', size = 10, garisNama = false } = {}) {
+export function hormatDi(A, d, x, y, align = 'right', { label = 'Hormat kami,', size = 10, garisNama = false } = {}) {
   if (!d.hormat) return
   A.t(label, x, y, { size, bold: true, align })
   if (garisNama) { const w = Math.max(40, A.lebar(d.hormat, size, true) + 4), x0 = align === 'right' ? x - w : align === 'center' ? x - w / 2 : x; A.garis(x0, y + 18, x0 + w, y + 18) }

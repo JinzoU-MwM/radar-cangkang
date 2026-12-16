@@ -5,7 +5,13 @@
 // rincian, note pembayaran, sub total, diskon, total pembayaran, lalu Hormat kami.
 // Dibuat di browser dengan jsPDF; tidak ada data yang dikirim ke server.
 import { isiTemplat } from './invoiceTemplat.js'
-import { GAMBAR_CONTOH } from './invoiceContoh.js'
+import { GAMBAR_CONTOH as G1 } from './invoiceContoh.js'
+import { GAMBAR as G2 } from './invoiceContoh2.js'
+import { GAMBAR as G3 } from './invoiceContoh3.js'
+import { GAMBAR as G4 } from './invoiceContoh4.js'
+import { GAMBAR as G5 } from './invoiceContoh5.js'
+// Fungsi gambar per nomor template (1–58); nomor tanpa fungsi memakai tata letak umum.
+const GAMBAR_CONTOH = Object.assign({}, ...G1.map((f, i) => ({ [i + 1]: f })), G2, G3, G4, G5)
 const W = 210, H = 297
 // Tepi kiri/kanan isi; kop halaman berbingkai mempersempitnya ke dalam bingkai (lihat invoicePdf). Posisi kolom tetap
 // (PAX, HARGA SATUAN) ditulis untuk tepi bawaan 18–192 mm dan digeser sebanding lewat X().
@@ -131,7 +137,7 @@ const CONTOH = [
 // Semua pilihan template: 1–58 dari contoh (warna sendiri), lalu 59–66 tata letak sebelumnya (warna mengikuti Tema).
 // Template yang sudah dibuat ulang persis seperti contohnya (invoiceContoh.js) memakai fungsi gambar sendiri.
 export const TATA = [
-  ...CONTOH.map(([susun, kepala, note, total, ttd, posTtd, hiasan, h, aksen, lembut], i) => ({ k: 't' + (i + 1), susun, kepala, note, total, ttd, posTtd, hiasan, huruf: h === 't' ? 'times' : 'helvetica', warna: { aksen, lembut }, ...(GAMBAR_CONTOH[i] ? { gambar: GAMBAR_CONTOH[i] } : {}) })),
+  ...CONTOH.map(([susun, kepala, note, total, ttd, posTtd, hiasan, h, aksen, lembut], i) => ({ k: 't' + (i + 1), susun, kepala, note, total, ttd, posTtd, hiasan, huruf: h === 't' ? 'times' : 'helvetica', warna: { aksen, lembut }, ...(GAMBAR_CONTOH[i + 1] ? { gambar: GAMBAR_CONTOH[i + 1] } : {}) })),
   ...TATA_LAMA,
 ].map((t, i) => ({ ...t, nama: 'Template ' + (i + 1) }))
 // Template acak dengan benih: tiap putaran semua template dipakai sekali dalam urutan acak.
