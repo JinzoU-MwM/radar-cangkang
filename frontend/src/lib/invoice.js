@@ -142,3 +142,17 @@ export function invoiceManual(list, { pola = '{n}/RK/{bln}/{thn}', mulai = 1 } =
     }
   })
 }
+
+// Isi rekening sekaligus (permintaan tim 16 Des 2026): keterangan note pembayaran yang kosong atau masih umum ("Bank")
+// diisi `rekening` di semua invoice. Hasil: jumlah baris yang diisi. Baris tanpa tanggal dan nominal tidak disentuh.
+export function isiRekeningKosong(list, rekening) {
+  const isi = String(rekening || '').trim()
+  if (!isi) return 0
+  let n = 0
+  for (const inv of list || []) for (const b of inv.bayar || []) {
+    const ket = String(b.ket || '').trim()
+    if ((ket && !/^bank$/i.test(ket)) || (!b.tanggal && !String(b.nominal || '').trim())) continue
+    b.ket = isi; n++
+  }
+  return n
+}

@@ -71,7 +71,7 @@ describe('invoice', () => {
     const rows = n => Array.from({ length: n }, (_, i) => ({ tanggal: `2025-01-${String((i % 28) + 1).padStart(2, '0')}`, ket: 'BRI', nominal: '30000000' }))
     const daftar = invoiceManual([10, 45, 150].map(n => ({ kepada: 'Grup Contoh', tanggal: '2025-01-20', uraian: 'Paket', pax: 24, harga: '32000000', bayar: rows(n) })), {})
     for (const t of [...TATA.map(x => x.k), 'acak']) expect(invoicePdf(daftar, { isian: { tata: t, hormat: 'PT Contoh Fiktif' } }, jsPDF).getNumberOfPages()).toBe(3)
-    expect([0, 1, 4].map(i => tataUntuk('acak', i).k)).toEqual(['klasik', 'tengah', 'klasik'])
+    expect([0, 1, TATA.length].map(i => tataUntuk('acak', i).k)).toEqual(['klasik', 'tengah', 'klasik'])
   })
 
   it('kop surat dibaca otomatis: satu halaman (kertas berkop) atau pita yang dipotong tepi kosongnya', async () => {
@@ -123,7 +123,7 @@ describe('invoice', () => {
     expect(rp(266_000_000)).toBe('Rp 266.000.000')
     // Tema: pilihan tetap, atau bergiliran per invoice; semua tema bisa dipakai.
     expect(temaUntuk('marun', 3).k).toBe('marun')
-    expect([0, 1, 5].map(i => temaUntuk('acak', i).k)).toEqual(['teal', 'navy', 'teal'])
+    expect([0, 1, TEMA.length].map(i => temaUntuk('acak', i).k)).toEqual(['teal', 'navy', 'teal'])
     expect(temaUntuk('tidak-ada', 0).k).toBe('teal')
     for (const t of TEMA) expect(invoicePdf(daftar, { isian: { tema: t.k } }, jsPDF).getNumberOfPages()).toBe(2)
   })
@@ -207,5 +207,15 @@ describe('garis note presisi', () => {
         }
       }
     }
+  })
+})
+
+describe('isi rekening sekaligus', () => {
+  it('hanya note yang kosong atau "Bank" yang diisi', async () => {
+    const { isiRekeningKosong } = await import('../invoice.js')
+    const list = [{ bayar: [{ tanggal: '2025-01-01', ket: '', nominal: '10' }, { tanggal: '2025-01-02', ket: 'Bank', nominal: '5' }, { tanggal: '2025-01-03', ket: 'BRI', nominal: '5' }, { tanggal: '', ket: '', nominal: '' }] }]
+    expect(isiRekeningKosong(list, 'BCA 7757')).toBe(2)
+    expect(list[0].bayar.map(b => b.ket)).toEqual(['BCA 7757', 'BCA 7757', 'BRI', ''])
+    expect(isiRekeningKosong(list, '  ')).toBe(0)
   })
 })

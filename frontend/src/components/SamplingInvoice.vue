@@ -8,7 +8,7 @@
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { namaUnduhan } from '../lib/daftarBerkas.js'
 import { rupiah } from '../lib/rekeningKoran.js'
-import { invoiceManual } from '../lib/invoice.js'
+import { invoiceManual, isiRekeningKosong } from '../lib/invoice.js'
 import { pesanGagalPdf, bacaSheetExcel } from '../lib/bacaBerkas.js'
 import { TEMA, temaUntuk, TATA, tataUntuk, bacaKop, ruangUntukKop } from '../lib/invoicePdf.js'
 import { petaTemplat, blokBawah, areaMutasi, tepiKanan } from '../lib/invoiceTemplat.js'
@@ -292,6 +292,10 @@ const aktif = computed(() => sumber.value === 'gabung' ? gabung.value : manual.v
 const tambahInvoice = () => { aktif.value.push(invoiceKosong()); lihat.value = aktif.value.length - 1 }
 const hapusInvoice = i => { aktif.value.splice(i, 1); if (!aktif.value.length && sumber.value === 'manual') aktif.value.push(invoiceKosong()); lihat.value = Math.max(0, Math.min(lihat.value, aktif.value.length - 1)) }
 const daftar = computed(() => invoiceManual(aktif.value, isian))
+// Rekening untuk note pembayaran yang keterangannya kosong atau masih "Bank", diisi sekaligus di semua invoice.
+const rekeningIsi = ref(''), rekeningInfo = ref('')
+const kosongRekening = computed(() => aktif.value.reduce((n, inv) => n + (inv.bayar || []).filter(b => (b.tanggal || String(b.nominal || '').trim()) && (!String(b.ket || '').trim() || /^bank$/i.test(String(b.ket).trim()))).length, 0))
+function isiRekening() { const n = isiRekeningKosong(aktif.value, rekeningIsi.value); rekeningInfo.value = n ? `${n} note pembayaran diisi ${rekeningIsi.value.trim()}.` : 'Tidak ada note yang kosong.' }
 // Untuk status tab di halaman: invoice yang punya total (isian manual kosong tidak dihitung).
 const emit = defineEmits(['jumlah', 'lanjut'])
 watch(() => daftar.value.filter(x => x.total > 0).length, n => emit('jumlah', n), { immediate: true })
@@ -399,6 +403,12 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
           </span>
         </div>
         <p v-if="pdfErr" class="err small">{{ pdfErr }}</p>
+        <div v-if="kosongRekening || rekeningInfo" class="baris">
+          <span class="small"><b>{{ kosongRekening }}</b> note pembayaran belum berisi rekening.</span>
+          <input v-model="rekeningIsi" placeholder="mis. BCA 7757" aria-label="Rekening untuk note yang kosong" @keydown.enter="isiRekening">
+          <button type="button" class="kedua" :disabled="!rekeningIsi.trim() || !kosongRekening" @click="isiRekening">Isi semua yang kosong</button>
+          <span v-if="rekeningInfo" class="small muted">{{ rekeningInfo }}</span>
+        </div>
         <div class="manual">
           <div v-for="(m, i) in aktif" :key="m.id" class="inv" :class="{ pilih: i === lihat }">
             <div class="baris">
