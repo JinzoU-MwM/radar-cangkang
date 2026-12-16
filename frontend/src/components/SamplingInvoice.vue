@@ -11,6 +11,7 @@ import { rupiah } from '../lib/rekeningKoran.js'
 import { invoiceManual, isiRekeningKosong } from '../lib/invoice.js'
 import { pesanGagalPdf, bacaSheetExcel } from '../lib/bacaBerkas.js'
 import { TEMA, temaUntuk, TATA, tataUntuk, bacaKop, ruangUntukKop } from '../lib/invoicePdf.js'
+import { pilihTemplat, dipakaiLain, catatPemakaian } from '../lib/templatPt.js'
 import { petaTemplat, blokBawah, areaMutasi, tepiKanan } from '../lib/invoiceTemplat.js'
 import { invoiceDariExcel, invoiceDariKotak, invoiceDariExcelWarna, cekInvoiceRekening, trxDariHasil } from '../lib/penggabungan.js'
 
@@ -22,7 +23,7 @@ const props = defineProps({ namaPt: { type: String, default: '' }, hasil: { type
 const SIMPAN_REKENING = 'sampling-invoice-rekening', SIMPAN_ISIAN = 'sampling-invoice-isian'
 const KUNCI_SIMPAN = ['judul', 'pola', 'mulai', 'hormat', 'ruangAtas', 'tema', 'tata']
 const tersimpan = (() => { try { const x = JSON.parse(localStorage.getItem(SIMPAN_ISIAN) || '{}'); return x && typeof x === 'object' ? x : {} } catch { return {} } })()
-const isian = reactive({ judul: 'INVOICE', pola: '{n}/RK/{bln}/{thn}', mulai: 1, hormat: '', rekening: (() => { try { return localStorage.getItem(SIMPAN_REKENING) || '' } catch { return '' } })(), ruangAtas: 40, tema: 'teal', tata: 'klasik', kop: null })
+const isian = reactive({ judul: 'INVOICE', pola: '{n}/RK/{bln}/{thn}', mulai: 1, hormat: '', rekening: (() => { try { return localStorage.getItem(SIMPAN_REKENING) || '' } catch { return '' } })(), ruangAtas: 40, tema: 'teal', tata: 't1', kop: null })
 // Hormat kami otomatis mengikuti Nama PT dari tab Rekening Koran selama pengguna belum mengisinya sendiri.
 let hormatManual = !!String(tersimpan.hormat || '').trim()
 for (const k of KUNCI_SIMPAN) if (tersimpan[k] != null && tersimpan[k] !== '') isian[k] = tersimpan[k]
@@ -98,6 +99,24 @@ async function unggahKop(e) {
     isian.ruangAtas = hasil.mode === 'halaman' ? hasil.atas : ruangUntukKop(kop)
   } catch (x) { kopErr.value = pesanUnggah(x) } finally { kopProses.value = false }
 }
+// Pemakaian template per PT (browser ini): PT yang sudah punya template memakai template itu lagi; PT baru dipilihkan
+// template pertama yang belum dipakai PT lain, mulai Template 1. Dicatat saat PDF diunduh.
+const SIMPAN_PEMAKAIAN = 'sampling-template-pt'
+const pemakaian = ref((() => { try { const x = JSON.parse(localStorage.getItem(SIMPAN_PEMAKAIAN) || '[]'); return Array.isArray(x) ? x : [] } catch { return [] } })())
+watch(pemakaian, v => { try { localStorage.setItem(SIMPAN_PEMAKAIAN, JSON.stringify(v)) } catch { /* penyimpanan penuh: tetap dipakai */ } }, { deep: true })
+const URUTAN_TEMPLAT = TATA.map(t => t.k)
+const namaTemplat = k => TATA.find(t => t.k === k)?.nama || k
+watch(() => props.namaPt, pt => { const t = pilihTemplat(pemakaian.value, pt, URUTAN_TEMPLAT); if (t) isian.tata = t }, { immediate: true })
+const ptLain = k => dipakaiLain(pemakaian.value, k, props.namaPt)
+const peringatanTemplat = computed(() => { if (isian.tata === 'acak' || !props.namaPt) return ''; const lain = ptLain(isian.tata); return lain.length ? `${namaTemplat(isian.tata)} sudah dipakai ${lain.join(', ')}.` : '' })
+function catatTemplat() {
+  if (!props.namaPt || templatDipilih.value || isian.tata === 'acak') return
+  pemakaian.value = catatPemakaian(pemakaian.value, isian.tata, props.namaPt, new Date().toISOString().slice(0, 10))
+}
+const urutPemakaian = computed(() => [...pemakaian.value].sort((a, b) => URUTAN_TEMPLAT.indexOf(a.t) - URUTAN_TEMPLAT.indexOf(b.t)))
+const hapusPemakaian = d => { pemakaian.value = pemakaian.value.filter(x => x !== d) }
+// Nama template di belakang nama berkas unduhan.
+const labelTemplat = () => (templatDipilih.value ? templatDipilih.value.nama : isian.tata === 'acak' ? 'Template acak' : namaTemplat(isian.tata)).replace(/[\\/:*?"<>|]+/g, ' ')
 function hapusKop() { isian.kop = null; isian.ruangAtas = 40 }
 
 // Tema unggahan: contoh invoice PDF (yang teksnya bisa dipilih). Tampilannya dipakai apa adanya; isian yang berubah
@@ -339,6 +358,7 @@ defineExpose({
   async dokumen() {
     const isi = daftar.value.filter(x => x.total > 0)
     const pdf = isi.length ? (await buatPdf(isi)).doc.output('arraybuffer') : null
+    if (pdf) catatTemplat()
     return { pdf, unggahan: sumber.value === 'gabung' ? berkasUnggah : null }
   },
 })
@@ -346,7 +366,7 @@ async function unduh() {
   sibuk.value = true
   pdfErr.value = ''
   // Sama dengan isi ZIP: invoice tanpa total (isian manual kosong) tidak ikut, supaya tidak ada halaman kosong.
-  try { const { doc, nama } = await buatPdf(daftar.value.filter(x => x.total > 0)); doc.save(props.namaPt ? namaUnduhan(props.namaPt, 'Invoice', 'pdf') : nama) } catch (e) { pdfErr.value = 'PDF gagal dibuat: ' + (e.message || e) } finally { sibuk.value = false }
+  try { const { doc, nama } = await buatPdf(daftar.value.filter(x => x.total > 0)); doc.save(props.namaPt ? namaUnduhan(props.namaPt, 'Invoice - ' + labelTemplat(), 'pdf') : nama.replace(/\.pdf$/, ` - ${labelTemplat()}.pdf`)); catatTemplat() } catch (e) { pdfErr.value = 'PDF gagal dibuat: ' + (e.message || e) } finally { sibuk.value = false }
 }
 onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjectURL(pratinjau.value) })
 </script>
@@ -397,14 +417,26 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
             <span v-if="templatProses" class="small muted">membaca contoh…</span>
             <span v-else-if="templatDipilih" class="kop"><img :src="templatDipilih.data" alt="Tema unggahan"> <span class="small muted">{{ templatDipilih.bidang.length }} isian</span> <button type="button" class="link" @click="hapusTemplat">hapus tema</button></span>
           </label>
-          <label>Tata letak
+          <label>Template
             <select v-model="isian.tata" :disabled="!!templatDipilih">
-              <option v-for="t in TATA" :key="t.k" :value="t.k">{{ t.nama }}</option>
+              <option v-for="t in TATA" :key="t.k" :value="t.k">{{ t.nama }}{{ ptLain(t.k).length ? ' · dipakai ' + ptLain(t.k).join(', ') : '' }}</option>
               <option value="acak">berbeda tiap invoice</option>
             </select>
+            <span v-if="peringatanTemplat" class="err small">{{ peringatanTemplat }}</span>
             <button v-if="!templatDipilih && (isian.tata === 'acak' || isian.tema === 'acak')" type="button" class="link" @click="benih = Math.floor(Math.random() * 1e9)">Acak ulang</button>
           </label>
         </div>
+        <details class="pemakaian">
+          <summary class="small">Daftar pemakaian template ({{ pemakaian.length }} PT)</summary>
+          <p v-if="!pemakaian.length" class="small muted">Belum ada. Template tercatat untuk Nama PT saat PDF invoice diunduh.</p>
+          <table v-else class="small">
+            <thead><tr><th>Template</th><th>PT</th><th>Diunduh</th><th></th></tr></thead>
+            <tbody>
+              <tr v-for="d in urutPemakaian" :key="d.t + d.pt"><td>{{ namaTemplat(d.t) }}</td><td>{{ d.pt }}</td><td>{{ d.tgl }}</td><td><button type="button" class="link" @click="hapusPemakaian(d)">hapus</button></td></tr>
+            </tbody>
+          </table>
+          <p class="small muted">Template 1–58 meniru 58 contoh invoice tim dan memakai warnanya sendiri; Tema hanya berlaku untuk Template 59–66. PT baru otomatis dipilihkan template pertama yang belum dipakai PT lain. Daftar tersimpan di browser ini.</p>
+        </details>
         <p v-if="kopErr" class="err small">{{ kopErr }}</p>
         <p v-if="templatErr" class="err small">{{ templatErr }}</p>
         <p class="small muted">Tema unggahan: unggah contoh invoice PDF yang sudah jadi. Tampilan, kop, dan tata letaknya dipakai apa adanya; yang diganti per invoice hanya isian Kepada, nomor dan tanggal invoice, rencana keberangkatan, rincian (keterangan, pax, harga, total), diskon, dan total. Note pembayaran ditulis sebagai Rekap Pembayaran di ruang kosong kiri bawah tabel, dan footer contoh diturunkan ke dekat tepi bawah halaman. Kop surat dan tata letak di atas tidak dipakai untuk tema unggahan. Tema tersimpan di browser ini.</p>
@@ -460,7 +492,7 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
       </div>
 
       <div v-if="pratinjau" class="kartu">
-        <span class="small muted">Pratinjau: {{ daftar[Math.min(lihat, daftar.length - 1)]?.kepada }} · tema {{ namaTema(Math.min(lihat, daftar.length - 1)) }}<template v-if="!templatDipilih"> · tata letak {{ tataUntuk(isian.tata, Math.min(lihat, daftar.length - 1)).nama }}</template></span>
+        <span class="small muted">Pratinjau: {{ daftar[Math.min(lihat, daftar.length - 1)]?.kepada }} <template v-if="templatDipilih"> · tema {{ templatDipilih.nama }}</template><template v-else> · {{ tataUntuk(isian.tata, Math.min(lihat, daftar.length - 1), benih).nama }}<template v-if="!tataUntuk(isian.tata, Math.min(lihat, daftar.length - 1), benih).warna"> · tema {{ namaTema(Math.min(lihat, daftar.length - 1)) }}</template></template></span>
         <iframe :src="pratinjau" title="Pratinjau invoice" class="pdf"></iframe>
       </div>
   </section>
@@ -478,6 +510,8 @@ summary{cursor:pointer;font:600 13px var(--f-body)}
 .sumber .unggah-excel input{display:none}
 .manual{display:grid;gap:12px}
 .kop{display:flex;gap:8px;align-items:center}
+.pemakaian{margin:8px 0}
+.pemakaian table{margin:6px 0}
 .kop img{max-height:36px;max-width:220px;border:1px solid var(--rule);border-radius:4px;background:var(--sheet)}
 .inv{border:1px solid var(--rule);border-radius:8px;padding:10px 12px;display:grid;gap:8px}
 .inv.pilih{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
