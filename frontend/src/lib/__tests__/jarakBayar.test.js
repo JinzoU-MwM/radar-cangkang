@@ -128,3 +128,25 @@ describe('dua keberangkatan di tanggal yang sama (data fiktif)', () => {
     for (const k of h.keberangkatan) { const [d, m, y] = k.tanggal.split('/').map(Number); expect(k.nama).toBe(`${String(d).padStart(2, '0')} ${['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'][m - 1]} ${y}`) }
   })
 })
+
+describe('satu bulan paling banyak 2 keberangkatan (data fiktif)', () => {
+  it('tiga keberangkatan sebulan digabung jadi dua, di awal dan akhir bulan', async () => {
+    const { sebulanDua } = await import('../penggabungan.js')
+    const r = (tgl, nama, nominal) => ({ tgl, nama, nominal })
+    const k = (tanggal, p, h, pax, harga) => ({ tanggal, nama: tanggal, bulan: tanggal.slice(3), pax, harga, diskon: pax * harga - p,
+      totalPendapatan: p, totalHpp: h, pendapatan: [r('10/10/2025', 'Fiktif P' + tanggal, p)], hpp: [r('15/10/2025', 'Fiktif H' + tanggal, h)] })
+    const h = { keberangkatan: [k('03/12/2025', 310_000_000, 285_000_000, 10, 31_000_000), k('05/12/2025', 93_000_000, 85_500_000, 3, 31_000_000),
+      k('19/12/2025', 620_000_000, 570_000_000, 20, 31_000_000)], total: { pendapatan: 0, hpp: 0 } }
+    sebulanDua(h)
+    expect(h.keberangkatan.length).toBe(2)
+    expect(h.total.pendapatan).toBe(1_023_000_000)
+    const [a, b] = h.keberangkatan
+    expect(a.tanggal).toBe('01/12/2025')
+    expect(b.tanggal).toBe('19/12/2025')
+    for (const x of h.keberangkatan) {
+      expect(x.pax * x.harga - x.diskon).toBe(x.totalPendapatan)
+      expect((x.totalPendapatan - x.totalHpp) / x.pax).toBeGreaterThanOrEqual(2_000_000)
+      expect((x.totalPendapatan - x.totalHpp) / x.pax).toBeLessThanOrEqual(3_000_000)
+    }
+  })
+})
