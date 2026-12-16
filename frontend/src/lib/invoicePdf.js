@@ -12,6 +12,8 @@ let KIRI = 18, KANAN = W - 18, LEBAR = KANAN - KIRI
 const X = v => KIRI + (v - 18) * LEBAR / 174
 // Batas bawah tulisan terakhir (nama di bawah Hormat kami).
 const BAWAH = H - 14
+// Pencatat huruf note per invoice saat susunan percobaan (lihat invoicePdf).
+let CATAT = null
 const TINTA = [15, 27, 45], ABU = [90, 104, 124], GARIS = [205, 214, 227], PUTIH = [255, 255, 255]
 // Tema: warna aksen dan latar lembut. Pilihan 'acak' memakai tema bergiliran per invoice.
 export const TEMA = [
@@ -46,14 +48,15 @@ export const rp = v => 'Rp ' + Math.round(Number(v) || 0).toLocaleString('id-ID'
 export const rpDiskon = v => (Math.round(Number(v) || 0) ? `(${rp(v)})` : 'Rp -')
 
 // Susunan note pembayaran supaya n baris muat di tinggi ruang (mm): selalu satu kolom (permintaan tim 14 Des 2026);
-// huruf dikecilkan sampai 5,8 pt (masih terbaca); lebih banyak dari itu baru dibagi 2 kolom.
-const SUSUNAN = [[6, 9.5], [5, 9], [4.4, 8.2], [3.8, 7.2], [3.3, 6.4], [2.9, 5.8]]
-const SUSUNAN2 = [[5, 8.5], [4.4, 8], [3.8, 7.2], [3.3, 6.4], [2.9, 5.8]]
-export function aturNote(n, ruang) {
-  const perlu = r => 5 + n * r + r + 2
-  for (const [baris, huruf] of SUSUNAN) if (perlu(baris) <= ruang) return { kolom: 1, baris, huruf }
-  const perlu2 = r => 5 + Math.ceil(n / 2) * r + r + 2
-  for (const [baris, huruf] of SUSUNAN2) if (perlu2(baris) <= ruang) return { kolom: 2, baris, huruf }
+// jarak baris dan huruf mengisi ruang yang ada (huruf paling besar 9,5 pt, paling kecil 5,8 pt), lebih banyak dari itu
+// baru dibagi 2 kolom. maksHuruf: batas huruf bersama supaya semua halaman satu dokumen berukuran sama
+// (permintaan tim 16 Des 2026).
+export function aturNote(n, ruang, maksHuruf = 9.5) {
+  const pas = (baris, batas) => { const huruf = Math.min(maksHuruf, batas, baris * 2); return { baris: Math.min(6, baris, huruf / 1.58), huruf } }
+  const r1 = (ruang - 7) / (n + 1)
+  if (r1 >= 2.9) return { kolom: 1, ...pas(r1, 9.5) }
+  const r2 = (ruang - 7) / (Math.ceil(n / 2) + 1)
+  if (r2 >= 2.9) return { kolom: 2, ...pas(Math.min(5, r2), 8.5) }
   // Sangat banyak baris: 2 kolom dengan baris dirapatkan sesuai ruang.
   const baris2 = Math.max(0.3, (ruang - 7) / (Math.ceil(n / 2) + 1))
   return { kolom: 2, baris: baris2, huruf: Math.max(2.5, Math.min(4, baris2 * 2)) }
@@ -78,8 +81,14 @@ export function invoicePdf(daftar, { isian = {} } = {}, jsPDF) {
   const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' })
   // Tema unggahan: contoh invoice jadi latar satu halaman A4, isian per invoice ditulis di tempat isian contoh.
   if (isian.templat) {
-    daftar.forEach((inv, i) => { if (i) doc.addPage(); halamanTemplat(doc, inv, isian.templat) })
+    daftar.forEach((inv, i) => { if (i) doc.addPage(); halamanTemplat(doc, inv, isian.templat, isian.maksHuruf) })
     return doc
+  }
+  // Ukuran huruf note pembayaran disamakan di semua halaman: susun sekali tanpa disimpan untuk mencatat huruf
+  // tiap invoice, lalu semua memakai yang terkecil.
+  if (isian.maksHuruf == null && daftar.length > 1) {
+    CATAT = []
+    try { invoicePdf(daftar, { isian: { ...isian, maksHuruf: 9.5 } }, jsPDF) } finally { const c = CATAT; CATAT = null; if (c.length) isian = { ...isian, maksHuruf: Math.min(8.5, Math.max(7, Math.min(...c))) } }
   }
   const atas = Math.min(150, Math.max(10, Number(isian.ruangAtas) || 40))
   // Kop halaman berbingkai: isi di dalam bingkai (kiri/kanan mm dari bacaKop).
@@ -97,7 +106,7 @@ export function invoicePdf(daftar, { isian = {} } = {}, jsPDF) {
 // templat: { data (gambar contoh yang isiannya sudah dihapus), w, h (ukuran halaman contoh, pt), bidang (petaTemplat,
 // boleh berisi tebal dan warna [r,g,b] hasil membaca gambar), mutasi (areaMutasi, pt) }. Halaman contoh yang bukan A4
 // direntangkan ke A4. Note pembayaran ditulis sebagai "Rekap Pembayaran" di ruang mutasi.
-function halamanTemplat(doc, inv, t) {
+function halamanTemplat(doc, inv, t, maksHuruf) {
   doc.addImage(t.data, /^data:image\/png/.test(t.data) ? 'PNG' : 'JPEG', 0, 0, W, H)
   const sx = W / t.w, sy = H / t.h
   for (const f of t.bidang || []) {
@@ -123,20 +132,21 @@ function halamanTemplat(doc, inv, t) {
     else if (f.rata === 'tengah') doc.text(isi, (f.x0 + f.x1) / 2 * sx, y, { align: 'center' })
     else doc.text(isi, f.x0 * sx, y)
   }
-  if (t.mutasi) mutasiTemplat(doc, inv, { x0: t.mutasi.x0 * sx, x1: t.mutasi.x1 * sx, y0: t.mutasi.y0 * sy, y1: t.mutasi.y1 * sy })
+  if (t.mutasi) mutasiTemplat(doc, inv, { x0: t.mutasi.x0 * sx, x1: t.mutasi.x1 * sx, y0: t.mutasi.y0 * sy, y1: t.mutasi.y1 * sy }, maksHuruf)
   doc.setTextColor(0, 0, 0)
 }
 
 // Mutasi rekening (note pembayaran, tanggal sama digabung) di kotak mm { x0, x1, y0, y1 }: judul, baris tanggal / bank
 // / nominal (dibagi 2 kolom dan dirapatkan bila banyak), lalu total.
-function mutasiTemplat(doc, inv, a) {
+function mutasiTemplat(doc, inv, a, maksHuruf = 9.5) {
   const note = gabungNote(inv.bayar || [])
   if (!note.length) return
   const lebar = a.x1 - a.x0
   let y = a.y0 + 3.5
   teks(doc, 'Rekap Pembayaran', a.x0, y, { size: 9, bold: true })
   y += 1.5
-  const s = aturNote(note.length, a.y1 - y)
+  const s = aturNote(note.length, a.y1 - y, maksHuruf)
+  if (CATAT) CATAT.push(s.huruf)
   const kolom = lebar < 110 ? 1 : s.kolom
   const atur = kolom === s.kolom ? s : { kolom: 1, baris: Math.max(0.3, (a.y1 - y - 7) / (note.length + 1)), huruf: 0 }
   if (!atur.huruf) atur.huruf = Math.max(2.5, Math.min(8.5, atur.baris * 2))
@@ -450,11 +460,13 @@ function halaman(doc, inv, isian, y0, t, L, bawah = BAWAH) {
 
   // Urutan ke bawah: note pembayaran, lalu sub total, diskon, total pembayaran, lalu "Hormat kami," dengan ruang tanda
   // tangan/stempel dan nama. Semua dalam satu halaman: note dibagi kolom dan dirapatkan sesuai sisa ruang.
-  const BLOK = 56
+  // Ruang ringkasan (sub total, diskon, total) dan, bila nama diisi, Hormat kami beserta ruang tanda tangan.
+  const BLOK = String(isian.hormat || '').trim() ? 61 : 31
   y += 8
   const note = gabungNote(inv.bayar)
   if (note.length) {
-    const a = aturNote(note.length, bawah - BLOK - 4 - y)
+    const a = aturNote(note.length, bawah - BLOK - 4 - y, isian.maksHuruf ?? 9.5)
+    if (CATAT) CATAT.push(a.huruf)
     const jarak = 4
     const lebarKol = a.kolom === 1 ? 88 : (LEBAR - (a.kolom - 1) * jarak) / a.kolom
     const perKol = Math.ceil(note.length / a.kolom)
