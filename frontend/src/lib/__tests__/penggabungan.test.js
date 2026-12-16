@@ -317,3 +317,15 @@ TOTAL 963`
     expect(GABUNG.batasNama).toBe(105_000_000)
   })
 })
+
+describe('versi 1: nama berulang didahulukan (data fiktif)', () => {
+  it('nama dengan transaksi berulang dipakai utuh lebih dulu daripada nama satu transaksi', async () => {
+    const { gabungKeberangkatan, GABUNG } = await import('../penggabungan.js')
+    const t = (id, tgl, nominal, nama) => ({ id, tgl, nominal, nama, ket: nama, bank: 'BCA' })
+    const trx = [t(0, '05/01/2025', 30_000_000, 'Fiktif A'), t(1, '06/01/2025', 30_000_000, 'Fiktif A'), t(2, '07/01/2025', 30_000_000, 'Fiktif A'),
+      t(3, '02/01/2025', 30_000_000, 'Fiktif B'), t(4, '03/01/2025', 30_000_000, 'Fiktif C'), t(5, '04/01/2025', 30_000_000, 'Fiktif D')]
+    const [h] = gabungKeberangkatan(trx, [{ tgl: '20/02/2025', pax: 3 }], { ...GABUNG, hargaAwal: 30_000_000, hargaMin: 30_000_000, diskonPax: 0, batasNama: 0 })
+    expect(h.status).toBe('cocok')
+    expect(h.rows.map(r => r.nama)).toEqual(['Fiktif A', 'Fiktif A', 'Fiktif A'])
+  })
+})
