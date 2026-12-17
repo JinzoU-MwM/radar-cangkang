@@ -448,3 +448,25 @@ describe('saranPaxSusun', () => {
     expect(s.danaP).toBe(90e6)
   })
 })
+
+describe('susunNamaSama', () => {
+  const o = { paxMin: 1, paxMaks: 45, hargaMin: 30e6, hargaMaks: 30e6, kelipatanHarga: 500_000, hppMin: 28e6, hppMaks: 28e6, kelipatanHpp: 50_000, selisih: 2e6, selisihMaks: 2e6 }
+  it('satu mutasi HPP nama itu, pendapatan nama itu sesudahnya (HPP dulu)', async () => {
+    const { susunNamaSama } = await import('../penggabungan.js')
+    const H = [{ id: 1, tgl: '10/01/2025', nominal: 56e6, nama: 'BUDI SANTOSO' }]
+    const P = [{ id: 1, tgl: '05/01/2025', nominal: 60e6, nama: 'BUDI SANTOSO' }, { id: 2, tgl: '12/01/2025', nominal: 30e6, nama: 'BUDI SANTOSO' }, { id: 3, tgl: '20/01/2025', nominal: 30e6, nama: 'BUDI SANTOSO' }]
+    const [k] = susunNamaSama(P, H, o)
+    expect(k).toMatchObject({ pax: 2, harga: 30e6, hppPax: 28e6, nama: 'Februari 2025', catatan: '' })
+    expect(k.pendapatan.map(r => r.id)).toEqual([2, 3])
+  })
+  it('banyak mutasi HPP: per 6 bulan, pendapatan di tanggal yang sama (nama lain dan PT sendiri diberi catatan)', async () => {
+    const { susunNamaSama } = await import('../penggabungan.js')
+    const tgl = Array.from({ length: 10 }, (_, i) => `${String(i + 1).padStart(2, '0')}/02/2025`)
+    const H = tgl.map((t, i) => ({ id: i, tgl: t, nominal: 28e6, nama: 'FANDI AHMAD Z.Z' }))
+    const P = [{ id: 1, tgl: '01/02/2025', nominal: 150e6, nama: 'FANDI AHMAD Z Z' }, { id: 2, tgl: '03/02/2025', nominal: 150e6, nama: 'PT CONTOH', sendiri: true }, { id: 3, tgl: '15/02/2025', nominal: 1e9, nama: 'LAIN' }]
+    const [k] = susunNamaSama(P, H, o)
+    expect(k).toMatchObject({ pax: 10, harga: 30e6, totalHpp: 280e6, nama: 'Maret 2025' })
+    expect(k.pendapatan.map(r => r.id)).toEqual([1, 2])
+    expect(k.catatan).toMatch(/1 transfer dari rekening PT sendiri.*nama lain di tanggal yang sama/)
+  })
+})
