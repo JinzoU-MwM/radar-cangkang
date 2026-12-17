@@ -279,7 +279,8 @@ export function isiTemplat(f, inv, tambahan) {
     case 'isian': return String(tambahan?.['u:' + f.label] ?? '').trim()
     case 'sisa': return angkaSeperti(f.str, Math.max(0, (inv.total || 0) - (inv.bayar || []).reduce((s, b) => s + (Number(b.nominal) || 0), 0)))
     case 'bayarKet': case 'bayarTanda': case 'bayar': {
-      const slot = slotBayar(inv.bayar, f.slot)[f.ke]
+      // Cukup satu baris berisi total pembayaran, bukan per mutasi (permintaan tim 17 Des 2026).
+      const slot = slotBayar(inv.bayar, 1)[f.ke]
       if (!slot) return ''
       return f.kunci === 'bayarTanda' ? f.str : f.kunci === 'bayar' ? angkaSeperti(f.str, slot.nominal) : ketBayar(f.str, slot)
     }
