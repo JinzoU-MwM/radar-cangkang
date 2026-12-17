@@ -34,7 +34,8 @@ watch(() => KUNCI_SIMPAN.map(k => isian[k]), v => {
 // hanya isian milik template terpilih (semua isian bila template berbeda tiap invoice). Disimpan di browser ini; kosong =
 // tidak ditulis di PDF.
 const SIMPAN_TAMBAHAN = 'sampling-invoice-tambahan'
-isian.tambahan = (() => { try { const x = JSON.parse(localStorage.getItem(SIMPAN_TAMBAHAN) || '{}'); return Object.fromEntries(ISIAN_TAMBAHAN.map(f => [f.k, x && x[f.k] != null ? String(x[f.k]) : ''])) } catch { return Object.fromEntries(ISIAN_TAMBAHAN.map(f => [f.k, ''])) } })()
+// Kunci "u:<label>" = isian tema unggahan (mis. "u:Airlines"), lihat isiTemplat.
+isian.tambahan = (() => { try { const x = JSON.parse(localStorage.getItem(SIMPAN_TAMBAHAN) || '{}'); return { ...Object.fromEntries(Object.entries(x || {}).filter(([k, v]) => k.startsWith('u:') && v != null).map(([k, v]) => [k, String(v)])), ...Object.fromEntries(ISIAN_TAMBAHAN.map(f => [f.k, x && x[f.k] != null ? String(x[f.k]) : ''])) } } catch { return Object.fromEntries(ISIAN_TAMBAHAN.map(f => [f.k, ''])) } })()
 watch(() => isian.tambahan, v => { try { localStorage.setItem(SIMPAN_TAMBAHAN, JSON.stringify(v)) } catch { /* penyimpanan penuh: tetap dipakai */ } }, { deep: true })
 watch(() => isian.rekening, v => { try { localStorage.setItem(SIMPAN_REKENING, v || '') } catch { /* penyimpanan penuh: tetap dipakai */ } })
 watch(() => props.namaPt, v => { if (!hormatManual && v) isian.hormat = v }, { immediate: true })
@@ -120,7 +121,12 @@ function catatTemplat() {
   pemakaian.value = catatPemakaian(pemakaian.value, isian.tata, props.namaPt, new Date().toISOString().slice(0, 10))
 }
 const isianTambahanTampil = computed(() => {
-  if (templatDipilih.value) return []
+  // Tema unggahan: satu kolom per isian contoh yang tidak ada datanya (P.O. Number, Airlines, Type, dsb.).
+  if (templatDipilih.value) {
+    const ada = new Map()
+    for (const f of templatDipilih.value.bidang || []) if (f.kunci === 'isian' && f.label && !ada.has(f.label)) ada.set(f.label, { k: 'u:' + f.label, label: f.label, contoh: f.str ? `mis. ${f.str}` : '' })
+    return [...ada.values()]
+  }
   const punya = isian.tata === 'acak' ? new Set(TATA.flatMap(t => t.tambahan || [])) : new Set(TATA.find(t => t.k === isian.tata)?.tambahan || [])
   return ISIAN_TAMBAHAN.filter(f => punya.has(f.k))
 })
@@ -186,7 +192,8 @@ async function unggahTemplat(e) {
     const page = await pdf.getPage(1)
     const v = page.getViewport({ scale: 1 })
     const teks = await page.getTextContent()
-    const items = teks.items.map(i => ({ str: i.str || '', x: i.transform[4], y: v.height - i.transform[5], w: i.width, size: Math.hypot(i.transform[0], i.transform[1]) }))
+    // Posisi lewat viewport: halaman yang kotaknya tidak mulai dari 0 (mis. contoh PT Adam, bergeser 8 pt) tetap pas.
+    const items = teks.items.map(i => { const [x, y] = v.convertToViewportPoint(i.transform[4], i.transform[5]); return { str: i.str || '', x, y, w: i.width, size: Math.hypot(i.transform[0], i.transform[1]) } })
     const bidang = petaTemplat(items)
     if (!bidang.some(f => f.kunci === 'total') || bidang.length < 3) throw new Error('Isian invoice (No. Invoice, Kepada, Total/Jumlah Terbayar, tabel Harga) tidak terbaca. Pastikan PDF berisi teks, bukan hasil pindai.')
     // Kanvas berukuran A4 (1800 x 2546 px). Contoh dipasang tanpa direntangkan: pas lebar A4 (Letter dan yang lebih
@@ -254,7 +261,7 @@ async function unggahTemplat(e) {
     // Tepi kiri kotak Diskon/Jumlah Terbayar: piksel bertinta pertama di baris diskon, dari kiri tabel ke kanan. Mutasi
     // tidak melewati garis ini.
     let kiriKotak = 0
-    const diskon = bidang.find(f => f.kunci === 'diskon'), kiri = bidang.find(f => f.kunci === 'kepada' || f.kunci === 'no')
+    const diskon = bidang.find(f => f.kunci === 'diskon') || bidang.find(f => f.kunci === 'total'), kiri = bidang.find(f => f.kunci === 'kepada' || f.kunci === 'no')
     if (diskon && kiri) {
       const yp = Math.round((diskon.y - diskon.size * 0.3) * k)
       const garis = g.getImageData(0, yp, c.width, 1).data
@@ -438,7 +445,7 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
           </label>
         </div>
         <div v-if="isianTambahanTampil.length" class="tambahan">
-          <span class="small muted">Isian tambahan {{ isian.tata === 'acak' ? 'template' : namaTemplat(isian.tata) }} (kosong = tidak ditulis di PDF)</span>
+          <span class="small muted">Isian tambahan {{ templatDipilih ? templatDipilih.nama : isian.tata === 'acak' ? 'template' : namaTemplat(isian.tata) }} (kosong = tidak ditulis di PDF)</span>
           <div class="grid">
             <label v-for="f in isianTambahanTampil" :key="f.k">{{ f.label }}
               <textarea v-if="f.baris" v-model="isian.tambahan[f.k]" rows="3" :placeholder="f.contoh"></textarea>

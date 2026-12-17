@@ -210,7 +210,7 @@ export function invoicePdf(daftar, { isian = {} } = {}, jsPDF) {
   const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' })
   // Tema unggahan: contoh invoice jadi latar satu halaman A4, isian per invoice ditulis di tempat isian contoh.
   if (isian.templat) {
-    daftar.forEach((inv, i) => { if (i) doc.addPage(); halamanTemplat(doc, inv, isian.templat, isian.maksHuruf) })
+    daftar.forEach((inv, i) => { if (i) doc.addPage(); halamanTemplat(doc, inv, isian.templat, isian.maksHuruf, isian.tambahan) })
     return doc
   }
   // Ukuran huruf note pembayaran disamakan di semua halaman: susun sekali tanpa disimpan untuk mencatat huruf
@@ -237,12 +237,12 @@ export function invoicePdf(daftar, { isian = {} } = {}, jsPDF) {
 // templat: { data (gambar contoh yang isiannya sudah dihapus), w, h (ukuran halaman contoh, pt), bidang (petaTemplat,
 // boleh berisi tebal dan warna [r,g,b] hasil membaca gambar), mutasi (areaMutasi, pt) }. Halaman contoh yang bukan A4
 // direntangkan ke A4. Note pembayaran ditulis sebagai "Rekap Pembayaran" di ruang mutasi.
-function halamanTemplat(doc, inv, t, maksHuruf) {
+function halamanTemplat(doc, inv, t, maksHuruf, tambahan) {
   HURUF = 'helvetica'
   doc.addImage(t.data, /^data:image\/png/.test(t.data) ? 'PNG' : 'JPEG', 0, 0, W, H)
   const sx = W / t.w, sy = H / t.h
   for (const f of t.bidang || []) {
-    const teks = isiTemplat(f, inv)
+    const teks = isiTemplat(f, inv, tambahan)
     if (!teks) continue
     doc.setFont(HURUF, f.tebal ? 'bold' : 'normal')
     doc.setTextColor(...(f.warna || [0, 0, 0]))
@@ -250,7 +250,8 @@ function halamanTemplat(doc, inv, t, maksHuruf) {
     doc.setFontSize(pt)
     // Huruf contoh (mis. Calibri) lebih ramping dari Helvetica: ukuran disesuaikan supaya teks contoh selebar aslinya.
     const lebar = (f.x1 - f.x0) * sx, asli = doc.getTextWidth(f.str)
-    if (asli > lebar && asli > 0) { pt *= lebar / asli; doc.setFontSize(pt) }
+    // Isian satu-dua huruf (mis. nomor baris "1") tidak dikecilkan: lebar contohnya terlalu sempit untuk dibandingkan.
+    if (asli > lebar && asli > 0 && f.str.length > 2) { pt *= lebar / asli; doc.setFontSize(pt) }
     // Teks yang jauh lebih panjang dari isian contoh dikecilkan supaya tidak menabrak kolom sebelahnya.
     // Isian rata kiri yang sel-nya diketahui (f.kanan, lihat tepiKanan) tidak boleh melewati garis sel: dikecilkan sampai
     // setengahnya, sisanya dipotong dengan "…".
