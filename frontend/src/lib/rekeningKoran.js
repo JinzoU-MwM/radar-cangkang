@@ -676,9 +676,10 @@ export function alasanBuang(t, opsi = {}) {
   // BRI teller: "<catatan> ; ESB:INDS:..." (mis. "Usaha ; ESB:...") adalah setoran di kantor cabang, sama seperti TUNAI.
   if (/SETOR(?:AN)?\s*TUNAI|STR\s*TUNAI|CASH\s*DEPOSIT|SETOR\s*TUN|SETORAN\s+VIA\s+CDM|\bCDM\b|^\s*TUNAI\b|;\s*ESB:/i.test(ket)) return 'setoran tunai'
   if (KECUALI_RX.test(ket)) return 'pindah buku'
-  // Transfer KE rekening PT sendiri (opsi.namaPt) bukan HPP. Transfer DARI rekening PT sendiri tidak dibuang: ditandai
-  // (saringSampling: sendiri) dan hanya jadi cadangan keberangkatan, dengan catatan (permintaan tim 17 Des 2026).
-  if (o.namaPt && t.arah === 'D' && cocokNamaPt(o.namaPt)(namaTrx(t))) return 'transfer rekening sendiri'
+  // Transfer KE maupun DARI rekening PT sendiri (opsi.namaPt) seperti pindah buku: bukan HPP dan bukan pendapatan, tidak
+  // dipakai (permintaan tim 17 Des 2026, PT Adam: "DARI ADAM INTERNASIONAL TUR DAN TRAVEL" Rp2,68 M). Sebelumnya transfer
+  // DARI rekening sendiri masih jadi cadangan keberangkatan.
+  if (o.namaPt && (t.arah === 'D' || t.arah === 'K') && cocokNamaPt(o.namaPt)(namaTrx(t))) return 'transfer rekening sendiri'
   if (REFUND_RX.test(ket)) return 'refund'
   if (PINJAMAN_RX.test(ket) || PINJAMAN_RX.test(t.nama || '')) return 'pinjaman'
   if (transaksiHaji(ket) && !UMROH_RX.test(ket)) return 'haji'

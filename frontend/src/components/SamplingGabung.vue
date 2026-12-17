@@ -21,9 +21,9 @@ const sumber = ref(''), namaBerkas = ref(''), err = ref(''), trxExcel = ref([]),
 let berkasUnggah = null
 // Transfer dari rekening PT sendiri (nama pihak mirip Nama PT) ditandai sendiri: hanya cadangan keberangkatan, dengan
 // catatan. Transfer ke rekening PT sendiri bukan HPP: dibuang (juga untuk Excel unggahan).
-const tandaiSendiri = rows => { const sendiri = cocokNamaPt(props.namaPt); return rows.map(r => (sendiri(r.nama || '') ? { ...r, sendiri: true } : r)) }
+// Transfer dari/ke rekening PT sendiri (nama sama dengan PT) seperti pindah buku: tidak dipakai di pendapatan maupun HPP.
 const bukanSendiri = rows => { const sendiri = cocokNamaPt(props.namaPt); return rows.filter(r => !sendiri(r.nama || '')) }
-const trx = computed(() => tandaiSendiri(sumber.value === 'tab' ? trxDariHasil(props.hasil, jenis.value) : sumber.value === 'excel' ? trxExcel.value : []))
+const trx = computed(() => bukanSendiri(sumber.value === 'tab' ? trxDariHasil(props.hasil, jenis.value) : sumber.value === 'excel' ? trxExcel.value : []))
 // Tersambung ke langkah 1: begitu tab Rekening Koran punya hasil, dipakai otomatis (kecuali Excel sudah diunggah).
 watch(() => !!props.hasil, ada => { if (ada && sumber.value !== 'excel') sumber.value = 'tab'; else if (!ada && sumber.value === 'tab') sumber.value = '' }, { immediate: true })
 const banks = computed(() => daftarBank(trx.value))

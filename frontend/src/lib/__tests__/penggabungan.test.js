@@ -427,13 +427,13 @@ describe('paxCocok dan transfer rekening sendiri', () => {
     expect(paxCocok(trx, rekap, o, 0, saranJamaah(trx, rekap, o)[0])).toEqual([1, 2, 3])
     expect(teksRentang([1, 2, 3, 6, 8, 9])).toBe('1–3, 6, 8–9')
   })
-  it('transfer dari rekening PT sendiri ditandai (tidak dibuang); transfer ke rekening PT sendiri dibuang', async () => {
+  it('transfer dari dan ke rekening PT sendiri dibuang seperti pindah buku', async () => {
     const { alasanBuang, cocokNamaPt, saringSampling } = await import('../rekeningKoran.js')
     const o = { namaPt: 'PT Adam Internasional Tur Dan Travel', dari: '2024-01-01', sampai: '2024-12-31' }
     const t = { tgl: '19/04/2024', ket: 'MCM InhouseTrf DARI ADAM INTERNASIONAL TUR DAN TRAVEL Transfer Fee', nominal: 2_683_725_000, arah: 'K' }
     expect(cocokNamaPt(o.namaPt)('ADAM INTERNASIONAL TUR DAN TRA')).toBe(true)
-    expect(alasanBuang(t, o)).toBe('')
-    expect(saringSampling([t], o)[0].sendiri).toBe(true)
+    expect(alasanBuang(t, o)).toBe('transfer rekening sendiri')
+    expect(saringSampling([t], o)).toEqual([])
     expect(alasanBuang({ ...t, arah: 'D', ket: 'MCM InhouseTrf KE ADAM INTERNASIONAL TUR DAN TRAVEL' }, o)).toBe('transfer rekening sendiri')
     expect(saringSampling([{ ...t, ket: 'MCM InhouseTrf DARI SITI MAEMUNAH' }], o)[0].sendiri).toBe(undefined)
   })
