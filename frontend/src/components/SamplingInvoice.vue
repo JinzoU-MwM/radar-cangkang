@@ -12,7 +12,7 @@ import { invoiceManual, isiRekeningKosong } from '../lib/invoice.js'
 import { pesanGagalPdf, bacaSheetExcel } from '../lib/bacaBerkas.js'
 import { TEMA, temaUntuk, TATA, tataUntuk, bacaKop, ruangUntukKop, ISIAN_TAMBAHAN } from '../lib/invoicePdf.js'
 import { pilihTemplat, dipakaiLain, catatPemakaian } from '../lib/templatPt.js'
-import { petaTemplat, blokBawah, areaMutasi, tepiKanan } from '../lib/invoiceTemplat.js'
+import { petaTemplat, blokBawah, areaMutasi, tepiKanan, latarBaris, warnaTeks } from '../lib/invoiceTemplat.js'
 import { invoiceDariExcel, invoiceDariKotak, invoiceDariExcelWarna, cekInvoiceRekening, trxDariHasil } from '../lib/penggabungan.js'
 
 const props = defineProps({ namaPt: { type: String, default: '' }, hasil: { type: Object, default: null }, kiriman: { type: Object, default: null }, dariGabung: { type: Array, default: () => [] }, mutasi: { type: Array, default: () => [] } })
@@ -21,9 +21,9 @@ const props = defineProps({ namaPt: { type: String, default: '' }, hasil: { type
 // Detail rekening dan pengaturan (judul, pola, mulai nomor, Hormat kami, ruang atas, tema, tata letak) disimpan di
 // browser ini supaya tidak diatur ulang tiap membuka halaman. Kop surat tidak disimpan (gambar besar).
 const SIMPAN_REKENING = 'sampling-invoice-rekening', SIMPAN_ISIAN = 'sampling-invoice-isian'
-const KUNCI_SIMPAN = ['judul', 'pola', 'mulai', 'hormat', 'ruangAtas', 'tema', 'tata']
+const KUNCI_SIMPAN = ['judul', 'pola', 'mulai', 'hormat', 'ruangAtas', 'tema', 'tata', 'bayarRinci']
 const tersimpan = (() => { try { const x = JSON.parse(localStorage.getItem(SIMPAN_ISIAN) || '{}'); return x && typeof x === 'object' ? x : {} } catch { return {} } })()
-const isian = reactive({ judul: 'INVOICE', pola: '{n}/RK/{bln}/{thn}', mulai: 1, hormat: '', rekening: (() => { try { return localStorage.getItem(SIMPAN_REKENING) || '' } catch { return '' } })(), ruangAtas: 40, tema: 'teal', tata: 't1', kop: null })
+const isian = reactive({ judul: 'INVOICE', pola: '{n}/RK/{bln}/{thn}', mulai: 1, hormat: '', rekening: (() => { try { return localStorage.getItem(SIMPAN_REKENING) || '' } catch { return '' } })(), ruangAtas: 40, tema: 'teal', tata: 't1', kop: null, bayarRinci: false })
 // Hormat kami otomatis mengikuti Nama PT dari tab Rekening Koran selama pengguna belum mengisinya sendiri.
 let hormatManual = !!String(tersimpan.hormat || '').trim()
 for (const k of KUNCI_SIMPAN) if (tersimpan[k] != null && tersimpan[k] !== '') isian[k] = tersimpan[k]
@@ -240,14 +240,15 @@ async function unggahTemplat(e) {
         if (Math.abs(data[p] - latar[0]) + Math.abs(data[p + 1] - latar[1]) + Math.abs(data[p + 2] - latar[2]) > 120) { tinta++; jum[0] += data[p]; jum[1] += data[p + 1]; jum[2] += data[p + 2] }
       }
       b.pekat = n ? tinta / n : 0
-      b.f.warna = tinta ? jum.map(x => Math.round(x / tinta)) : [0, 0, 0]
+      b.f.warna = tinta ? warnaTeks(jum.map(x => Math.round(x / tinta))) : [0, 0, 0]
       b.latar = latar
+      b.baris = latarBaris(data, c.width, c.height, b, latar)
     }
     const urut = kotak.map(b => b.pekat).sort((a, b) => a - b), tengah = urut[Math.floor(urut.length / 2)] || 0
     for (const b of kotak) {
       b.f.tebal = tengah > 0 && b.pekat > tengah * 1.35
-      g.fillStyle = `rgb(${b.latar.join(',')})`
-      g.fillRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0)
+      // Ditutup per baris piksel (latarBaris): kotak yang sebagian mengenai pita abu-abu tidak ikut abu-abu seluruhnya.
+      b.baris.forEach((w, i) => { if (i < b.y1 - b.y0) { g.fillStyle = `rgb(${w.join(',')})`; g.fillRect(b.x0, b.y0 + i, b.x1 - b.x0, 1) } })
     }
     // Tanda tinta per baris (footer = blok tinta terakhir, lihat blokBawah).
     const sesudah = g.getImageData(0, 0, c.width, c.height).data
@@ -376,11 +377,37 @@ const pratinjau = ref(''), sibuk = ref(false), pdfErr = ref('')
 let jeda = null
 // Benih acak untuk pilihan "berbeda tiap invoice": sama di pratinjau dan unduhan, diganti lewat "Acak ulang".
 const benih = ref(Math.floor(Math.random() * 1e9))
+// Huruf tema contoh (tema bawaan PT Adam: Bahnschrift) diambil dari komputer pengguna lewat Local Font Access
+// (Chrome/Edge, sekali minta izin), lalu disematkan ke PDF. Berkas hurufnya tidak ikut di repo atau di server (lisensi
+// Microsoft). Tanpa izin atau di browser lain: Helvetica.
+const hurufTemplat = ref(null), hurufErr = ref('')
+// Tema contoh yang punya baris pembayaran (DP-1/...): pilihan per mutasi rekening atau total saja.
+const adaBarisBayar = computed(() => !!templatDipilih.value?.bidang?.some(f => f.kunci === 'bayarKet'))
+const perluHuruf = computed(() => !!templatDipilih.value?.huruf && hurufTemplat.value?.nama !== templatDipilih.value.huruf)
+async function ambilHuruf(minta) {
+  const nama = templatDipilih.value?.huruf
+  if (!nama || hurufTemplat.value?.nama === nama) return
+  if (!('queryLocalFonts' in window)) { if (minta) hurufErr.value = 'Browser ini tidak bisa membaca huruf komputer. Pakai Chrome atau Edge.'; return }
+  try {
+    if (!minta) {
+      const izin = await navigator.permissions?.query({ name: 'local-fonts' }).catch(() => null)
+      if (izin?.state !== 'granted') return
+    }
+    const ada = (await window.queryLocalFonts()).find(f => f.postscriptName === nama || f.fullName === nama)
+    if (!ada) { if (minta) hurufErr.value = `Huruf ${nama} tidak ada di komputer ini; PDF memakai Helvetica.`; return }
+    const b = new Uint8Array(await (await ada.blob()).arrayBuffer())
+    let bin = ''
+    for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode(...b.subarray(i, i + 0x8000))
+    hurufTemplat.value = { nama, data: btoa(bin) }
+    hurufErr.value = ''
+  } catch (e) { if (minta) hurufErr.value = 'Huruf tidak bisa dibaca: ' + (e.message || e) }
+}
+watch(templatDipilih, () => ambilHuruf(false), { immediate: true })
 async function buatPdf(isi, tema = isian.tema, tata = isian.tata) {
   const [{ jsPDF }, { invoicePdf, invoicePdfName }] = await Promise.all([import('jspdf'), import('../lib/invoicePdf.js')])
-  return { doc: invoicePdf(isi, { isian: { ...isian, tema, tata, benih: benih.value, templat: templatDipilih.value } }, jsPDF), nama: invoicePdfName(isi) }
+  return { doc: invoicePdf(isi, { isian: { ...isian, tema, tata, benih: benih.value, templat: templatDipilih.value, huruf: hurufTemplat.value } }, jsPDF), nama: invoicePdfName(isi) }
 }
-watch([daftar, () => ({ ...isian }), lihat, benih], () => {
+watch([daftar, () => ({ ...isian }), lihat, benih, hurufTemplat], () => {
   clearTimeout(jeda)
   jeda = setTimeout(async () => {
     const inv = daftar.value[Math.min(lihat.value, daftar.value.length - 1)]
@@ -458,6 +485,8 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
           </label>
           <label>Template
             <span v-if="templatDipilih" class="small muted">Mengikuti tema {{ templatDipilih.nama }}</span>
+            <span v-if="perluHuruf" class="small"><button type="button" @click="ambilHuruf(true)">Pakai huruf {{ templatDipilih.huruf }} dari komputer ini</button> supaya teks sama dengan contoh</span>
+            <span v-if="hurufErr" class="small err">{{ hurufErr }}</span>
             <select v-else v-model="isian.tata">
               <option v-for="t in TATA" :key="t.k" :value="t.k">{{ t.nama }}{{ ptLain(t.k).length ? ' · dipakai ' + ptLain(t.k).join(', ') : '' }}</option>
               <option value="acak">berbeda tiap invoice</option>
@@ -473,6 +502,10 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
               <textarea v-if="f.baris" v-model="isian.tambahan[f.k]" rows="3" :placeholder="f.contoh"></textarea>
               <input v-else v-model="isian.tambahan[f.k]" :type="f.angka ? 'number' : 'text'" :min="f.angka ? 0 : null" :placeholder="f.contoh">
             </label>
+          </div>
+          <div v-if="adaBarisBayar" class="small">Baris pembayaran:
+            <label><input v-model="isian.bayarRinci" type="radio" :value="true"> per mutasi rekening (DP-1, DP-2, ...)</label>
+            <label><input v-model="isian.bayarRinci" type="radio" :value="false"> totalnya saja</label>
           </div>
         </div>
         <details class="pemakaian">
