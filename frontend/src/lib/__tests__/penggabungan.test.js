@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import bacaSemua from 'read-excel-file/node'
-import { periksaAturan, gabungKecil, hijriah, namaGrup, namaGrupTanggal, pecahKeberangkatan, satukanHpp, tanggalUnik, urutanHarga, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, teksDariTabel, teksDariPdf, bacaRekap, totalRekap, trxDariExcel, trxDariHasil, gabungKeberangkatan, pilihMendekati, lembarGabung, warnaKeberangkatan, tanggalNama, invoiceGabung, invoiceDariExcel, invoiceDariExcelWarna, cekInvoiceRekening, kelompokKurang, cobaPilih, kunciKanon, GABUNG } from '../penggabungan.js'
+import { susunSisaUtuh, periksaAturan, gabungKecil, hijriah, namaGrup, namaGrupTanggal, pecahKeberangkatan, satukanHpp, tanggalUnik, urutanHarga, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, teksDariTabel, teksDariPdf, bacaRekap, totalRekap, trxDariExcel, trxDariHasil, gabungKeberangkatan, pilihMendekati, lembarGabung, warnaKeberangkatan, tanggalNama, invoiceGabung, invoiceDariExcel, invoiceDariExcelWarna, cekInvoiceRekening, kelompokKurang, cobaPilih, kunciKanon, GABUNG } from '../penggabungan.js'
 import { bacaXlsxBerwarna } from '../excelWarna.js'
 import { xlsxDariLembar, GAYA_TANDA } from '../rekeningKoran.js'
 
@@ -291,6 +291,15 @@ TOTAL 963`
     const j = periksaAturan({ keberangkatan: [{ ...k('28/11/2025', 20, 32.5e6, 0, 600e6), pendapatan: [{ tgl: '25/11/2025', nominal: 1 }] }, k('10/11/2025', 20, 32.5e6, 0, 600e6), k('10/11/2025', 20, 32.5e6, 0, 600e6)], total: {} }, o)
     expect(j.melanggar.map(x => x.alasan[0])).toEqual(['pembayaran terakhir 25/11/2025 kurang dari 5 hari sebelum berangkat', 'tanggal keberangkatan sama dengan keberangkatan lain'])
     expect(h.melanggar[0].alasan[0]).toBe('6 pax di bawah minimal 15')
+  })
+
+  it('pendapatan pas untuk HPP utuh: pembayaran terbaru dalam 3 bulan didahulukan', () => {
+    const r = (id, tgl, nama, nominal) => ({ id, tgl, nama, nominal })
+    const H = [r('h1', '20/09/2025', 'AGEN ALFA', 600e6)]
+    const P = [r('p1', '10/04/2025', 'BUDI', 650e6), r('p2', '25/08/2025', 'CITRA', 650e6)]
+    const h = susunSisaUtuh(P, H, {})
+    const k = (h.keberangkatan || h)[0]
+    expect(k.pendapatan.map(x => x.id)).toEqual(['p2'])
   })
 
   it('total pendapatan per keberangkatan harus kelipatan Rp100 ribu (bawaan)', () => {

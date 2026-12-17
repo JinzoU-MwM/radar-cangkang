@@ -1169,9 +1169,15 @@ export function satukanHpp(H) {
 function pendapatanPas(P, T, akhir, o, terpakai, utamakan = () => false) {
   const semua = P.filter(r => !terpakai.has(r) && bulanKe(r.tgl) <= akhir)
   const jumlah = rs => rs.reduce((t, r) => t + r.nominal, 0)
-  for (const kolam of [semua.filter(utamakan), semua]) {
+  // Pembayaran 3 lalu 6 bulan terakhir sebelum berangkat dulu, yang terbaru di depan (keputusan tim 17 Des 2026: pembayaran
+  // terakhir dekat dengan keberangkatan, bukan pembayaran April untuk keberangkatan September); baru bila tidak pas,
+  // semua pembayaran sampai bulan itu seperti sebelumnya. Nama yang sama tetap didahulukan.
+  const dekat = (rs, b) => rs.filter(r => bulanKe(r.tgl) >= akhir - b + 1)
+  const terbaru = (a, b) => hariKe(b.tgl) - hariKe(a.tgl) || b.nominal - a.nominal
+  const sama = semua.filter(utamakan)
+  for (const [kolam, urut] of [[dekat(sama, 3), terbaru], [dekat(sama, 6), terbaru], [sama, undefined], [dekat(semua, 3), terbaru], [dekat(semua, 6), terbaru], [semua, undefined]]) {
     if (!kolam.length) continue
-    const j = jangkauan(kolam, [1000], Math.min(jumlah(kolam), T * 1.2), undefined, true)
+    const j = jangkauan(kolam, [1000], Math.min(jumlah(kolam), T * 1.2), urut, true)
     for (let n = Math.floor(T / o.hppMin); n >= Math.max(1, o.paxMin, Math.ceil(T / o.hppMaks)); n--) {
       for (let h = Math.floor(o.hargaMaks / o.kelipatanHarga) * o.kelipatanHarga; h >= o.hargaMin; h -= o.kelipatanHarga) {
         const sel = h - T / n
