@@ -201,6 +201,30 @@ export function tepiKanan(bidang, lebarPx, k, garis) {
   return bidang
 }
 
+// Warna penutup per baris piksel untuk kotak isian { x0, y0, x1, y1 } (px): warna terbanyak di baris itu di dalam kotak
+// (huruf hanya sebagian kecil piksel tiap baris), bukan satu warna untuk seluruh kotak. Kotak yang sebagian mengenai
+// pita judul abu-abu (contoh PT Adam: isian P.O.NUMBER dan Nama tepat di bawah pita, daftar NAMA CUSTOMER di bawah
+// pitanya) tetap putih di baris tanpa pita, dan bagian pita yang terkena kotak tetap abu-abu.
+export function latarBaris(data, lebar, tinggi, { x0, y0, x1, y1 }, cadangan = [255, 255, 255]) {
+  const hasil = []
+  for (let y = y0; y <= y1; y++) {
+    const hit = new Map()
+    if (y >= 0 && y < tinggi) {
+      for (let x = Math.max(0, x0); x <= Math.min(lebar - 1, x1); x++) {
+        const p = (y * lebar + x) * 4, k = [data[p], data[p + 1], data[p + 2]].map(v => Math.min(255, Math.round(v / 8) * 8)).join(',')
+        hit.set(k, (hit.get(k) || 0) + 1)
+      }
+    }
+    const k = [...hit].sort((a, b) => b[1] - a[1])[0]?.[0]
+    hasil.push(k ? k.split(',').map(Number) : cadangan)
+  }
+  return hasil
+}
+
+// Warna teks dari rata-rata piksel tinta: tepi huruf yang setengah tinta membuat teks hitam terbaca abu-abu tua
+// (mis. 70,70,70). Abu-abu netral yang gelap dianggap hitam; teks berwarna dibiarkan.
+export const warnaTeks = w => (Math.max(...w) - Math.min(...w) <= 24 && Math.max(...w) < 140 ? [0, 0, 0] : w)
+
 export function areaMutasi(bidang, { atasFooter, kiriKotak } = {}) {
   const rinci = bidang.filter(f => ['no', 'uraian', 'pax', 'harga', 'subtotal'].includes(f.kunci))
   // Contoh yang sudah punya baris pembayaran sendiri (DP-1, DP-2, ...) tidak diberi rekap mutasi tambahan.
@@ -228,7 +252,8 @@ export function tanggalSeperti(contoh, tgl) {
   const panjang = String(contoh || '').match(/^\d{1,2}\s+([A-Za-z]+)\s+\d{4}$/)
   if (panjang && BULAN_PANJANG[panjang[1].toLowerCase()]) {
     const nama = Object.keys(BULAN_PANJANG)[+b - 1]
-    const t = `${+d} ${nama[0].toUpperCase()}${nama.slice(1)} ${y}`
+    // Hari dua digit bila contohnya dua digit ("04 NOVEMBER 2024").
+    const t = `${/^\d{2}\s/.test(contoh) ? d : +d} ${nama[0].toUpperCase()}${nama.slice(1)} ${y}`
     return panjang[1] === panjang[1].toUpperCase() ? t.toUpperCase() : t
   }
   return `${+d} ${BULAN[+b - 1]} ${y}`
@@ -264,18 +289,30 @@ export function slotBayar(bayar, n) {
     { tanggal: sisa[0].tanggal, sampai: sisa[sisa.length - 1].tanggal, bank: [...new Set(sisa.map(x => x.bank).filter(Boolean))].join(', '), nominal: sisa.reduce((s, x) => s + Number(x.nominal), 0), ke: [n, b.length] }]
 }
 const ENG = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']
-const tglPendekEng = t => { const m = String(t || '').match(/^(\d{1,2})\s+([A-Za-z]{3})\s+\d{4}$/); return m && BULAN.indexOf(m[2]) >= 0 ? `${m[1].padStart(2, '0')}${ENG[BULAN.indexOf(m[2])]}` : String(t || '') }
+// Bulan singkat ditulis seperti contoh: Inggris ("09AUG") atau Indonesia ("24OKT", contoh PT Adam).
+const tglPendek = (t, indo) => { const m = String(t || '').match(/^(\d{1,2})\s+([A-Za-z]{3})\s+\d{4}$/); return m && BULAN.indexOf(m[2]) >= 0 ? `${m[1].padStart(2, '0')}${(indo ? BULAN[BULAN.indexOf(m[2])].toUpperCase() : ENG[BULAN.indexOf(m[2])])}` : String(t || '') }
 // Keterangan baris pembayaran mengikuti contoh "DP-1/BM-IDR 09AUG/10.000.000": nomor DP, bank, tanggal, nominal.
 export function ketBayar(contoh, s) {
   const awal = (String(contoh).match(/^[A-Za-z]+/) || ['DP'])[0].toUpperCase()
   const no = s.ke.length > 1 ? `${s.ke[0]}-${s.ke[1]}` : String(s.ke[0])
-  const bank = String(s.bank || '').toUpperCase().replace(/\s*\d{3,}$/, '')
-  const tgl = s.sampai && s.sampai !== s.tanggal ? `${tglPendekEng(s.tanggal)}-${tglPendekEng(s.sampai)}` : tglPendekEng(s.tanggal)
-  return `${awal}-${no}/${bank ? bank + '-' : ''}IDR ${tgl}/${Math.round(Number(s.nominal) || 0).toLocaleString('id-ID')}`
+  // Satu baris berisi total semua pembayaran: "PELUNASAN/..." tanpa nomor DP (permintaan tim 17 Des 2026).
+  const depan = s.lunas ? 'PELUNASAN' : `${awal}-${no}`
+  // Bank Mandiri ditulis "BM" seperti contoh PT Adam ("DP-1/BM-IDR 24OKT/10.000.000").
+  const bank = String(s.bank || '').toUpperCase().split(/\s*,\s*/).map(b => b.replace(/\s*\d{3,}$/, '').replace(/^(BANK\s+)?MANDIRI$/, 'BM')).join(', ')
+  const indo = /\d{2}(MEI|AGU|OKT|DES)\b/i.test(contoh)
+  const tgl = s.sampai && s.sampai !== s.tanggal ? `${tglPendek(s.tanggal, indo)}-${tglPendek(s.sampai, indo)}` : tglPendek(s.tanggal, indo)
+  return `${depan}/${bank ? bank + '-' : ''}IDR ${tgl}/${Math.round(Number(s.nominal) || 0).toLocaleString('id-ID')}`
 }
 
-// Teks pengganti satu isian untuk invoice (hasil susunInvoice / invoiceManual).
-export function isiTemplat(f, inv, tambahan) {
+// Teks pengganti satu isian untuk invoice (hasil susunInvoice / invoiceManual). Isian bertanda besar (contoh PT Adam
+// menulis nama dan deskripsi dengan huruf besar) ditulis huruf besar.
+// opsi.rinci: baris pembayaran per mutasi rekening (DP-1, DP-2, ...; mutasi yang lebih banyak dari baris contoh
+// dijumlahkan di baris terakhir); tanpa itu satu baris berisi total pembayaran.
+export function isiTemplat(f, inv, tambahan, opsi = {}) {
+  const teks = isiDasar(f, inv, tambahan, opsi)
+  return f.besar ? teks.toUpperCase() : teks
+}
+function isiDasar(f, inv, tambahan, opsi) {
   switch (f.kunci) {
     case 'kepada': return f.pemesan ? namaPemesan(inv) : String(inv.kepada || '')
     case 'nomor': return String(inv.nomor || '')
@@ -293,10 +330,11 @@ export function isiTemplat(f, inv, tambahan) {
     case 'isian': return String(tambahan?.['u:' + f.label] ?? '').trim()
     case 'sisa': return angkaSeperti(f.str, Math.max(0, (inv.total || 0) - (inv.bayar || []).reduce((s, b) => s + (Number(b.nominal) || 0), 0)))
     case 'bayarKet': case 'bayarTanda': case 'bayar': {
-      // Cukup satu baris berisi total pembayaran, bukan per mutasi (permintaan tim 17 Des 2026).
-      const slot = slotBayar(inv.bayar, 1)[f.ke]
+      // Bawaan satu baris berisi total pembayaran (permintaan tim 17 Des 2026); dengan opsi.rinci per mutasi rekening.
+      const slot = slotBayar(inv.bayar, opsi.rinci ? f.slot || 1 : 1)[f.ke]
       if (!slot) return ''
-      return f.kunci === 'bayarTanda' ? f.str : f.kunci === 'bayar' ? angkaSeperti(f.str, slot.nominal) : ketBayar(f.str, slot)
+      if (!opsi.rinci) slot.lunas = true
+      return f.kunci === 'bayarTanda' ? f.str || '-' : f.kunci === 'bayar' ? angkaSeperti(f.str, slot.nominal) : ketBayar(f.str, slot)
     }
     default: return f.str
   }

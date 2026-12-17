@@ -214,7 +214,13 @@ export function invoicePdf(daftar, { isian = {} } = {}, jsPDF) {
   const doc = new jsPDF({ unit: 'mm', format: kertas, orientation: 'portrait' })
   if (t) {
     const [pw, ph] = kertas === 'a4' ? [W, H] : kertas
-    daftar.forEach((inv, i) => { if (i) doc.addPage(); halamanTemplat(doc, inv, t, isian.maksHuruf, isian.tambahan, pw, ph) })
+    // Huruf contoh (mis. Bahnschrift di contoh PT Adam) disematkan bila berkasnya tersedia (isian.huruf: { nama, data
+    // base64 TTF }, diambil dari komputer pengguna); tanpa itu Helvetica.
+    let huruf = 'helvetica'
+    if (t.huruf && isian.huruf?.nama === t.huruf && isian.huruf.data) {
+      try { doc.addFileToVFS('templat.ttf', isian.huruf.data); doc.addFont('templat.ttf', 'templat', 'normal'); huruf = 'templat' } catch { huruf = 'helvetica' }
+    }
+    daftar.forEach((inv, i) => { if (i) doc.addPage(); halamanTemplat(doc, inv, t, isian.maksHuruf, isian.tambahan, pw, ph, huruf, { rinci: !!isian.bayarRinci }) })
     return doc
   }
   // Ukuran huruf note pembayaran disamakan di semua halaman: susun sekali tanpa disimpan untuk mencatat huruf
@@ -241,14 +247,15 @@ export function invoicePdf(daftar, { isian = {} } = {}, jsPDF) {
 // templat: { data (gambar contoh yang isiannya sudah dihapus), w, h (ukuran halaman contoh, pt), bidang (petaTemplat,
 // boleh berisi tebal dan warna [r,g,b] hasil membaca gambar), mutasi (areaMutasi, pt) }. Halaman contoh yang bukan A4
 // direntangkan ke halaman pw x ph mm (bawaan A4). Note pembayaran ditulis sebagai "Rekap Pembayaran" di ruang mutasi.
-function halamanTemplat(doc, inv, t, maksHuruf, tambahan, pw = W, ph = H) {
-  HURUF = 'helvetica'
+function halamanTemplat(doc, inv, t, maksHuruf, tambahan, pw = W, ph = H, huruf = 'helvetica', opsi = {}) {
+  HURUF = huruf
   doc.addImage(t.data, /^data:image\/png/.test(t.data) ? 'PNG' : 'JPEG', 0, 0, pw, ph)
   const sx = pw / t.w, sy = ph / t.h
   for (const f of t.bidang || []) {
-    const teks = isiTemplat(f, inv, tambahan)
+    const teks = isiTemplat(f, inv, tambahan, opsi)
     if (!teks) continue
-    doc.setFont(HURUF, f.tebal ? 'bold' : 'normal')
+    // Huruf contoh yang disematkan hanya punya satu ketebalan.
+    doc.setFont(HURUF, HURUF === 'templat' ? 'normal' : f.tebal ? 'bold' : 'normal')
     doc.setTextColor(...(f.warna || [0, 0, 0]))
     let pt = f.size * sy * 72 / 25.4
     doc.setFontSize(pt)
@@ -260,7 +267,8 @@ function halamanTemplat(doc, inv, t, maksHuruf, tambahan, pw = W, ph = H) {
     // Isian rata kiri yang sel-nya diketahui (f.kanan, lihat tepiKanan) tidak boleh melewati garis sel: dikecilkan sampai
     // setengahnya, sisanya dipotong dengan "…".
     const ruang = f.kanan ? (f.kanan - f.x0) * sx - 1.2 : Infinity
-    const maks = Math.min(ruang, f.kunci === 'kepada' ? lebar * 3 : f.kunci === 'uraian' ? lebar * 1.3 : lebar * 1.2)
+    // Keterangan pembayaran (satu baris berisi total) boleh memakai lebar selnya penuh.
+    const maks = Math.min(ruang, f.kunci === 'kepada' ? lebar * 3 : f.kunci === 'uraian' ? lebar * 1.3 : f.kunci === 'bayarKet' && ruang < Infinity ? ruang : lebar * 1.2)
     let isi = teks, w = doc.getTextWidth(isi)
     if (w > maks && w > 0) { pt = Math.max(pt * (ruang < Infinity ? 0.5 : 0.6), pt * maks * 0.99 / w); doc.setFontSize(pt); w = doc.getTextWidth(isi) }
     if (ruang < Infinity) while (w > ruang + 0.05 && isi.length > 1) { isi = isi.slice(0, -2) + '…'; w = doc.getTextWidth(isi) }
@@ -269,6 +277,7 @@ function halamanTemplat(doc, inv, t, maksHuruf, tambahan, pw = W, ph = H) {
     else if (f.rata === 'tengah') doc.text(isi, (f.x0 + f.x1) / 2 * sx, y, { align: 'center' })
     else doc.text(isi, f.x0 * sx, y)
   }
+  HURUF = 'helvetica'
   if (t.mutasi) mutasiTemplat(doc, inv, { x0: t.mutasi.x0 * sx, x1: t.mutasi.x1 * sx, y0: t.mutasi.y0 * sy, y1: t.mutasi.y1 * sy }, maksHuruf)
   doc.setTextColor(0, 0, 0)
 }

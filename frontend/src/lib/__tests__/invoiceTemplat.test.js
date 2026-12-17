@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { jsPDF } from 'jspdf'
-import { susunRun, petaTemplat, isiTemplat, namaPemesan, tanggalSeperti, tanggalDariTeks, blokBawah, areaMutasi, tglAwalBayar, tepiKanan } from '../invoiceTemplat.js'
+import { susunRun, petaTemplat, isiTemplat, namaPemesan, latarBaris, warnaTeks, tanggalSeperti, tanggalDariTeks, blokBawah, areaMutasi, tglAwalBayar, tepiKanan } from '../invoiceTemplat.js'
 import { invoicePdf } from '../invoicePdf.js'
 
 // Potongan teks contoh invoice fiktif (pt, garis dasar dari atas), dipecah seperti keluaran pdf.js.
@@ -163,12 +163,16 @@ describe('tema unggahan bergaya label di atas isian dan baris DP', () => {
     expect(tulis('isian')).toEqual(['', '', 'SAUDIA'])
     expect(tulis('kosong')).toEqual([''])
     expect(tulis('sisa')).toEqual(['-'])
-    // Pembayaran cukup satu baris berisi totalnya (17 Des 2026); baris contoh lain kosong.
-    expect(tulis('bayarKet')).toEqual(['DP-1-3/MANDIRI, BSI-IDR 05FEB-01MAR/93.000.000', ''])
+    // Bawaan satu baris berisi totalnya sebagai PELUNASAN (17 Des 2026); baris contoh lain kosong.
+    expect(tulis('bayarKet')).toEqual(['PELUNASAN/BM, BSI-IDR 05FEB-01MAR/93.000.000', ''])
     expect(tulis('bayar')).toEqual(['93.000.000', ''])
-    expect(tulis('bayarKet').length).toBe(2)
+    expect(tulis('bayarTanda')).toEqual(['-', ''])
     const satu = peta.filter(f => f.kunci === 'bayarKet').map(f => isiTemplat(f, { ...inv, bayar: inv.bayar.slice(0, 1), total: 30_000_000 }))
-    expect(satu).toEqual(['DP-1/MANDIRI-IDR 05FEB/30.000.000', ''])
+    expect(satu).toEqual(['PELUNASAN/BM-IDR 05FEB/30.000.000', ''])
+    // Pilihan per mutasi rekening: DP-1, DP-2, ...; mutasi lebih banyak dari baris contoh dijumlahkan di baris terakhir.
+    const rinci = kunci => peta.filter(f => f.kunci === kunci).map(f => isiTemplat(f, inv, {}, { rinci: true }))
+    expect(rinci('bayarKet')).toEqual(['DP-1/BM-IDR 05FEB/30.000.000', 'DP-2-3/BSI-IDR 20FEB-01MAR/63.000.000'])
+    expect(rinci('bayar')).toEqual(['30.000.000', '63.000.000'])
   })
 
   it('Nama di DATA PEMESAN diisi nama grup keberangkatan', () => {
@@ -182,17 +186,50 @@ describe('tema unggahan bergaya label di atas isian dan baris DP', () => {
     expect(isiTemplat({ ...f, pemesan: undefined, daftar: true }, { kepada: 'SITI AMINAH', uraian: 'Paket Umrah 20 Januari 2025' })).toBe('SITI AMINAH')
   })
 
-  it('tema bawaan PT Adam: kertas mengikuti contoh (612 x 866 pt), tema lain A4', async () => {
+  it('tema bawaan PT Adam: kertas mengikuti PDF contoh (612 x 792 pt), tema lain A4', async () => {
     const { readFileSync } = await import('node:fs')
     const adam = JSON.parse(readFileSync(new URL('../../../public/tema/pt-adam.json', import.meta.url), 'utf8'))
     expect(adam.halaman).toBe('contoh')
     expect(adam.bidang.filter(f => f.pemesan).map(f => f.kunci)).toEqual(['kepada'])
     const ukuran = d => { const p = d.internal.pageSize; return [Math.round(p.getWidth() * 72 / 25.4), Math.round(p.getHeight() * 72 / 25.4)] }
-    expect(ukuran(invoicePdf([INV, INV], { isian: { templat: adam } }, jsPDF))).toEqual([612, 866])
+    expect(ukuran(invoicePdf([INV, INV], { isian: { templat: adam } }, jsPDF))).toEqual([612, 792])
+    // TOTAL contoh PT Adam = jumlah sebelum diskon; SISA = total setelah diskon dikurangi pembayaran.
+    const lunas = { ...INV, bayar: [{ tanggal: '17 Feb 2025', nominal: 957_840_000 }] }
+    expect(adam.bidang.filter(f => f.kunci === 'subtotal').map(f => isiTemplat(f, lunas))).toEqual(['960.000.000', '960.000.000'])
+    expect(isiTemplat(adam.bidang.find(f => f.kunci === 'sisa'), lunas)).toBe('-')
+    expect(isiTemplat(adam.bidang.find(f => f.kunci === 'bayarKet'), { ...INV, bayar: [{ tanggal: '24 Okt 2024', bank: 'Mandiri', nominal: 63_000_000 }] })).toBe('PELUNASAN/BM-IDR 24OKT/63.000.000')
+    expect(isiTemplat(adam.bidang.find(f => f.kunci === 'berangkat'), { ...INV, uraian: 'Paket Umrah 04 November 2024' })).toBe('04 NOVEMBER 2024')
     // Isian angka contoh yang dikosongkan tetap terisi.
     const isi = k => isiTemplat(adam.bidang.find(f => f.kunci === k), INV)
-    expect([isi('harga'), isi('subtotal'), isi('total')]).toEqual(['32.000.000', '960.000.000', '957.840.000'])
+    expect([isi('harga'), isi('subtotal'), isi('diskon')]).toEqual(['32.000.000', '960.000.000', '2.160.000'])
     const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
     expect(ukuran(invoicePdf([INV], { isian: { templat: { data: png, w: 612, h: 792, bidang: petaTemplat(ITEMS) } } }, jsPDF))).toEqual([595, 842])
+  })
+
+  it('penutup isian per baris piksel: pita abu-abu yang terkena kotak tetap abu-abu, sisanya putih', () => {
+    // Gambar 20 x 4 px: baris 0-1 pita abu-abu (200), baris 2-3 putih dengan huruf hitam di x 5-6.
+    const lebar = 20, tinggi = 4, data = new Uint8ClampedArray(lebar * tinggi * 4).fill(255)
+    const isi = (x, y, v) => { const p = (y * lebar + x) * 4; data[p] = data[p + 1] = data[p + 2] = v }
+    for (let x = 0; x < lebar; x++) { isi(x, 0, 200); isi(x, 1, 200) }
+    isi(5, 2, 0); isi(6, 2, 0); isi(5, 3, 0)
+    expect(latarBaris(data, lebar, tinggi, { x0: 2, y0: 0, x1: 15, y1: 3 })).toEqual([[200, 200, 200], [200, 200, 200], [255, 255, 255], [255, 255, 255]])
+  })
+
+  it('teks abu-abu tua hasil rata-rata tepi huruf dianggap hitam, teks berwarna tetap', () => {
+    expect(warnaTeks([70, 70, 75])).toEqual([0, 0, 0])
+    expect(warnaTeks([20, 60, 160])).toEqual([20, 60, 160])
+    expect(warnaTeks([150, 150, 150])).toEqual([150, 150, 150])
+  })
+
+  it('huruf contoh disematkan bila berkasnya diberikan', async () => {
+    const { readFileSync, existsSync } = await import('node:fs')
+    const adam = JSON.parse(readFileSync(new URL('../../../public/tema/pt-adam.json', import.meta.url), 'utf8'))
+    expect(adam.huruf).toBe('Bahnschrift')
+    const tanpa = invoicePdf([INV], { isian: { templat: adam } }, jsPDF).output()
+    expect(tanpa).not.toContain('/FontFile2')
+    const berkas = 'C:/Windows/Fonts/bahnschrift.ttf'
+    if (!existsSync(berkas)) return
+    const dengan = invoicePdf([INV], { isian: { templat: adam, huruf: { nama: 'Bahnschrift', data: readFileSync(berkas).toString('base64') } } }, jsPDF).output()
+    expect(dengan).toContain('/FontFile2')
   })
 })
