@@ -39,7 +39,9 @@ export const KATEGORI_BEBAN = [
   ['Beban Listrik dan Telekomunikasi', /LISTRIK|\bPLN\b|TOKEN\s*(?:PLN|LISTRIK)|\bPDAM\b|\bAIR\s*BERSIH|TELKOM|TELKOMSEL|INDIHOME|TELEPON|TELP\b|INTERNET|WIFI|\bPULSA\b|PAKET\s*DATA|INDOSAT|\bXL\b|SMARTFREN|BIZNET|FIRST\s*MEDIA|MYREPUBLIC|ICONNET|\bHALO\b/i],
   ['Beban Ekspedisi, Pos & Materai', /EKSPEDISI|\bPOS\s*INDONESIA\b|\bJNE\b|J\s*&\s*T\b|\bTIKI\b|SICEPAT|ANTERAJA|NINJA\s*X|LALAMOVE|PENGIRIMAN\s*(?:DOKUMEN|BARANG|PAKET)|ONGKIR|ONGKOS\s*KIRIM|KURIR|MATERAI|METERAI|PERANGKO/i],
   ['Beban Perjalanan Dinas', /PERJALANAN\s*DINAS|\bSPPD\b|UANG\s*JALAN|\bDINAS\b|\bTRANSPORT(?:ASI)?\s*(?:STAF|STAFF|KARYAWAN)/i],
-  ['Beban Perlengkapan Kantor', /PERLENGKAPAN\s*KANTOR|\bATK\b|ALAT\s*TULIS|KERTAS|\bTINTA\b|PRINTER|FOTO\s*COPY|FOTOKOPI|FOTOCOPY|PERCETAKAN|\bTONER\b|KEPERLUAN\s*KANTOR|KEBUTUHAN\s*KANTOR/i],
+  // Belanja toko elektronik, ponsel, dan perabot (PT Adam: BEST ELECTRIC, HCIR/INFORMA, CELLINI, SAMSUNG STORE, VIVI
+  // CELLULAR, GS SHOP, INTIME, MEBEL) bukan HPP umroh (permintaan tim 17 Des 2026).
+  ['Beban Perlengkapan Kantor', /ELECTRI[CK]|ELEKTRONI[CK]|\bINFORMA\b|\bHCIR\b|ACE\s*HARDWARE|CELLINI|CELLULAR|CELULER|\bPONSEL\b|SAMSUNG\s*STORE|ERAFONE|\bIBOX\b|\bGS\s*SHOP\b|\bINTIME\b|\bMEBEL\b|FURNITUR|\bIKEA\b|MILLENNIUM\b|\bCOACH\b|PERLENGKAPAN\s*KANTOR|\bATK\b|ALAT\s*TULIS|KERTAS|\bTINTA\b|PRINTER|FOTO\s*COPY|FOTOKOPI|FOTOCOPY|PERCETAKAN|\bTONER\b|KEPERLUAN\s*KANTOR|KEBUTUHAN\s*KANTOR/i],
   ['Beban Pajak Penghasilan', /PAJAK|\bPPH\b|\bPPN\b|\bDJP\b|\bMPN\b|E-?BILLING|KODE\s*BILLING|\bPBB\b|\bSPT\b/i],
   ['Beban Retribusi & Sumbangan', /RETRIBUSI|SUMBANGAN|DONASI|INFAQ|INFAK|SEDEKAH|SHODAQOH|ZAKAT|WAKAF|SANTUNAN|\bIURAN\b|\bKAS\s*RT\b|\bRT\s*\/?\s*RW\b/i],
   ['Beban Sewa Kantor', /\bSEWA\b|\bRENT\b|KONTRAKAN|SERVICE\s*CHARGE/i],
@@ -565,6 +567,9 @@ function namaPihakMentah(ket) {
   const bic = /\b[A-Z]{4}ID[A-Z0-9]{2,5}\/([^/]*[A-Za-z]{2}[^/]*)$/.exec(r)
   if (bic && ADA_HURUF(tanpaNomor(bic[1]))) return tanpaNomor(bic[1])
   const seg = r.split(/\s-\s/)
+  // Transfer masuk Mandiri "HERU SISWANTO - 014 Trf Inw CN BANK CENTRAL ASIA ...": nama di depan, ekornya bank pengirim.
+  const iInw = seg.findIndex(x => /^\d{3}\s+Trf\s+Inw\b/i.test(x.trim()))
+  if (iInw > 0 && ADA_HURUF(tanpaNomor(seg[iInw - 1]))) return tanpaNomor(seg[iInw - 1])
   if (seg.length > 1) {
     const n = tanpaNomor(seg.at(-1))
     if (ADA_HURUF(n)) return n
