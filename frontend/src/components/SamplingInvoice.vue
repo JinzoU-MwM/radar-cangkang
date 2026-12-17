@@ -429,6 +429,9 @@ defineExpose({
   },
 })
 async function unduh() {
+  // Tema berhuruf contoh (PT Adam: Bahnschrift): izin membaca huruf komputer diminta saat Unduh diklik (butuh klik
+  // pengguna), supaya PDF tidak jatuh ke Helvetica karena tombol huruf terlewat. Ditolak/tidak ada: tetap Helvetica.
+  if (perluHuruf.value) await ambilHuruf(true)
   sibuk.value = true
   pdfErr.value = ''
   // Sama dengan isi ZIP: invoice tanpa total (isian manual kosong) tidak ikut, supaya tidak ada halaman kosong.
