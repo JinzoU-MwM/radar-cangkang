@@ -427,7 +427,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
       </details>
       <label class="small"><input v-model="dariHpp" type="checkbox"> Susun dari HPP urut tanggal, pendapatan mengikuti (maks. 45 pax per keberangkatan, kecuali satu nama utuh)</label>
       <label v-if="dariHpp" class="small"><input v-model="paxMinWajib" type="checkbox"> Wajib pax minimal {{ aturanPax.paxMin }} per keberangkatan (keberangkatan kecil digabung ke yang terdekat atau tidak dipakai)</label>
-      <label class="small"><input v-model="namaSama" type="checkbox"> Utamakan nama yang sama di pendapatan dan HPP: nama dengan banyak mutasi HPP dikelompokkan per 6 bulan, pendapatan dari mutasi di tanggal yang sama (nama itu dulu, lalu nama lain, diberi catatan); nama lain: satu mutasi HPP = pax x HPP per pax, pendapatan nama itu sesudahnya. Sisanya disusun seperti biasa</label>
+      <label class="small"><input v-model="namaSama" type="checkbox"> Utamakan nama yang sama di pendapatan dan HPP: nama dengan banyak mutasi HPP disusun per periode bulan: pendapatan di periode itu (nama itu dulu, lalu nama lain, diberi catatan), mutasi HPP nama itu dikurangi/ditambah supaya pas, bila tidak bisa periode diperpanjang ke bulan berikutnya; nama lain: satu mutasi HPP = pax x HPP per pax, pendapatan nama itu sesudahnya. Sisanya disusun seperti biasa</label>
       <label v-if="!dariHpp" class="small"><input v-model="hanyaHpp" type="checkbox"> Susun dari HPP saja (pendapatan dicocokkan belakangan)</label>
       <label v-if="!dariHpp" class="small"><input v-model="perNama" type="checkbox"> HPP dikelompokkan per nama di transaksi (agen): tiap keberangkatan dari satu nama, harga per pax sesuai jenisnya</label>
       <template v-if="perNama && !dariHpp && daftarNama.length">
