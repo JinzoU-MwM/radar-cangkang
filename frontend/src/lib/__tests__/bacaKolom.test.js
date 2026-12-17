@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { tabelDariItems, trxDariKolom } from '../bacaKolom.js'
 import { kataDariBaris, kemiringan } from '../ocrKata.js'
 import { betulTanggal, butirPeriksa, koreksiSaldo, periksaRekening, barisTerlewat, lengkapiTerlewat, saldoTahun, cocokLapkeu, bacaRekening, susunBaris } from '../rekeningKoran.js'
-import { trxDariPotongan } from '../bacaBerkas.js'
+import { trxDariPotongan, posisiTampil } from '../bacaBerkas.js'
 
 // Potongan teks fiktif: kata { str, x, y (naik ke atas), w, h }, satu halaman.
 const kata = (str, x, y, w = str.length * 4) => ({ str, x, y, w, h: 7, page: 1 })
@@ -348,5 +348,36 @@ describe('deteksiBank: BRI IBIZ', () => {
     expect(deteksiBank('1. IBIZ_000100200300400_20250101_20250131_1111111111111111111.pdf')).toBe('BRI')
     expect(deteksiBank('Laporan Qlola rekening giro')).toBe('BRI')
     expect(deteksiBank('BIZNET invoice')).toBe('')
+  })
+})
+
+describe('ACCOUNT STATEMENT Muamalat CMS (halaman diputar 90°)', () => {
+  // Posisi seperti tampil (x, y naik ke atas) hasil posisiTampil dari berkas asli April 2025, dipersingkat.
+  const P = (str, x, y, w) => ({ str, x, y, w, h: 10, page: 1 })
+  const items = [
+    P('Reference', 59, 386, 46), P('Transaction', 145, 386, 52), P('Effective', 223, 386, 38),
+    P('Debit', 321, 381, 23), P('Credit', 430, 381, 27), P('Balance', 536, 381, 36), P('Description', 686, 381, 50),
+    P('Number', 65, 375, 36), P('Date', 160, 375, 21), P('Date', 231, 375, 21),
+    P('000DCTC250990547', 35, 362, 94), P('09-Apr-2025', 143, 362, 56), P('09-Apr-2025', 214, 362, 56),
+    P('500,000,000.00', 428, 362, 70), P('801,758,789.46 6019233330010545 MADINA', 540, 362, 205),
+    P('HIJRAH HAJI DAN UMRAH PT KE', 611, 350, 156),
+    P('305RTGC251050001', 35, 338, 94), P('15-Apr-2025', 143, 338, 56), P('15-Apr-2025', 214, 338, 56),
+    P('1,300,000,000.00', 309, 338, 81), P('1,758,789.46 6019233050129798 TID305', 551, 338, 190),
+    P('RTGS OUT TRF', 732, 326, 60),
+  ]
+  it('judul bertumpuk satu kolom, saldo yang menempel deskripsi dipisah', () => {
+    const trx = trxDariKolom(items, { tahun: 2025 })
+    expect(trx.map(t => [t.tgl, t.arah, t.nominal, t.saldo])).toEqual([
+      ['09/04/2025', 'K', 500_000_000, 801_758_789.46],
+      ['15/04/2025', 'D', 1_300_000_000, 1_758_789.46],
+    ])
+    expect(trx[0].ket).toMatch(/^6019233330010545 MADINA HIJRAH HAJI/)
+  })
+  it('posisiTampil memutar koordinat halaman /Rotate 90', () => {
+    const v = { transform: [0, 1, 1, 0, 0, 0], height: 595 }
+    const q = posisiTampil({ str: 'Debit', transform: [0, 10, -10, 0, 214.46, 320.83], width: 23 }, 90, v)
+    expect([Math.round(q.x), Math.round(q.y), q.h]).toEqual([321, 381, 10])
+    const biasa = posisiTampil({ str: 'x', transform: [10, 0, 0, 10, 50, 700], width: 5 }, 0, v)
+    expect([biasa.x, biasa.y, biasa.h]).toEqual([50, 700, 10])
   })
 })

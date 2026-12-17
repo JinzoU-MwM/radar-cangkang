@@ -107,7 +107,8 @@ function sel(parts, h, judul = false) {
     const x1 = p.x + (p.w || String(p.str).length * h * 0.5)
     const last = out.at(-1)
     const kp = judul ? kunciJudul(p.str) : null
-    const pecah = judul && last && kp && kunciJudul(last.teks) !== kp
+    // Kata judul yang bertumpuk tepat di bawah kata lain ("Transaction / Date" Muamalat) satu kolom, tidak dipecah.
+    const pecah = judul && last && kp && kunciJudul(last.teks) !== kp && p.x >= last.x1 - h * 0.3
     if (last && !pecah && p.x - last.x1 < h * 0.9) { last.teks += ' ' + String(p.str).trim(); last.x1 = Math.max(last.x1, x1) }
     else out.push({ teks: String(p.str).trim(), x0: p.x, x1 })
   }
@@ -212,7 +213,20 @@ function kolomKata(p, kolom, h) {
 }
 
 // Potongan teks → { rows, kolom } (rows[0] judul baku) atau null bila tidak ada judul tabel yang dikenali.
+// Saldo yang tercetak menempel dengan awal deskripsi dalam satu potongan teks ("801,758,789.46 6019233330010545
+// MADINA", ACCOUNT STATEMENT Muamalat CMS) dipisah: nominalnya ke kolom angka, sisanya ke keterangan.
+const NOMINAL_DEPAN_RX = /^([-+]?\d{1,3}(?:,\d{3})+\.\d{2}|[-+]?\d{1,3}(?:\.\d{3})+,\d{2})\s+(\S.*)$/
+export function pisahNominalDepan(items) {
+  return items.flatMap(p => {
+    const m = NOMINAL_DEPAN_RX.exec(String(p.str).trim())
+    if (!m || !p.w) return [p]
+    const n = String(p.str).trim().length, a = m[1].length, lebar = p.w / n
+    return [{ ...p, str: m[1], w: lebar * a }, { ...p, str: m[2], x: p.x + lebar * (n - m[2].length), w: lebar * m[2].length }]
+  })
+}
+
 export function tabelDariItems(items, { tahun = null } = {}) {
+  items = pisahNominalDepan(items)
   const hal = susun(items)
   let kolom = null, acuan = null
   const rows = []
