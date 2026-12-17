@@ -7,7 +7,7 @@
 import { computed, ref, watch } from 'vue'
 import { bacaBerkasRekening, pesanGagalPdf, JENIS_DITERIMA, AKSEN_TERIMA } from '../lib/bacaBerkas.js'
 import { kelompokBerkas, lengkapiDariFolder, perluPeriksa, teksCatatan, teksRingkas, namaPtDariJalur, namaUnduhan } from '../lib/daftarBerkas.js'
-import { SAMPLING, KATEGORI_HPP, KATEGORI_BEBAN, POLA_BULAT, akunDari, saldoTahun, cocokLapkeu,
+import { teksHaji, SAMPLING, KATEGORI_HPP, KATEGORI_BEBAN, POLA_BULAT, akunDari, saldoTahun, cocokLapkeu,
   saringSampling, pilihPerPos, pilihPerNama, BATAS_SATU_NAMA, urutkan, notepadSampling, berkasXlsx, periksaRekening, barisTerlewat, deteksiBank, ringkasPeriksa, butirPeriksa, teksSelisih, rincianBuang, buangGanda, bulanKosong, namaBulan, rupiah, parseAngka } from '../lib/rekeningKoran.js'
 import { cekTransferSendiri } from '../lib/penggabungan.js'
 
@@ -220,7 +220,7 @@ const bagian = computed(() => {
   }
   const lb = semua.value.filter(r => r.bagian === 'beban')
   const b = pilihPerPos(lb, angkaPos.value, Number(persenBeban.value) || 0)
-  return { pendapatan: susun('pendapatan', totalPendapatan.value, persenPendapatan.value, pakaiSampelK.value),
+  return { haji: teksHaji(buang.value.jumlah.haji), pendapatan: susun('pendapatan', totalPendapatan.value, persenPendapatan.value, pakaiSampelK.value),
     hpp: susun('hpp', totalHpp.value, persenHpp.value, pakaiSampelD.value), beban: pakaiBeban.value ? { ...b, rows: urutkan(b.rows, urut.value) } : null }
 })
 // Total wajib diisi bila sampel dipakai: tanpa total, target tidak bisa dihitung dan hasil tidak ditampilkan.
@@ -442,6 +442,7 @@ async function salin() {
         <p :class="kosong.length ? 'err' : 'ok'">{{ kosong.length
           ? `Tidak ada transaksi di ${perBank.length > 1 ? kosongBank.map(x => `${x.bank || 'tanpa bank'}: ${x.bulan.map(namaBulan).join(', ')}`).join('; ') : kosong.map(namaBulan).join(', ')}: rekening koran bulan itu belum diunggah atau gagal dibaca.`
           : 'Semua bulan dalam periode ada transaksinya.' }}</p>
+        <p v-if="teksHaji(buang.jumlah.haji)">{{ teksHaji(buang.jumlah.haji) }}</p>
         <details v-if="unik.ganda.length">
           <summary class="err">{{ unik.ganda.length }} transaksi sama muncul di dua berkas (periode tumpang tindih), dihitung sekali</summary>
           <ul><li v-for="(t, i) in unik.ganda" :key="i">{{ t.tgl }} · {{ (t.ket || '').slice(0, 60) }} · {{ rupiah(t.nominal) }}: di {{ t.berkas }}, sama dengan {{ t.sama }}</li></ul>

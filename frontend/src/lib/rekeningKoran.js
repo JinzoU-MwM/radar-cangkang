@@ -715,6 +715,16 @@ export function rincianBuang(trx, opsi = {}) {
   return { hitung, jumlah, total, baris: baris.sort((x, y) => tglKunci(x.tgl).localeCompare(tglKunci(y.tgl))) }
 }
 
+// Haji dipisahkan dari sampling umroh, tetapi totalnya ditampilkan supaya selisih pendapatan dan HPP haji terlihat
+// (permintaan tim 17 Des 2026). j = rincianBuang(...).jumlah.haji; '' bila tidak ada transaksi haji.
+export function teksHaji(j) {
+  const K = j?.K || { n: 0, nominal: 0 }, D = j?.D || { n: 0, nominal: 0 }
+  if (!K.n && !D.n) return ''
+  const bagian = (x, nama) => x.n ? `${nama} ${x.n} transaksi ${rupiah(x.nominal)}` : `${nama} tidak ada`
+  const selisih = K.nominal - D.nominal
+  return `Haji dipisahkan (tidak masuk sampel umroh): ${bagian(K, 'pendapatan')}, ${bagian(D, 'HPP')}; selisih pendapatan − HPP ${selisih < 0 ? '−' : ''}${rupiah(Math.abs(selisih))}.`
+}
+
 // Transaksi yang sama muncul di lebih dari satu berkas (periode berkas tumpang tindih): yang di berkas kemudian
 // dibuang supaya tidak terhitung dua kali. Dalam satu berkas tidak disentuh (dua transaksi sama di hari yang sama
 // bisa sah). daftar: [{ nama, trx }] → { perBerkas: [trx unik per berkas], ganda: [{ ...t, berkas, sama }] }.
