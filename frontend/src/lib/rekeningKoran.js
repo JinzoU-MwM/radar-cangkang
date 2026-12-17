@@ -85,6 +85,9 @@ export const HAJI_RX = /\bHAJ(?:I|J)\b|\bHAJIPLUS\b|FURODA|FURADA|\bB(?:I)?PIH\b
 // pembayaran/paket di depannya, jenis haji di belakangnya, atau "haji" berdiri di akhir keterangan.
 const HAJI_BAYAR_RX = /\b(?:PAKET|PELUNASAN|LUNAS|DP|UANG\s*MUKA|BIAYA|SETORAN|SETOR|TABUNGAN|PENDAFTARAN|DAFTAR|PORSI|ONH|CICILAN|ANGSURAN|PEMBAYARAN|BAYAR|TALANGAN)\s+(?:\S+\s+)?HAJ(?:I|J)\b|\bHAJ(?:I|J)\s+(?:PLUS|KHUSUS|REGULER|REGULAR|FURODA|MUJAMALAH|\d{4})\b|\bHAJ(?:I|J)\s*$|\bHAJIPLUS\b|FURODA|FURADA|\bB(?:I)?PIH\b/i
 export const transaksiHaji = ket => HAJI_RX.test(ket) && HAJI_BAYAR_RX.test(String(ket).trim())
+// Pihak yang transaksinya haji walau keterangannya tidak menyebut haji (keputusan tim 17 Des 2026, PT Adam:
+// KOPERASI JASA AMPHURI BANGKIT MELAYANI, Rp3,36 M, ternyata haji).
+export const PIHAK_HAJI_RX = /KOPERASI\s+JASA\s+AMPHURI/i
 // Pinjaman bank (angsuran, pencairan, perpanjangan akad, bunga) bukan pendapatan atau HPP umroh.
 // ANGSURAN dan potongan rekening pinjaman (FROM:… TO:… LN0063) juga pinjaman (PT Krisma, 15 Des 2026).
 export const PINJAMAN_RX = /\bPINJ(?:AMAN|MN|M)?\b|\bANGSURAN\b|\bLN\d{3,}\b|\bANGS(?:URAN)?\s+(?:PINJ|KREDIT|KPR|KUR)|\bAKAD\s+(?:PRPJGN|PERPANJANGAN|PINJ|KREDIT)|\bKREDIT\s+(?:MODAL|INVESTASI|USAHA)|\b(?:KUR|KPR|KMK)\b|PENCAIRAN\s+(?:KREDIT|PINJ)|\bBUNGA\s+(?:PINJ|KREDIT)/i
@@ -683,6 +686,7 @@ export function alasanBuang(t, opsi = {}) {
   if (REFUND_RX.test(ket)) return 'refund'
   if (PINJAMAN_RX.test(ket) || PINJAMAN_RX.test(t.nama || '')) return 'pinjaman'
   if (transaksiHaji(ket) && !UMROH_RX.test(ket)) return 'haji'
+  if (PIHAK_HAJI_RX.test(`${ket} ${t.nama || ''}`)) return 'haji'
   if (!t.arah) return 'arah tak terbaca'
   if (o.dari || o.sampai) {
     const iso = tglIso(t.tgl)
