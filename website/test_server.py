@@ -3303,3 +3303,21 @@ class PotensiDelistingTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class TemaInvoiceTest(unittest.TestCase):
+    def test_simpan_dan_baca(self):
+        import tempfile
+        from pathlib import Path
+        import server
+        lama = server.TEMA_INVOICE
+        with tempfile.TemporaryDirectory() as d:
+            server.TEMA_INVOICE = Path(d) / ".invoice-tema.json"
+            try:
+                self.assertEqual(server.tema_invoice_baca(), [])
+                self.assertEqual(server.tema_invoice_simpan([{"id": "a", "nama": "PT Adam"}])[0], 200)
+                self.assertEqual(server.tema_invoice_baca(), [{"id": "a", "nama": "PT Adam"}])
+                self.assertEqual(server.tema_invoice_simpan({"x": 1})[0], 400)
+                self.assertEqual(server.tema_invoice_simpan([{"nama": "tanpa id"}])[0], 400)
+            finally:
+                server.TEMA_INVOICE = lama

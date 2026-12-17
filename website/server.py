@@ -554,6 +554,27 @@ def cache_write(url: str, body: str) -> None:
 DATA_DB = ROOT / ".radar.sqlite"
 TICKER_RE = re.compile(r"^[A-Z]{4}$")
 MAX_BODY = 8_000_000
+# Tema invoice unggahan halaman Sampling (contoh invoice PDF yang sudah dipetakan), disimpan di server supaya muncul di
+# semua browser tim (permintaan tim 17 Des 2026). Dotfile: tidak pernah disajikan sebagai berkas statis.
+TEMA_INVOICE = ROOT / ".invoice-tema.json"
+TEMA_INVOICE_MAKS = 30_000_000
+
+
+def tema_invoice_baca() -> list:
+    try:
+        data = json.loads(TEMA_INVOICE.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def tema_invoice_simpan(body) -> tuple:
+    if not isinstance(body, list) or not all(isinstance(t, dict) and isinstance(t.get("id"), (str, int)) for t in body):
+        return 400, {"error": "Tema tidak valid."}
+    tmp = TEMA_INVOICE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(TEMA_INVOICE)
+    return 200, {"ok": True, "jumlah": len(body)}
 _data_lock = threading.Lock()
 _data: sqlite3.Connection | None = None
 
@@ -7940,6 +7961,10 @@ class Handler(BaseHTTPRequestHandler):
             if len(parts) == 3 and parts[:2] == ["api", "rt-pantau"] and TICKER_RE.match(parts[2]) and method in ("PUT", "DELETE"):
                 self.reply_json({"ok": True, "manual": rt_pantau_ubah(parts[2], method == "PUT"), "aktif": rt_pantau_aktif()})
                 return
+            if path == "api/invoice-tema" and method == "PUT":
+                code, res = tema_invoice_simpan(self.read_json(TEMA_INVOICE_MAKS))
+                self.reply_json(res, code)
+                return
             body = None if method == "DELETE" else self.read_json()
             if len(parts) == 3 and parts[:2] == ["api", "items"] and TICKER_RE.match(parts[2]):
                 t = parts[2]
@@ -8081,6 +8106,8 @@ class Handler(BaseHTTPRequestHandler):
             self.reply_json(json.loads(rows[0][0]) if rows else {})
         elif path == "api/features":
             self.reply_json(cfg.get("features") or {})
+        elif path == "api/invoice-tema":
+            self.reply_json(tema_invoice_baca())
         elif path == "api/status":
             exp = token_exp()
             self.reply_json({

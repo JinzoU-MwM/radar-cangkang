@@ -558,3 +558,11 @@ describe('nama semu HPP seperti tanpa nama (17 Des 2026)', () => {
     expect(u.filter(r => !r.isi).map(r => r.id)).toEqual([9])
   })
 })
+
+describe('nama tanpa spasi awalan (17 Des 2026)', () => {
+  it('"FANDI AHMAD Z.Z" dan "FANDI AHMAD ZZ IDR" satu nama', async () => {
+    const { satukanHpp } = await import('../penggabungan.js')
+    const u = satukanHpp([{ id: 1, tgl: '01/06/2024', nominal: 5e6, nama: 'FANDI AHMAD Z.Z' }, { id: 2, tgl: '26/06/2024', nominal: 22e6, nama: 'FANDI AHMAD ZZ IDR' }])
+    expect(u).toHaveLength(1)
+  })
+})
