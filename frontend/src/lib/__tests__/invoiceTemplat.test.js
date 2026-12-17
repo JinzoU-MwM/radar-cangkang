@@ -117,3 +117,57 @@ describe('tema invoice dari contoh PDF', () => {
     expect(bidang[2].kanan).toBeUndefined()
   })
 })
+
+// Susunan contoh invoice bergaya "Nomor Invoice" di bawah label, "Nama : ...", daftar nama customer, dan baris DP
+// (data fiktif).
+describe('tema unggahan bergaya label di atas isian dan baris DP', () => {
+  const s = 6.8
+  const T = [
+    k('Nomor Invoice', 16, 52, 45, s), k('INV01-CONTOH/2024/01', 16, 60.6, 90, s),
+    k('Tanggal Invoice', 16, 71, 47, s), k('01/02/2024', 16, 79.4, 35, s),
+    k('P.O.NUMBER', 16, 115, 39, s), k(':', 103, 115, 1, s), k('PO-01/I/24', 110, 115, 50, s), k('DETAIL TRANSAKSI', 325, 115, 60, s), k(':', 395, 115, 2, s),
+    k('Nama', 16, 142, 18, s), k(':', 103, 142, 1, s), k('MR. CONTOH SATU', 110, 142, 70, s), k('Nama', 325, 142, 18, s), k(': PT CONTOH TRAVEL', 349, 142, 90, s),
+    k('Email', 16, 150.6, 17, s), k(':', 103, 150.6, 1, s), k('NPWP', 325, 150.6, 19, s), k(': -', 349, 150.6, 6, s),
+    k('NAMA CUSTOMER', 16, 176, 55, s), k('MR. CONTOH SATU', 16, 186, 70, s), k('MRS. CONTOH DUA', 16, 194.4, 65, s),
+    k('DETAIL PEMBELIAN', 16, 203.6, 60, s),
+    k('Keberangkatan', 16, 221.8, 46, s), k(':', 103, 221.8, 1, s), k('21 OKTOBER 2024', 110, 221.8, 53, s),
+    k('Airlines', 16, 230, 24, s), k(':', 103, 230, 1, s), k('CONTOH AIR', 110, 230, 45, s),
+    k('No.', 20, 259.6, 10, s), k('Jenis Barang', 52, 259.6, 40, s), k('Deskripsi', 202, 259.6, 29, s), k('Jml', 330, 259.6, 12, s), k('Harga Satuan (IDR)', 390, 259.6, 58, s), k('Total IDR', 522, 259.6, 27, s),
+    k('1', 24, 278.2, 2, s), k('UMRAH', 60, 278.2, 23, s), k('PAKET UMRAH 21 OKT 2024', 110, 278.2, 90, s), k('2', 334, 278.2, 4, s), k('32.000.000', 452, 278.2, 33, s), k('64.000.000', 543, 278.2, 33, s),
+    k('TOTAL', 349, 474, 19, s), k('64.000.000', 545, 474, 33, s),
+    k('DP-1/BM-IDR 09AUG/10.000.000', 349, 513.6, 97, s), k('-', 492, 513.6, 4, s), k('10.000.000', 546, 513.6, 32, s),
+    k('DP-2/BM-IDR 28AUG/54.000.000', 349, 526.8, 100, s), k('-', 492, 526.8, 4, s), k('54.000.000', 544, 526.8, 34, s),
+    k('SISA OUTSTANDING', 349, 553, 60, s), k('-', 575, 553, 3, s),
+  ]
+  const peta = petaTemplat(T)
+  const per = kunci => peta.filter(f => f.kunci === kunci).map(f => f.str)
+  it('mengenali isian, daftar nama, isian kosong, kolom, dan baris DP', () => {
+    expect(per('nomor')).toEqual(['INV01-CONTOH/2024/01'])
+    expect(per('tanggal')).toEqual(['01/02/2024'])
+    expect(per('kepada')).toEqual(['MR. CONTOH SATU', 'MR. CONTOH SATU'])   // nama perusahaan sendiri tidak diambil
+    expect(per('kosong')).toEqual(['MRS. CONTOH DUA'])
+    expect(peta.filter(f => f.kunci === 'isian').map(f => [f.label, f.str])).toEqual([['P.O.NUMBER', 'PO-01/I/24'], ['Email', ''], ['Airlines', 'CONTOH AIR']])
+    expect(per('berangkat')).toEqual(['21 OKTOBER 2024'])
+    expect(per('jenis')).toEqual(['UMRAH'])
+    expect(per('subtotal')).toEqual(['64.000.000'])
+    expect(per('total')).toEqual(['64.000.000'])
+    expect(per('sisa')).toEqual(['-'])
+    expect(per('bayar')).toEqual(['10.000.000', '54.000.000'])
+    expect(peta.some(f => /NPWP|PT CONTOH/.test(f.str))).toBe(false)
+  })
+  it('menulis isian dari data invoice dan isian tambahan', () => {
+    const inv = { kepada: 'GRUP MARET', nomor: 'INV/09', tgl: '05/03/2024', uraian: 'Paket Umrah 22 Maret 2024', pax: 3, harga: 31_000_000, subtotal: 93_000_000, diskon: 0, total: 93_000_000,
+      bayar: [{ tanggal: '05 Feb 2024', bank: 'Mandiri', nominal: 30_000_000 }, { tanggal: '20 Feb 2024', bank: 'BSI', nominal: 40_000_000 }, { tanggal: '01 Mar 2024', bank: 'BSI', nominal: 23_000_000 }] }
+    const tulis = kunci => peta.filter(f => f.kunci === kunci).map(f => isiTemplat(f, inv, { 'u:Airlines': 'SAUDIA', 'u:Email': '' }))
+    expect(tulis('berangkat')).toEqual(['22 MARET 2024'])
+    expect(tulis('isian')).toEqual(['', '', 'SAUDIA'])
+    expect(tulis('kosong')).toEqual([''])
+    expect(tulis('sisa')).toEqual(['-'])
+    // Tiga pembayaran di dua baris contoh: baris terakhir menjumlahkan sisanya.
+    expect(tulis('bayarKet')).toEqual(['DP-1/MANDIRI-IDR 05FEB/30.000.000', 'DP-2-3/BSI-IDR 20FEB-01MAR/63.000.000'])
+    expect(tulis('bayar')).toEqual(['30.000.000', '63.000.000'])
+    expect(tulis('bayarKet').length).toBe(2)
+    const satu = peta.filter(f => f.kunci === 'bayarKet').map(f => isiTemplat(f, { ...inv, bayar: inv.bayar.slice(0, 1), total: 30_000_000 }))
+    expect(satu).toEqual(['DP-1/MANDIRI-IDR 05FEB/30.000.000', ''])
+  })
+})

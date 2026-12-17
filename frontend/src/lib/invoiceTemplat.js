@@ -35,9 +35,19 @@ const hanyaRp = r => /^\(?\s*rp\.?\s*\)?$/i.test(r.str)
 // Label yang dikenali dan isian yang ditulis ulang. kanan: isian di baris yang sama di kanan label; bawah: isian di
 // baris berikutnya (mis. "Kepada :" lalu nama di bawahnya).
 const LABEL = [
-  { kunci: 'nomor', re: /^no\.?\s*(invoice|faktur|tagihan)\b/i, letak: 'kanan' },
+  // Nomor dan tanggal: isian di kanan label, atau di baris bawahnya bila kanan kosong (contoh PT Adam).
+  { kunci: 'nomor', re: /^no(mor)?\.?\s*(invoice|faktur|tagihan)\b/i, letak: 'kanan' },
   { kunci: 'tanggal', re: /^tanggal\s*(invoice|faktur|tagihan)?\s*:?$/i, letak: 'kanan' },
-  { kunci: 'berangkat', re: /^(rencana|tanggal|tgl\.?)\s*keberangkatan\b/i, letak: 'kanan' },
+  { kunci: 'berangkat', re: /^((rencana|tanggal|tgl\.?)\s*)?keberangkatan\b/i, letak: 'kanan' },
+  { kunci: 'total', re: /^total$/i, letak: 'kanan', angka: true },
+  { kunci: 'sisa', re: /^sisa\s*(outstanding|tagihan|pembayaran)?$/i, letak: 'kanan', angka: true },
+  // Nama pemesan ("Nama : ..."); nama perusahaan sendiri (": PT ...") di sebelahnya tidak diambil.
+  { kunci: 'kepada', re: /^nama(\s*(pemesan|pelanggan))?$/i, letak: 'kanan', bukan: /\b(PT|CV)\b/i },
+  // Daftar nama jamaah di bawah kepala "NAMA CUSTOMER": baris pertama diganti nama, sisanya dikosongkan.
+  { kunci: 'kepada', re: /^nama\s*(customer|jamaah|jemaah|peserta)$/i, letak: 'daftar' },
+  // Isian contoh yang tidak ada datanya di rekening koran: dikosongkan, lalu diisi dari isian tambahan tab Invoice
+  // (kolom input bernama label contoh, mis. "Airlines").
+  { kunci: 'isian', re: /^(p\.?\s*o\.?\s*number|airlines?|maskapai|type|tipe(\s*kamar)?|email|no\.?\s*kontak)$/i, letak: 'kanan' },
   { kunci: 'total', re: /^total\s*(pembayaran|tagihan|bayar)\b/i, letak: 'kanan', angka: true },
   { kunci: 'diskon', re: /^(diskon|potongan)\b/i, letak: 'kanan', angka: true },
   { kunci: 'total', re: /^(jumlah\s*terbayar|jumlah\s*dibayar|grand\s*total|total\s*akhir)\b/i, letak: 'kanan', angka: true },
@@ -46,10 +56,11 @@ const LABEL = [
 // Kolom tabel rincian menurut teks kepala kolom.
 const KOLOM = [
   { kunci: 'no', re: /^(no\.?|pembayaran|#)$/i },
+  { kunci: 'jenis', re: /^jenis/i },
   { kunci: 'uraian', re: /^(deskripsi|keterangan|uraian|item|paket)/i },
   { kunci: 'pax', re: /^(pax|jamaah|jumlah\s*jamaah|qty|jml)/i },
   { kunci: 'harga', re: /^harga/i, angka: true },
-  { kunci: 'subtotal', re: /^(total|jumlah|sub\s*total)$/i, angka: true },
+  { kunci: 'subtotal', re: /^(total|jumlah|sub\s*total)(\s*\(?(idr|rp)\)?)?$/i, angka: true },
 ]
 
 // Peta isian contoh invoice: daftar { kunci, str (teks asli), x0, x1, y, size, rata ('kiri', 'tengah', 'kanan') }.
@@ -64,9 +75,46 @@ export function petaTemplat(items) {
     b.runs.forEach((run, ri) => {
       const label = LABEL.find(l => l.re.test(run.str.replace(/\s*:$/, '')))
       if (!label) return
+      if (label.letak === 'daftar') {
+        // Baris-baris di bawahnya yang mulai di x yang sama, sampai kepala berikutnya (DETAIL/DATA ...) atau baris berlabel.
+        let sebelum = b.y
+        for (const n of baris.slice(bi + 1)) {
+          const r = n.runs[0]
+          if (n.y - sebelum > run.size * 2 || Math.abs(r.x0 - run.x0) > run.size * 2 || /^(detail|data)\b/i.test(r.str) || n.runs.some(x => x.str === ':' || /:$/.test(x.str))) break
+          ambil(isian.some(f => f.daftar) ? 'kosong' : label.kunci, r)
+          isian[isian.length - 1].daftar = true
+          sebelum = n.y
+        }
+        return
+      }
       if (label.letak === 'kanan') {
-        const kanan = b.runs.slice(ri + 1).filter(r => r.str !== ':' && !hanyaRp(r))
-        const nilai = label.angka ? kanan.filter(adaAngka).pop() : kanan.pop()
+        let kanan = b.runs.slice(ri + 1).filter(r => r.str !== ':' && !hanyaRp(r))
+        // Label berbentuk "Nama : isian": isian harus menempel di kanan titik dua; yang jauh di kanan (mis. "NPWP" di
+        // kolom sebelah) milik label lain.
+        const titik = b.runs.slice(ri + 1, ri + 3).find(r => r.str === ':')
+        if (titik) kanan = kanan.filter(r => r.x0 > titik.x0).slice(0, 1).filter(r => r.x0 - titik.x1 <= run.size * 4)
+        const angkaAtauStrip = r => adaAngka(r) || (label.kunci === 'sisa' && /^[-–]$/.test(r.str))
+        let nilai = label.angka ? kanan.filter(angkaAtauStrip).pop() : kanan[0]
+        if (label.bukan && nilai && label.bukan.test(nilai.str)) return
+        if (titik && nilai) {
+          ambil(label.kunci, nilai, label.angka)
+          isian[isian.length - 1].titik = nilai.x0 - titik.x1
+          if (label.kunci === 'isian') isian[isian.length - 1].label = run.str.replace(/\s*:$/, '').trim()
+          return
+        }
+        // Isian kosong di contoh (mis. "Email :"): tempat menulis di kanan titik dua, sejajar isian lain berlabel sama.
+        if (label.kunci === 'isian') {
+          if (titik) {
+            const geser = isian.find(f => f.titik)?.titik ?? run.size
+            isian.push({ kunci: 'isian', str: '', x0: titik.x1 + geser, x1: titik.x1 + geser + run.size * 14, y: b.y, size: run.size, rata: 'kiri', label: run.str.replace(/\s*:$/, '').trim() })
+          }
+          return
+        }
+        if (!nilai && !label.angka) {
+          const bawah = baris[bi + 1]
+          nilai = bawah && bawah.y - b.y <= run.size * 2 ? bawah.runs.find(r => Math.abs(r.x0 - run.x0) <= run.size) : null
+          if (nilai) { ambil(label.kunci, nilai); return }
+        }
         ambil(label.kunci, nilai, label.angka)
         // Teks (nomor, tanggal) di kanan label biasanya di tengah sel: ditulis ulang rata tengah di posisi yang sama.
         const f = isian[isian.length - 1]
@@ -91,6 +139,19 @@ export function petaTemplat(items) {
       if (k) ambil(k.k.kunci, run, k.k.angka || k.k.kunci === 'no' || k.k.kunci === 'pax')
     }
   }
+  // Baris pembayaran di ringkasan ("DP-1/BM-IDR 09AUG/10.000.000   -   10.000.000"): keterangan, tanda minus, dan
+  // nominal ditulis ulang dari mutasi rekening (urut), baris yang tidak terpakai dikosongkan.
+  let ke = 0
+  for (const b of baris) {
+    const r0 = b.runs[0]
+    if (!/^(dp|pelunasan|cicilan|angsuran|pembayaran)[\s\-]*\d*\b/i.test(r0.str) || !b.runs.slice(1).some(adaAngka)) continue
+    const nilai = b.runs.slice(1).filter(adaAngka).pop()
+    ambil('bayarKet', r0); isian[isian.length - 1].ke = ke
+    for (const r of b.runs.slice(1)) if (r !== nilai && /^[-–]$/.test(r.str)) { ambil('bayarTanda', r); isian[isian.length - 1].ke = ke }
+    ambil('bayar', nilai, true); isian[isian.length - 1].ke = ke
+    ke++
+  }
+  for (const f of isian) if (f.ke != null) f.slot = ke
   return isian
 }
 
@@ -129,11 +190,12 @@ export function tepiKanan(bidang, lebarPx, k, garis) {
 
 export function areaMutasi(bidang, { atasFooter, kiriKotak } = {}) {
   const rinci = bidang.filter(f => ['no', 'uraian', 'pax', 'harga', 'subtotal'].includes(f.kunci))
-  if (!rinci.length) return null
+  // Contoh yang sudah punya baris pembayaran sendiri (DP-1, DP-2, ...) tidak diberi rekap mutasi tambahan.
+  if (!rinci.length || bidang.some(f => f.kunci === 'bayar')) return null
   const ukuran = Math.max(...rinci.map(f => f.size))
   const x0 = Math.min(...bidang.filter(f => f.kunci === 'kepada' || f.kunci === 'no').map(f => f.x0))
   // Mulai di bawah baris terakhir tabel, termasuk Diskon dan Jumlah Terbayar.
-  const y0 = Math.max(...rinci.map(f => f.y), ...bidang.filter(f => f.kunci === 'diskon' || f.kunci === 'total').map(f => f.y)) + ukuran * 1.6 + 12
+  const y0 = Math.max(...rinci.map(f => f.y), ...bidang.filter(f => ['diskon', 'total', 'sisa', 'bayar'].includes(f.kunci)).map(f => f.y)) + ukuran * 1.6 + 12
   const x1 = kiriKotak > x0 ? kiriKotak : Math.min(Math.max(...bidang.map(f => f.x1)), x0 + 230)
   const y1 = (atasFooter || y0 + 300) - 8
   return x1 - x0 >= 60 && y1 - y0 >= 30 ? { x0, x1, y0, y1 } : null
@@ -149,6 +211,13 @@ export function tanggalSeperti(contoh, tgl) {
   if (/^\d{1,2}-[A-Za-z]{3}-\d{2}$/.test(contoh)) return `${d}-${BULAN[+b - 1]}-${y.slice(2)}`
   if (/^\d{1,2}-[A-Za-z]{3}-\d{4}$/.test(contoh)) return `${d}-${BULAN[+b - 1]}-${y}`
   if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(contoh)) return `${d}/${b}/${y}`
+  // "21 OKTOBER 2024" / "21 Oktober 2024": nama bulan lengkap, huruf besar bila contohnya huruf besar.
+  const panjang = String(contoh || '').match(/^\d{1,2}\s+([A-Za-z]+)\s+\d{4}$/)
+  if (panjang && BULAN_PANJANG[panjang[1].toLowerCase()]) {
+    const nama = Object.keys(BULAN_PANJANG)[+b - 1]
+    const t = `${+d} ${nama[0].toUpperCase()}${nama.slice(1)} ${y}`
+    return panjang[1] === panjang[1].toUpperCase() ? t.toUpperCase() : t
+  }
   return `${+d} ${BULAN[+b - 1]} ${y}`
 }
 // Tanggal keberangkatan dari keterangan ("Paket Umrah 20 Januari 2025") bila ada.
@@ -172,8 +241,27 @@ const angkaSeperti = (contoh, v) => {
   return String(contoh).replace(ANGKA, n ? n.toLocaleString('id-ID') : '-')
 }
 
+// Pembayaran dibagi ke n baris contoh: satu baris per pembayaran; bila lebih banyak, baris terakhir menjumlahkan sisanya.
+export function slotBayar(bayar, n) {
+  const b = (bayar || []).filter(x => Number(x.nominal) > 0)
+  if (!(n > 0) || b.length <= n) return b.map((x, i) => ({ ...x, ke: [i + 1] }))
+  const sisa = b.slice(n - 1)
+  return [...b.slice(0, n - 1).map((x, i) => ({ ...x, ke: [i + 1] })),
+    { tanggal: sisa[0].tanggal, sampai: sisa[sisa.length - 1].tanggal, bank: [...new Set(sisa.map(x => x.bank).filter(Boolean))].join(', '), nominal: sisa.reduce((s, x) => s + Number(x.nominal), 0), ke: [n, b.length] }]
+}
+const ENG = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']
+const tglPendekEng = t => { const m = String(t || '').match(/^(\d{1,2})\s+([A-Za-z]{3})\s+\d{4}$/); return m && BULAN.indexOf(m[2]) >= 0 ? `${m[1].padStart(2, '0')}${ENG[BULAN.indexOf(m[2])]}` : String(t || '') }
+// Keterangan baris pembayaran mengikuti contoh "DP-1/BM-IDR 09AUG/10.000.000": nomor DP, bank, tanggal, nominal.
+export function ketBayar(contoh, s) {
+  const awal = (String(contoh).match(/^[A-Za-z]+/) || ['DP'])[0].toUpperCase()
+  const no = s.ke.length > 1 ? `${s.ke[0]}-${s.ke[1]}` : String(s.ke[0])
+  const bank = String(s.bank || '').toUpperCase().replace(/\s*\d{3,}$/, '')
+  const tgl = s.sampai && s.sampai !== s.tanggal ? `${tglPendekEng(s.tanggal)}-${tglPendekEng(s.sampai)}` : tglPendekEng(s.tanggal)
+  return `${awal}-${no}/${bank ? bank + '-' : ''}IDR ${tgl}/${Math.round(Number(s.nominal) || 0).toLocaleString('id-ID')}`
+}
+
 // Teks pengganti satu isian untuk invoice (hasil susunInvoice / invoiceManual).
-export function isiTemplat(f, inv) {
+export function isiTemplat(f, inv, tambahan) {
   switch (f.kunci) {
     case 'kepada': return String(inv.kepada || '')
     case 'nomor': return String(inv.nomor || '')
@@ -187,6 +275,14 @@ export function isiTemplat(f, inv) {
     case 'pax': return String(inv.pax ?? '')
     case 'harga': return angkaSeperti(f.str, inv.harga)
     case 'subtotal': return angkaSeperti(f.str, inv.subtotal)
+    case 'kosong': return ''
+    case 'isian': return String(tambahan?.['u:' + f.label] ?? '').trim()
+    case 'sisa': return angkaSeperti(f.str, Math.max(0, (inv.total || 0) - (inv.bayar || []).reduce((s, b) => s + (Number(b.nominal) || 0), 0)))
+    case 'bayarKet': case 'bayarTanda': case 'bayar': {
+      const slot = slotBayar(inv.bayar, f.slot)[f.ke]
+      if (!slot) return ''
+      return f.kunci === 'bayarTanda' ? f.str : f.kunci === 'bayar' ? angkaSeperti(f.str, slot.nominal) : ketBayar(f.str, slot)
+    }
     default: return f.str
   }
 }
