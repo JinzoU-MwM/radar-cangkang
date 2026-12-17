@@ -674,3 +674,17 @@ describe('beban usaha opsional', () => {
     expect(barisExcel(bag).map(x => x.nama)).toEqual(['Info', 'Pendapatan', 'HPP'])
   })
 })
+
+describe('teksHaji', () => {
+  it('menampilkan total pendapatan, HPP, dan selisih haji yang dipisahkan', async () => {
+    const { teksHaji, rincianBuang } = await import('../rekeningKoran.js')
+    const trx = [
+      { tgl: '12/11/2024', arah: 'K', nominal: 3e9, ket: 'BNK DEPOSIT BIAYA HAJI 2025 Trf Dari - ALIA INDAH WISATA' },
+      { tgl: '08/05/2024', arah: 'K', nominal: 172_270_000, ket: 'byr paket haji MCM InhouseTrf DARI CAHAYA RAUDHAH' },
+      { tgl: '13/11/2024', arah: 'D', nominal: 3e9, ket: 'PEMBAYARAN MAKTAB HAJI' },
+    ]
+    expect(teksHaji(rincianBuang(trx).jumlah.haji)).toBe('Haji dipisahkan (tidak masuk sampel umroh): pendapatan 2 transaksi Rp3.172.270.000, HPP 1 transaksi Rp3.000.000.000; selisih pendapatan − HPP Rp172.270.000.')
+    expect(teksHaji(undefined)).toBe('')
+    expect(teksHaji({ K: { n: 0, nominal: 0 }, D: { n: 1, nominal: 5e6 } })).toMatch(/pendapatan tidak ada, HPP 1 transaksi Rp5\.000\.000; selisih pendapatan − HPP −Rp5\.000\.000/)
+  })
+})

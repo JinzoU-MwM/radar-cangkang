@@ -481,6 +481,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
           <p v-if="hasilPax.perBulanDari" class="small muted">Supaya target tercapai, keberangkatan maksimal per bulan dinaikkan otomatis dari {{ hasilPax.perBulanDari }} menjadi {{ hasilPax.perBulanDipakai }}.</p>
           <p v-for="[j, nama] in (hasilPax.hanyaHpp ? [['hpp', 'HPP']] : [['pendapatan', 'Pendapatan'], ['hpp', 'HPP']])" :key="j" :class="['info', hasilPax.capai[j] === false ? 'lebih' : 'ok']">
             {{ nama }} sampel {{ rupiah(hasilPax.total[j]) }}<template v-if="hasilPax.target[j] > 0">, target {{ aturanPax.persen }}% {{ rupiah(hasilPax.target[j]) }}: {{ hasilPax.capai[j] ? 'tercapai' : `belum tercapai (kurang ${rupiah(hasilPax.target[j] - hasilPax.total[j])})` }}</template><template v-else> (isi total laporan keuangan untuk cek target)</template>.</p>
+          <p v-if="sumber === 'tab' && props.hasil?.haji" class="info">{{ props.hasil.haji }}</p>
           <div v-if="hasilPax.dariHpp && ringkas.hpp.length" class="ringkas">
             <div v-for="[j, judul] in [['hpp', 'HPP'], ['pendapatan', 'Pendapatan']]" :key="j" class="tbl">
               <p class="small"><b>{{ judul }}</b></p>
