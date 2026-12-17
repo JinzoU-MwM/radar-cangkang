@@ -1132,6 +1132,90 @@ export function saranPaxSusun(pendapatan, hpp, keberangkatan, opsi = {}) {
   })
 }
 
+// Keberangkatan dari nama yang sama di pendapatan dan HPP (permintaan tim 17 Des 2026): satu mutasi HPP nama itu =
+// pax x HPP per pax (rentang dan kelipatan aturan), lalu pendapatan nama itu yang masuk pada/sesudah tanggal HPP
+// (setelah kelompok per 6 bulan untuk nama dengan banyak mutasi HPP, lihat (1) di bawah)
+// berjumlah pas pax x harga (selisih dalam aturan). HPP dulu, pendapatan sesudahnya; bulan keberangkatan = bulan
+// sesudah pendapatan terakhir. Nama dibandingkan dari dua kata pertamanya (>= 3 huruf). Tiap transaksi sekali pakai.
+export function susunNamaSama(pendapatan, hpp, opsi = {}) {
+  const o = Object.fromEntries(Object.keys(PAX).map(k => [k, opsi[k] === '' || opsi[k] == null || Number.isNaN(Number(opsi[k])) ? PAX[k] : Number(opsi[k])]))
+  const kunci = r => { const w = String(r.nama || '').toUpperCase().replace(/[^A-Z ]/g, ' ').split(/\s+/).filter(x => x.length >= 3); return w.length >= 2 && !/^TANPA NAMA/.test(w.join(' ')) ? w.slice(0, 2).join(' ') : '' }
+  const kelompok = rows => { const m = new Map(); for (const r of rows || []) { const k = r.nominal > 0 && !Number.isNaN(hariKe(r.tgl)) ? kunci(r) : ''; if (k) m.set(k, [...(m.get(k) || []), r]) } return m }
+  const gp = kelompok(pendapatan), gh = kelompok(hpp)
+  const hasil = [], pakai = new Set(), pakaiH = new Set()
+  const catatanDari = (rows, nama, n) => [
+    rows.some(r => r.sendiri) ? `memakai ${rows.filter(r => r.sendiri).length} transfer dari rekening PT sendiri (${rupiah(rows.filter(r => r.sendiri).reduce((t, r) => t + r.nominal, 0))})` : '',
+    rows.some(r => kunci(r) !== nama) ? 'pendapatan dari nama lain di tanggal yang sama' : '',
+    n > (o.paxMaks || 45) ? `${n} pax, di atas maks. ${o.paxMaks || 45} pax` : '',
+  ].filter(Boolean).join('; ')
+  // (1) Nama dengan banyak mutasi HPP (>= 10): HPP dikelompokkan per 6 bulan (Jan-Jun, Jul-Des) jadi satu keberangkatan
+  // (HPP per pax = total / pax, tidak dicek kelipatannya). Pendapatan dari mutasi pada tanggal yang sama dengan mutasi HPP
+  // itu: nama yang sama dulu, bila tidak pas boleh nama lain (diberi catatan). Paling banyak 120 pax.
+  for (const [nama, hs] of gh) {
+    if (hs.length < 10) continue
+    for (const paruh of [0, 1]) {
+      const g = hs.filter(r => (Number(String(r.tgl).slice(3, 5)) > 6) === !!paruh && !pakaiH.has(r))
+      if (!g.length) continue
+      const T = g.reduce((t, r) => t + r.nominal, 0), tg = new Set(g.map(r => r.tgl))
+      const semua = (pendapatan || []).filter(r => r.nominal > 0 && tg.has(r.tgl) && !pakai.has(r))
+      let dapat = null
+      for (const kolam of [semua.filter(r => kunci(r) === nama), semua]) {
+        if (!kolam.length || dapat) continue
+        const j = jangkauan(kolam, [1000], 120 * o.hargaMaks, undefined, true)
+        for (let n = 1; n <= 120 && !dapat; n++) {
+          const k = T / n
+          if (k < o.hppMin || k > o.hppMaks) continue
+          for (let h = Math.ceil(o.hargaMin / o.kelipatanHarga) * o.kelipatanHarga; h <= o.hargaMaks && !dapat; h += o.kelipatanHarga)
+            if (h - k >= o.selisih && h - k <= (o.selisihMaks || Infinity) && j.ada(n * h)) dapat = { n, h, k, rows: j.ambil(n * h) }
+        }
+      }
+      if (!dapat) continue
+      for (const r of dapat.rows) pakai.add(r)
+      for (const r of g) pakaiH.add(r)
+      const rows = [...dapat.rows].sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl)), hppUrut = [...g].sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl))
+      const bulan = Math.max(...[...rows, ...hppUrut].map(r => bulanKe(r.tgl))) + 1
+      hasil.push({ bulan, kunci: `nama-${hasil.length}`, nama: namaBulan(bulan), jenis: 'umroh', agen: `${nama} (HPP ${paruh ? 'Jul–Des' : 'Jan–Jun'})`, namaSama: true,
+        pax: dapat.n, harga: dapat.h, hppPax: Math.round(dapat.k), totalPendapatan: dapat.n * dapat.h, totalHpp: T, pendapatan: rows, hpp: hppUrut, catatan: catatanDari(rows, nama, dapat.n) })
+    }
+  }
+  // (2) Satu mutasi HPP nama itu, pendapatan nama itu pada/sesudah tanggal HPP.
+  for (const [nama, hs] of gh) {
+    if (!gp.has(nama)) continue
+    const ps = gp.get(nama)
+    for (const x of [...hs].filter(r => !pakaiH.has(r)).sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl))) {
+      let dapat = null
+      for (let n = o.paxMaks || 45; n >= Math.max(1, o.paxMin) && !dapat; n--) {
+        const k = x.nominal / n
+        if (k < o.hppMin || k > o.hppMaks || k % o.kelipatanHpp) continue
+        const kolam = ps.filter(r => !pakai.has(r) && hariKe(r.tgl) >= hariKe(x.tgl))
+        if (!kolam.length) break
+        for (let h = Math.ceil(o.hargaMin / o.kelipatanHarga) * o.kelipatanHarga; h <= o.hargaMaks && !dapat; h += o.kelipatanHarga) {
+          if (h - k < o.selisih || h - k > (o.selisihMaks || Infinity)) continue
+          const j = jangkauan(kolam, [1000], n * h, undefined, true)
+          if (j.ada(n * h)) dapat = { n, h, k, rows: j.ambil(n * h) }
+        }
+      }
+      if (!dapat) continue
+      for (const r of dapat.rows) pakai.add(r)
+      pakaiH.add(x)
+      const rows = [...dapat.rows].sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl))
+      const bulan = bulanKe(rows[rows.length - 1].tgl) + 1
+      hasil.push({ bulan, kunci: `nama-${hasil.length}`, nama: namaBulan(bulan), jenis: 'umroh', agen: `${nama} (nama sama)`, namaSama: true,
+        pax: dapat.n, harga: dapat.h, hppPax: dapat.k, totalPendapatan: dapat.n * dapat.h, totalHpp: x.nominal, pendapatan: rows, hpp: [x], catatan: catatanDari(rows, nama, dapat.n) })
+    }
+  }
+  return hasil
+}
+// Gabungkan keberangkatan nama sama ke hasil susun: urut bulan, nomor per bulan, total dan capaian dihitung ulang.
+export function gabungNamaSama(hasil, ns) {
+  if (!ns?.length) return hasil
+  const keberangkatan = [...ns, ...hasil.keberangkatan].sort((a, b) => a.bulan - b.bulan)
+  for (const k of keberangkatan) { const sama = keberangkatan.filter(x => x.bulan === k.bulan); k.nama = sama.length > 1 ? `${namaBulan(k.bulan)} (${sama.indexOf(k) + 1})` : (k.tanggal ? k.nama : namaBulan(k.bulan)) }
+  const total = { pendapatan: keberangkatan.reduce((t, x) => t + x.totalPendapatan, 0), hpp: keberangkatan.reduce((t, x) => t + x.totalHpp, 0) }
+  const t = hasil.target || {}
+  return { ...hasil, keberangkatan, total, capai: { pendapatan: t.pendapatan > 0 ? total.pendapatan >= t.pendapatan : null, hpp: t.hpp > 0 ? total.hpp >= t.hpp : null } }
+}
+
 export function susunPax(pendapatan, hpp, opsi = {}) {
   const o = Object.fromEntries(Object.keys(PAX).map(k => [k, opsi[k] === '' || opsi[k] == null || Number.isNaN(Number(opsi[k])) ? PAX[k] : Number(opsi[k])]))
   // hanyaHpp: keberangkatan disusun dari HPP saja (pax x HPP per pax); pendapatan dicocokkan belakangan.
