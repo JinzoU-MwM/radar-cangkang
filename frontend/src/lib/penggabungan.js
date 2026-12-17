@@ -1080,6 +1080,58 @@ export function satukanNama(rows, maks = SATU_NAMA_MAKS, jendela = Infinity, ptL
   }
   return lepas
 }
+// Semua jumlah (kelipatan Rp1.000, paling besar batas) yang bisa dibentuk dari sebagian transaksi: bitset tanpa batas
+// banyak transaksi (berbeda dengan jangkauan, yang hanya memakai transaksi terbesar). Hasil { ada(n) }.
+function jumlahTerjangkau(rows, batas) {
+  const cap = Math.floor(batas / 1000), W = (cap >> 5) + 1, bit = new Uint32Array(W)
+  bit[0] = 1
+  let tinggi = 0
+  for (const r of rows) {
+    const x = Math.round(r.nominal) % 1000 === 0 ? Math.round(r.nominal) / 1000 : 0
+    if (!x || x > cap) continue
+    const q = x >> 5, sh = x & 31, atas = Math.min(cap, tinggi + x) >> 5
+    for (let k = atas; k >= q; k--) {
+      const v = sh ? ((bit[k - q] << sh) | (k - q > 0 ? bit[k - q - 1] >>> (32 - sh) : 0)) : bit[k - q]
+      bit[k] |= v
+    }
+    tinggi = Math.min(cap, tinggi + x)
+  }
+  return { ada: n => { const s = n / 1000; return Number.isInteger(s) && s > 0 && s <= cap && ((bit[s >> 5] >>> (s & 31)) & 1) === 1 } }
+}
+// Saran jamaah Versi 2 (aturan susun per pax, 17 Des 2026): per keberangkatan, jumlah pax (paxMin..paxMaks) yang punya
+// pendapatan pas pax x harga dan HPP pas pax x HPP per pax (selisih dalam aturan), dari transaksi yang boleh untuk
+// bulan itu (dibayar sebelumnya, pelunasan satu nama s.d. tgl HARI_AWAL) dan tidak dipakai keberangkatan lain.
+// Jumlah pax hasil susun selalu termasuk. Hasil per keberangkatan { bisa, danaP, danaH } atau null (tanpa bulan).
+export function saranPaxSusun(pendapatan, hpp, keberangkatan, opsi = {}) {
+  const o = Object.fromEntries(Object.keys(PAX).map(k => [k, opsi[k] === '' || opsi[k] == null || Number.isNaN(Number(opsi[k])) ? PAX[k] : Number(opsi[k])]))
+  const hanyaHpp = !!opsi.hanyaHpp
+  const P = hanyaHpp ? [] : satukanNama((pendapatan || []).filter(r => r.nominal > 0 && !Number.isNaN(bulanKe(r.tgl))))
+  const H = (hpp || []).filter(r => r.nominal > 0 && !Number.isNaN(bulanKe(r.tgl)))
+  const boleh = (r, b) => { const x = bulanKe(r.tgl); return x < b || (!!r.isi && x === b && hariBulan(r.tgl) <= HARI_AWAL) }
+  const grid = (lo, hi, step) => { const l = []; for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) l.push(v); return l }
+  const gH = grid(o.hargaMin, o.hargaMaks, o.kelipatanHarga), gK = grid(o.hppMin, o.hppMaks, o.kelipatanHpp)
+  const ks = keberangkatan || []
+  return ks.map((k, i) => {
+    const b = k.bulan
+    if (!Number.isFinite(b)) return null
+    const lainP = new Set(ks.flatMap((x, j) => (j === i ? [] : x.pendapatan || [])).map(r => r.id))
+    const lainH = new Set(ks.flatMap((x, j) => (j === i ? [] : x.hpp || [])).map(r => r.id))
+    const poolP = P.filter(r => boleh(r, b) && !(r.isi || [r]).some(x => lainP.has(x.id)))
+    const poolH = H.filter(r => boleh(r, b) && !lainH.has(r.id))
+    const danaP = poolP.reduce((t, r) => t + r.nominal, 0), danaH = poolH.reduce((t, r) => t + r.nominal, 0)
+    const maks = o.paxMaks || 45
+    const jp = hanyaHpp ? null : jumlahTerjangkau(poolP, maks * o.hargaMaks), jh = jumlahTerjangkau(poolH, maks * o.hppMaks)
+    const bisa = []
+    for (let n = Math.max(1, o.paxMin); n <= maks; n++) {
+      const kk = gK.filter(x => jh.ada(n * x))
+      if (!kk.length) continue
+      if (hanyaHpp || gH.some(h => jp.ada(n * h) && kk.some(x => x <= h - o.selisih && h - x <= (o.selisihMaks || Infinity)))) bisa.push(n)
+    }
+    if (k.pax && !bisa.includes(k.pax)) bisa.push(k.pax)
+    return { bisa: bisa.sort((x, y) => x - y), danaP, danaH }
+  })
+}
+
 export function susunPax(pendapatan, hpp, opsi = {}) {
   const o = Object.fromEntries(Object.keys(PAX).map(k => [k, opsi[k] === '' || opsi[k] == null || Number.isNaN(Number(opsi[k])) ? PAX[k] : Number(opsi[k])]))
   // hanyaHpp: keberangkatan disusun dari HPP saja (pax x HPP per pax); pendapatan dicocokkan belakangan.
