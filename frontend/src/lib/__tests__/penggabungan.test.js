@@ -547,3 +547,14 @@ describe('nama mirip pendapatan (17 Des 2026)', () => {
     expect(isi).toEqual(expect.arrayContaining([[1, 2], [3, 4]]))
   })
 })
+
+describe('nama semu HPP seperti tanpa nama (17 Des 2026)', () => {
+  it('IDR, PRMA TRANSF, kode transfer, HOUSE CHEQUE di HPP digabung per bulan; nama orang tidak', async () => {
+    const { satukanHpp } = await import('../penggabungan.js')
+    const H = ['IDR', 'PELUNASAN K', 'PRMA TRANSF', 'MFDT\\BNK INTERNASIONAL', '873551 Transfer Fee 202407281007664600991', 'HOUSE CHEQUE DEPOSIT D']
+      .map((nama, i) => ({ id: i, tgl: `0${i + 1}/03/2024`, nominal: 1e6, nama }))
+    const u = satukanHpp([...H, { id: 9, tgl: '09/03/2024', nominal: 1e6, nama: 'HIJRAH K' }])
+    expect(u.find(r => r.isi).isi.map(r => r.id)).toEqual([0, 1, 2, 3, 4, 5])
+    expect(u.filter(r => !r.isi).map(r => r.id)).toEqual([9])
+  })
+})

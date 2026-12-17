@@ -1092,17 +1092,22 @@ export function satukanNama(rows, maks = SATU_NAMA_MAKS, jendela = Infinity, ptL
 // Bukan nama orang: tanpa nama, kode transfer ATM ("ATMB CREDT"). Kode bank SWIFT ("BMRIIDJA", "D CENAIDJA") dan
 // rekening PT ("PTKRISMAMAKK") juga bukan nama, tetapi transfernya tidak digabung (penerima berbeda-beda).
 // "BSI 10 K" (Trf Bersama to BSI) juga bukan nama: hanya nama bank dan nomor.
-const semuNama = n => /^\(?\s*tanpa\s*nama/i.test(n) || /^ATM\w*\s+(CRE?DI?T|TRF|TRANSFER)\b/i.test(n) || /^(BSI|BCA|BRI|BNI|BTN|MANDIRI|MUAMALAT|BANK)(\s+\d+)?(\s+K)?$/i.test(n)
+// Nama semu lain (17 Des 2026): sesudah kata sistem/bank dan angka dibuang tidak tersisa kata 3 huruf, mis. "IDR",
+// "PELUNASAN K", "PRMA TRANSF", "MFDT\BNK INTERNASIONAL", "873551 Transfer Fee ...", "HOUSE CHEQUE DEPOSIT D".
+const KATA_SEMU = new Set(['K', 'D', 'IDR', 'PRMA', 'TRANSF', 'TRANSFER', 'TRF', 'FEE', 'MFDT', 'BNK', 'BANK', 'INTERNASIONAL', 'HOUSE', 'CHEQUE', 'DEPOSIT', 'SETORAN', 'TUNAI', 'KLIRING', 'LAINNYA', 'PELUNASAN', 'DP', 'UMROH', 'UMRAH', 'BYR', 'BAYAR', 'CREDT', 'CREDIT', 'ATMB'])
+// Aturan kata semu hanya untuk HPP: di pendapatan PT Adam menggabungkannya per bulan menurunkan sampel 14,8 M -> 10,9 M.
+const semuNama = (n, hpp = false) => /^\(?\s*tanpa\s*nama/i.test(n) || /^ATM\w*\s+(CRE?DI?T|TRF|TRANSFER)\b/i.test(n) || /^(BSI|BCA|BRI|BNI|BTN|MANDIRI|MUAMALAT|BANK)(\s+\d+)?(\s+K)?$/i.test(n)
+  || (hpp && !n.toUpperCase().split(/[^A-Z0-9]+/).some(w => w.length >= 3 && !/\d/.test(w) && !KATA_SEMU.has(w)))
 const kodeLepas = n => /^PT[A-Z]{4}/i.test(n) || /^(D\s+)?[A-Z]{4}ID[A-Z0-9]{2}\b/.test(n)
-const tanpaNama = r => { const n = String(r.nama || '').trim(); return semuNama(n) || kodeLepas(n) }
+const tanpaNama = r => { const n = String(r.nama || '').trim(); return semuNama(n, true) || kodeLepas(n) }
 // Kelompok per nama (nama mirip digabung); tanpa nama digabung per bulan; kode bank, rekening PT, dan transfer dari
 // rekening PT sendiri (r.sendiri) tidak digabung (lepas).
-function kelompokHpp(rows) {
+function kelompokHpp(rows, hpp = true) {
   const kunciDari = kelompokNamaMirip(rows), g = new Map(), lepas = []
   for (const r of rows) {
     const n = String(r.nama || '').trim(), k = kunciDari(r)
     if (kodeLepas(n) || r.sendiri) lepas.push(r)
-    else if (k === '(tanpa nama)' || semuNama(n)) g.set(`#tanpa nama ${bulanKe(r.tgl)}`, [...(g.get(`#tanpa nama ${bulanKe(r.tgl)}`) || []), r])
+    else if (k === '(tanpa nama)' || semuNama(n, hpp)) g.set(`#tanpa nama ${bulanKe(r.tgl)}`, [...(g.get(`#tanpa nama ${bulanKe(r.tgl)}`) || []), r])
     else g.set(k, [...(g.get(k) || []), r])
   }
   for (const [k, isi] of g) g.set(k, [...isi].sort((x, y) => hariKe(x.tgl) - hariKe(y.tgl)))
@@ -1227,7 +1232,7 @@ export function bukaSatuan(hasil) {
 // terpecah dua warna): nama dengan paling banyak 12 pembayaran satu unit, lebih banyak per bulan; tanpa nama ("(tanpa
 // nama)", "ATMB CREDT") per bulan. Transfer dari rekening PT sendiri dan kode bank tidak digabung. Id unit "p<n>".
 export function satukanPendapatan(P) {
-  const { g, lepas } = kelompokHpp((P || []).filter(r => r.nominal > 0 && Number.isFinite(bulanKe(r.tgl))))
+  const { g, lepas } = kelompokHpp((P || []).filter(r => r.nominal > 0 && Number.isFinite(bulanKe(r.tgl))), false)
   const hasil = [...lepas]
   let n = 0
   const unit = isi => (isi.length < 2 ? isi[0] : { ...isi[isi.length - 1], nominal: isi.reduce((t, r) => t + r.nominal, 0), isi, id: `p${n++}` })
