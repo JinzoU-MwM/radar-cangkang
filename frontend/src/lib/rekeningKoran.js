@@ -725,6 +725,16 @@ export function teksHaji(j) {
   return `Haji dipisahkan (tidak masuk sampel umroh): ${bagian(K, 'pendapatan')}, ${bagian(D, 'HPP')}; selisih pendapatan − HPP ${selisih < 0 ? '−' : ''}${rupiah(Math.abs(selisih))}.`
 }
 
+// Alasan target belum tercapai karena haji dipisahkan (keterangan saja, target tidak diubah): sampel umroh + haji
+// dibandingkan dengan target. haji = nominal haji di bagian itu (kredit untuk pendapatan, debit untuk HPP).
+export function alasanHaji(sampel, target, haji) {
+  if (!(haji > 0) || !(target > 0) || sampel >= target) return ''
+  const gabung = sampel + haji
+  return `Haji ${rupiah(haji)} dipisahkan dari sampel umroh; sampel umroh + haji ${rupiah(gabung)}: ${gabung >= target
+    ? 'target tercapai bila haji dihitung'
+    : `masih kurang ${rupiah(target - gabung)} walau haji dihitung`}.`
+}
+
 // Transaksi yang sama muncul di lebih dari satu berkas (periode berkas tumpang tindih): yang di berkas kemudian
 // dibuang supaya tidak terhitung dua kali. Dalam satu berkas tidak disentuh (dua transaksi sama di hari yang sama
 // bisa sah). daftar: [{ nama, trx }] → { perBerkas: [trx unik per berkas], ganda: [{ ...t, berkas, sama }] }.
