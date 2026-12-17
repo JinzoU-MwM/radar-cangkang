@@ -4,7 +4,7 @@
 // Tema mengatur warna, tata letak mengatur susunan kepala, tabel, note, total, dan hiasan; isinya sama: judul, tanggal, nomor, tagihan ke,
 // rincian, note pembayaran, sub total, diskon, total pembayaran, lalu Hormat kami.
 // Dibuat di browser dengan jsPDF; tidak ada data yang dikirim ke server.
-import { isiTemplat } from './invoiceTemplat.js'
+import { isiTemplat, singkatBank } from './invoiceTemplat.js'
 import { GAMBAR_CONTOH as G1 } from './invoiceContoh.js'
 import { GAMBAR as G2 } from './invoiceContoh2.js'
 import { GAMBAR as G3 } from './invoiceContoh3.js'
@@ -220,7 +220,7 @@ export function invoicePdf(daftar, { isian = {} } = {}, jsPDF) {
     if (t.huruf && isian.huruf?.nama === t.huruf && isian.huruf.data) {
       try { doc.addFileToVFS('templat.ttf', isian.huruf.data); doc.addFont('templat.ttf', 'templat', 'normal'); huruf = 'templat' } catch { huruf = 'helvetica' }
     }
-    daftar.forEach((inv, i) => { if (i) doc.addPage(); halamanTemplat(doc, inv, t, isian.maksHuruf, isian.tambahan, pw, ph, huruf, { rinci: !!isian.bayarRinci }) })
+    daftar.forEach((inv, i) => { if (i) doc.addPage(); halamanTemplat(doc, inv, t, isian.maksHuruf, isian.tambahan, pw, ph, huruf, { rinci: !!isian.bayarRinci, rekap: !!t.rekap }) })
     return doc
   }
   // Ukuran huruf note pembayaran disamakan di semua halaman: susun sekali tanpa disimpan untuk mencatat huruf
@@ -279,9 +279,63 @@ function halamanTemplat(doc, inv, t, maksHuruf, tambahan, pw = W, ph = H, huruf 
     else if (f.rata === 'tengah') doc.text(isi, (f.x0 + f.x1) / 2 * sx, y, { align: 'center' })
     else doc.text(isi, f.x0 * sx, y)
   }
+  if (t.rekap && opsi.rinci) rekapTemplat(doc, inv, t.rekap, sx, sy)
   HURUF = 'helvetica'
   if (t.mutasi) mutasiTemplat(doc, inv, { x0: t.mutasi.x0 * sx, x1: t.mutasi.x1 * sx, y0: t.mutasi.y0 * sy, y1: t.mutasi.y1 * sy }, maksHuruf)
   doc.setTextColor(0, 0, 0)
+}
+
+// Rekap pembayaran per mutasi rekening di dalam tabel contoh (tema PT Adam: kolom Deskripsi di bawah baris paket),
+// dipisah garis dari baris paket: judul, lalu tanggal / bank / Rp / nominal (tanggal sama digabung), lalu Total. Huruf
+// dan ukuran seperti isian contoh; bila tidak muat dibagi dua kolom, lalu dirapatkan dan dikecilkan.
+// r (pt): { x0, x1, y0 (garis pemisah), y1 (batas bawah), garis: [xa, xb], size, warnaGaris }.
+function rekapTemplat(doc, inv, r, sx, sy) {
+  const note = gabungNote(inv.bayar || []).filter(b => Number(b.nominal) > 0)
+  if (!note.length) return
+  const mm = 25.4 / 72, besar = r.size || 6.6
+  doc.setDrawColor(...(r.warnaGaris || [128, 128, 128]))
+  doc.setLineWidth(0.6 * mm)
+  doc.line(r.garis[0] * sx, r.y0 * sy, r.garis[1] * sx, r.y0 * sy)
+  doc.setTextColor(0, 0, 0)
+  doc.setFont(HURUF, 'normal')
+  const tgl = t => String(t || '').toUpperCase()
+  const total = note.reduce((s, b) => s + Number(b.nominal), 0)
+  const rp = n => Math.round(n).toLocaleString('id-ID')
+  // Susunan: 1 kolom jarak 8 pt; bila tidak muat 2 kolom; bila masih tidak muat jarak dirapatkan (paling rapat 5,5 pt) dan
+  // huruf ikut dikecilkan.
+  const atas = r.y0 + besar * 1.75, ruang = r.y1 - atas
+  let kolom = 1, jarak = 8
+  if ((note.length + 1) * jarak > ruang) kolom = 2
+  const perKol = Math.ceil(note.length / kolom)
+  if ((perKol + 1) * jarak > ruang) jarak = Math.max(5.5, ruang / (perKol + 1))
+  let ukuran = Math.min(besar, jarak * 0.82)
+  doc.setFontSize(ukuran)
+  const celah = 8, lebarKol = (r.x1 - r.x0 - (kolom - 1) * celah) / kolom
+  const lebar = (s => doc.getTextWidth(s) / sx)
+  const ukur = () => ({ wTgl: Math.max(...note.map(b => lebar(tgl(b.tanggal)))), wBank: Math.max(...note.map(b => lebar(singkatBank(b.bank)))), wRp: lebar('Rp '), wTot: lebar(rp(total)) })
+  // Tanggal, bank, "Rp", dan nominal terlebar (Total) harus muat selebar kolom: bila tidak, huruf dikecilkan secukupnya.
+  let w = ukur()
+  const perlu = () => w.wTgl + 4 + w.wBank + 4 + w.wRp + w.wTot
+  if (perlu() > lebarKol) { ukuran *= lebarKol / perlu(); doc.setFontSize(ukuran); w = ukur() }
+  const { wTgl, wBank, wRp, wTot } = w
+  // Kolom bank dan "Rp" di posisi tetap; nominal rata kanan di tepi kolom.
+  const xBank = wTgl + Math.min(6, (lebarKol - perlu()) / 2 + 4), xRp = Math.max(xBank + wBank + 4, lebarKol - wTot - wRp)
+  doc.text('REKAP PEMBAYARAN', r.x0 * sx, (r.y0 + besar * 1.5) * sy)
+  const tulis = (x, y, a, b, c) => {
+    if (a) doc.text(a, x * sx, y * sy)
+    if (b) doc.text(b, (x + xBank) * sx, y * sy)
+    doc.text('Rp', (x + xRp) * sx, y * sy)
+    doc.text(c, (x + lebarKol) * sx, y * sy, { align: 'right' })
+  }
+  note.forEach((b, i) => {
+    const x = r.x0 + Math.floor(i / perKol) * (lebarKol + celah), y = atas + ((i % perKol) + 1) * jarak - jarak * 0.25
+    tulis(x, y, tgl(b.tanggal), singkatBank(b.bank), rp(b.nominal))
+  })
+  // Total di bawah kolom terakhir, dipisah garis tipis.
+  const xT = r.x0 + (kolom - 1) * (lebarKol + celah), yT = atas + (perKol + 1) * jarak - jarak * 0.25
+  doc.setLineWidth(0.4 * mm)
+  doc.line(xT * sx, (yT - jarak * 0.72) * sy, (xT + lebarKol) * sx, (yT - jarak * 0.72) * sy)
+  tulis(xT, yT, 'TOTAL', '', rp(total))
 }
 
 // Mutasi rekening (note pembayaran, tanggal sama digabung) di kotak mm { x0, x1, y0, y1 }: judul, baris tanggal / bank

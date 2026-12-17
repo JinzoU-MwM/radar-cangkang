@@ -226,6 +226,21 @@ describe('tema unggahan bergaya label di atas isian dan baris DP', () => {
     expect(warnaTeks([150, 150, 150])).toEqual([150, 150, 150])
   })
 
+  it('PT Adam per mutasi: rekap pembayaran di kolom Deskripsi, baris pembayaran tetap per bank tanpa DP-', async () => {
+    const { readFileSync } = await import('node:fs')
+    const adam = JSON.parse(readFileSync(new URL('../../../public/tema/pt-adam.json', import.meta.url), 'utf8'))
+    expect(adam.rekap).toBeTruthy()
+    const inv = { ...INV, bayar: [{ tanggal: '8 Jan 2025', bank: 'BCA', nominal: 30e6 }, { tanggal: '11 Jan 2025', bank: 'BCA', nominal: 20e6 }] }
+    const teks = o => invoicePdf([inv], { isian: { templat: adam, bayarRinci: o } }, jsPDF).output()
+    const rinci = teks(true), total = teks(false)
+    expect(rinci).toContain('REKAP PEMBAYARAN')
+    expect(rinci).toContain('11 JAN 2025')
+    expect(rinci).toContain('BCA-IDR 08JAN-11JAN/50.000.000')
+    expect(rinci).not.toContain('DP-1')
+    expect(total).not.toContain('REKAP PEMBAYARAN')
+    expect(total).toContain('BCA-IDR 08JAN-11JAN/50.000.000')
+  })
+
   it('huruf contoh disematkan bila berkasnya diberikan', async () => {
     const { readFileSync, existsSync } = await import('node:fs')
     const adam = JSON.parse(readFileSync(new URL('../../../public/tema/pt-adam.json', import.meta.url), 'utf8'))
