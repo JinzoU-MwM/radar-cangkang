@@ -2332,7 +2332,26 @@ export function tanggalUnik(hasil) {
     ks[i] = { ...k, tanggal: t, nama: `${String(dd).padStart(2, '0')} ${BULAN[m2 - 1]} ${y2}` }
     dipakai.add(t)
   }
-  return { ...hasil, keberangkatan: ks }
+  // Keberangkatan Desember yang pembayaran terakhirnya masih sebelum akhir November dimajukan ke hari kerja terakhir
+  // November yang kosong (permintaan tim 17 Des 2026: "jika bisa akhir November"), selama November belum berisi 2
+  // keberangkatan.
+  const perBulan = t => ks.filter(k => k.tanggal && !k.tanpaPendapatan && k.tanggal.slice(3) === t).length
+  for (let i = 0; i < ks.length; i++) {
+    const k = ks[i]
+    if (!k.tanggal || k.tanpaPendapatan || k.dariRemark || k.tanggal.slice(3, 5) !== '12') continue
+    const yy = Number(k.tanggal.slice(6)), nov = `11/${yy}`
+    if (perBulan(nov) >= 2) continue
+    const b = batas(k), akhirNov = hariKe(`30/${nov}`), awalNov = hariKe(`01/${nov}`)
+    let n = null
+    for (let x = akhirNov; x >= Math.max(awalNov, b + 1) && n == null; x--) if (kerja(x) && !dipakai.has(dariHari(x))) n = x
+    if (n == null || n < akhirNov - 7) continue
+    const t = dariHari(n)
+    dipakai.delete(k.tanggal); dipakai.add(t)
+    ks[i] = { ...k, tanggal: t, bulan: k.bulan - 1, nama: `${t.slice(0, 2)} November ${yy}` }
+  }
+  // Urut menurut tanggal keberangkatan (sebelumnya urut bulan saja: 20/12 tampil sebelum 06/12).
+  const hari = k => (k.tanggal ? hariKe(k.tanggal) : Infinity)
+  return { ...hasil, keberangkatan: ks.map((k, i) => ({ k, i })).sort((x, y) => hari(x.k) - hari(y.k) || x.i - y.i).map(x => x.k) }
 }
 
 export function invoicePax(hasil) {

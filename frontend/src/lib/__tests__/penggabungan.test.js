@@ -228,8 +228,16 @@ TOTAL 963`
     const k = (kunci, tanggal, bayar) => ({ kunci, bulan: 24295, tanggal, pax: 10, hpp: [{ tgl: bayar, nominal: 1 }], pendapatan: [{ tgl: bayar, nominal: 1 }] })
     const h = tanggalUnik({ keberangkatan: [k('a', '30/08/2024', '30/07/2024'), k('b', '30/08/2024', '28/07/2024'), k('c', '30/09/2024', '01/09/2024')] })
     // Yang pembayaran terakhirnya lebih awal (b) ke awal bulan: Kamis 01/08/2024 (awal dan akhir bulan).
-    expect(h.keberangkatan.map(x => x.tanggal)).toEqual(['30/08/2024', '01/08/2024', '30/09/2024'])
-    expect(h.keberangkatan[1].nama).toBe('01 Agustus 2024')
+    expect(h.keberangkatan.map(x => x.tanggal)).toEqual(['01/08/2024', '30/08/2024', '30/09/2024'])
+    expect(h.keberangkatan[0].nama).toBe('01 Agustus 2024')
+  })
+
+  it('keberangkatan urut tanggal; Desember dimajukan ke akhir November bila bisa', () => {
+    const k = (kunci, bulan, tanggal, bayar) => ({ kunci, bulan, tanggal, pax: 10, hpp: [{ tgl: bayar, nominal: 1 }], pendapatan: [{ tgl: bayar, nominal: 1 }] })
+    // Pembayaran terakhir 29/11 dan 30/11: tidak bisa November, cukup diurutkan.
+    expect(tanggalUnik({ keberangkatan: [k('a', 24299, '20/12/2024', '29/11/2024'), k('b', 24299, '06/12/2024', '30/11/2024')] }).keberangkatan.map(x => x.tanggal)).toEqual(['06/12/2024', '20/12/2024'])
+    // Pembayaran terakhir 28/10: ke hari kerja terakhir November (Jumat 29/11/2024).
+    expect(tanggalUnik({ keberangkatan: [k('c', 24299, '06/12/2024', '28/10/2024')] }).keberangkatan.map(x => [x.tanggal, x.bulan])).toEqual([['29/11/2024', 24298]])
   })
 
   it('total pendapatan per keberangkatan harus kelipatan Rp100 ribu (bawaan)', () => {
