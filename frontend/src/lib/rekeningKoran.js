@@ -626,7 +626,7 @@ export function bankDiKet(ket, bankRek = '') {
 export const bulat = (v, kelipatan = 1_000_000) => !kelipatan || Math.abs(v % kelipatan) < 0.005
 // Kelipatan bulat untuk satu transaksi: opsi.kelipatan bila diisi, selain itu per arah (credit/debit).
 const kelipatanDi = (t, o) => o.kelipatan ?? (t.arah === 'K' ? o.bulatK : bagianTrx(t) === 'beban' ? (o.bulatB ?? o.bulatD) : o.bulatD)
-export const POLA_BULAT = [[1e9, 'miliaran (000.000.000)'], [1e6, 'jutaan (000.000)'], [1e3, 'ribuan (000)'], [0, 'tidak harus']]
+export const POLA_BULAT = [[1e9, 'miliaran (000.000.000)'], [1e6, 'jutaan (000.000)'], [1e5, 'ratusan ribu (00.000)'], [1e4, 'puluhan ribu (0.000)'], [1e3, 'ribuan (000)'], [0, 'tidak harus']]
 const namaBulat = k => POLA_BULAT.find(p => p[0] === (k || 0))?.[1] || `kelipatan ${rupiah(k)}`
 export const dikecualikan = t => KECUALI_RX.test(t.ket || '') || REFUND_RX.test(t.ket || '') || PINJAMAN_RX.test(t.ket || '') || PINJAMAN_RX.test(t.nama || '')
 // Nominal minimal: pendapatan (credit) besarK, HPP (debit) besarD; tanpa isian keduanya memakai besar.
