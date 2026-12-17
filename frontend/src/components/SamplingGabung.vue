@@ -289,7 +289,7 @@ const ATURAN_LAIN = [['hargaMin', 'Pendapatan per pax terendah'], ['hargaMaks', 
 const ATURAN_PAX = [
   { judul: 'Pendapatan', isi: [['hargaMin', 'Per pax terendah'], ['hargaMaks', 'Per pax tertinggi'], ['kelipatanHarga', 'Kelipatan (bulat)'], ['selisih', 'Selisih minimal dari HPP per pax'], ['diskonMaks', 'Diskon maksimal per keberangkatan (0 = tanpa diskon)'], ['kelipatanTotal', 'Total pendapatan per keberangkatan kelipatan (0 = bebas)']] },
   { judul: 'HPP', isi: [['hppMin', 'Per pax terendah'], ['hppMaks', 'Per pax tertinggi'], ['kelipatanHpp', 'Kelipatan (bulat)']] },
-  { judul: 'Umroh', isi: [['paxMin', 'Pax minimal per keberangkatan'], ['perBulan', 'Keberangkatan maksimal per bulan'], ['persen', 'Target sampel (%)']] },
+  { judul: 'Umroh', isi: [['paxMin', 'Pax minimal per keberangkatan'], ['paxGabung', 'Di bawah pax ini digabung dengan keberangkatan terdekat (0 = tidak)'], ['perBulan', 'Keberangkatan maksimal per bulan'], ['persen', 'Target sampel (%)']] },
 ]
 // Total laporan keuangan tanpa isian: dari tab Rekening Koran (total yang diisi di sana) atau dari Excel yang diunggah
 // (kotak PENGATURAN). Persen target dari Excel bila ada, selain itu bawaan 50%.
@@ -477,6 +477,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
               <button type="button" class="kedua" @click="unduhPax">Unduh Excel</button>
             </span>
           </div>
+          <p v-if="hasilPax.melanggar?.length" class="small err">Keberangkatan tidak dipakai karena melanggar aturan: {{ hasilPax.melanggar.map(x => `${x.tanggal || '-'} ${x.pax} pax ${rupiah(x.total)} (${x.alasan.join('; ')})`).join(' · ') }}.</p>
           <p v-if="hasilPax.tidakDipakai?.length" class="small muted">HPP tidak dipakai: {{ hasilPax.tidakDipakai.map(x => `${x.nama} ${rupiah(x.total)} (${x.alasan})`).join('; ') }}.</p>
           <p v-if="hasilPax.keberangkatan.some(k => k.tanpaPendapatan)" class="err small">Pendapatan untuk sebagian keberangkatan tidak ketemu (tidak ada pembayaran sebelum tanggalnya yang pas dengan pax x harga umroh).</p>
           <details v-if="transferSendiriPax.length" class="small err">
