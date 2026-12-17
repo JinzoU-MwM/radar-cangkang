@@ -903,7 +903,7 @@ export function lembarGabung(hasil, trx, opsi = {}) {
 // Jumlah dicari dengan subset sum per satuan (pendapatan Rp1.000, HPP Rp10.000); transaksi yang bukan kelipatan
 // satuan itu tidak dipakai.
 export const PAX = { hargaMin: 29_000_000, hargaMaks: 35_000_000, kelipatanHarga: 500_000, hppMin: 27_000_000, hppMaks: 33_000_000,
-  kelipatanHpp: 50_000, selisih: 2_000_000, selisihMaks: 3_000_000, paxMin: 10, paxMaks: 45, diskonMaks: 5_000_000, persen: 50, perBulan: 1 }
+  kelipatanHpp: 50_000, selisih: 2_000_000, selisihMaks: 3_000_000, paxMin: 10, paxMaks: 0 /* tanpa batas (batas 45 pax dihapus 17 Des 2026: PT besar seperti PT Adam tidak bisa) */, diskonMaks: 5_000_000, persen: 50, perBulan: 1 }
 export const bulanKe = t => { const m = String(t || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); return m ? +m[3] * 12 + (+m[2] - 1) : NaN }
 export const namaBulan = i => `${BULAN[i % 12]} ${Math.floor(i / 12)}`
 
@@ -1119,7 +1119,7 @@ export function saranPaxSusun(pendapatan, hpp, keberangkatan, opsi = {}) {
     const poolP = P.filter(r => boleh(r, b) && !(r.isi || [r]).some(x => lainP.has(x.id)))
     const poolH = H.filter(r => boleh(r, b) && !lainH.has(r.id))
     const danaP = poolP.reduce((t, r) => t + r.nominal, 0), danaH = poolH.reduce((t, r) => t + r.nominal, 0)
-    const maks = o.paxMaks || 45
+    const maks = o.paxMaks || 120
     const jp = hanyaHpp ? null : jumlahTerjangkau(poolP, maks * o.hargaMaks), jh = jumlahTerjangkau(poolH, maks * o.hppMaks)
     const bisa = []
     for (let n = Math.max(1, o.paxMin); n <= maks; n++) {
@@ -1146,7 +1146,7 @@ export function susunNamaSama(pendapatan, hpp, opsi = {}) {
   const catatanDari = (rows, nama, n, periode) => [
     rows.some(r => r.sendiri) ? `memakai ${rows.filter(r => r.sendiri).length} transfer dari rekening PT sendiri (${rupiah(rows.filter(r => r.sendiri).reduce((t, r) => t + r.nominal, 0))})` : '',
     rows.some(r => kunci(r) !== nama) ? `pendapatan dari nama lain di ${periode ? 'periode' : 'tanggal'} yang sama` : '',
-    n > (o.paxMaks || 45) ? `${n} pax, di atas maks. ${o.paxMaks || 45} pax` : '',
+    o.paxMaks > 0 && n > o.paxMaks ? `${n} pax, di atas maks. ${o.paxMaks} pax` : '',
   ].filter(Boolean).join('; ')
   // (1) Nama dengan banyak mutasi HPP (>= 10), per periode bulan (alur tim 17 Des 2026): HPP nama itu diurutkan tanggal;
   // periode mulai dari bulan mutasi HPP pertama yang belum terpakai. Di periode itu dicari pendapatan (nama itu dulu,
@@ -1197,7 +1197,7 @@ export function susunNamaSama(pendapatan, hpp, opsi = {}) {
     const ps = gp.get(nama)
     for (const x of [...hs].filter(r => !pakaiH.has(r)).sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl))) {
       let dapat = null
-      for (let n = o.paxMaks || 45; n >= Math.max(1, o.paxMin) && !dapat; n--) {
+      for (let n = o.paxMaks || 120; n >= Math.max(1, o.paxMin) && !dapat; n--) {
         const k = x.nominal / n
         if (k < o.hppMin || k > o.hppMaks || k % o.kelipatanHpp) continue
         const kolam = ps.filter(r => !pakai.has(r) && hariKe(r.tgl) >= hariKe(x.tgl))
@@ -1465,7 +1465,7 @@ export function lembarPax(hasil, pendapatan, hpp, opsi = {}) {
   const sP = susun(pendapatan || [], 'pendapatan', sHpp.paxSel)
   const info = [[tebal('SUSUN KEBERANGKATAN PER PAX (PENDAPATAN & HPP)')],
     [hasil.dariHpp
-      ? `Pendapatan per pax ${rupiah(o.hargaMin)}–${rupiah(o.hargaMaks)}, kelipatan ${rupiah(o.kelipatanHarga)}; margin pendapatan per pax ${rupiah(o.selisih)}–${rupiah(o.selisihMaks || 3_000_000)} di atas HPP per pax setelah diskon; diskon paling banyak ${rupiah(o.diskonMaks || 5_000_000)} per keberangkatan; HPP per pax ${rupiah(o.hppMin)}–${rupiah(o.hppMaks)}; paling banyak ${o.paxMaks || 45} pax dan 3 keberangkatan per bulan; HPP dipakai paling lama 3 bulan sebelum keberangkatan.`
+      ? `Pendapatan per pax ${rupiah(o.hargaMin)}–${rupiah(o.hargaMaks)}, kelipatan ${rupiah(o.kelipatanHarga)}; margin pendapatan per pax ${rupiah(o.selisih)}–${rupiah(o.selisihMaks || 3_000_000)} di atas HPP per pax setelah diskon; diskon paling banyak ${rupiah(o.diskonMaks || 5_000_000)} per keberangkatan; HPP per pax ${rupiah(o.hppMin)}–${rupiah(o.hppMaks)}; paling banyak ${o.paxMaks ? `${o.paxMaks} pax dan ` : ''}3 keberangkatan per bulan; HPP dipakai paling lama 3 bulan sebelum keberangkatan.`
       : `Pendapatan per pax ${rupiah(o.hargaMin)}–${rupiah(o.hargaMaks)}, kelipatan ${rupiah(o.kelipatanHarga)}; HPP per pax ${rupiah(o.hppMin)}–${rupiah(o.hppMaks)}, kelipatan ${rupiah(o.kelipatanHpp)}.`],
     [`Pendapatan per pax paling sedikit HPP per pax + ${rupiah(o.selisih)}; jumlah pax pendapatan dan HPP sama.`],
     [`Transaksi dibayar sebelum bulan keberangkatan, pembayaran satu nama di beberapa bulan masuk satu keberangkatan, dan pelunasannya boleh s.d. tanggal 15 bulan keberangkatan (berangkat akhir bulan); satu transaksi untuk satu keberangkatan; paling banyak ${o.perBulan || 1} keberangkatan per bulan, paling sedikit ${o.paxMin} pax.`],
@@ -1561,7 +1561,7 @@ export function susunDariHpp(P, H, opsi = {}) {
   // tim 14 Des 2026, contoh PT Kasab Jaya).
   // Batas pax wajar per keberangkatan dimulai dari 15% omzet LK (audit KAP: hindari 1 keberangkatan >Rp1 M pada omzet
   // Rp5 M); bila target 50% belum tercapai karena ada pembayar tunggal besar, dilonggarkan bertahap ke 18%, 22%, lalu
-  // plafon bawaan (45 pax).
+  // tanpa plafon (batas 45 pax dihapus 17 Des 2026).
   const kosong = h => h.keberangkatan.filter(k => k.tanpaPendapatan).length
   const capaiSemua = h => h.capai.pendapatan !== false && h.capai.hpp !== false
   const cobaBatas = opsiPakai => {
@@ -1631,7 +1631,7 @@ export function tempelNamaSama(keberangkatan, P, H, a, tidakDipakai = []) {
       .filter(u => dekat(u, k))
     if (!units.length) continue
     const nH = sh + jh, kel = a.kelipatanHarga || 1_000_000, dMaks = Number(a.diskonMaks) || 0
-    const j = jangkauan(units, [10_000, 1_000], (a.paxMaks || 45) * a.hargaMaks)
+    const j = jangkauan(units, [10_000, 1_000], (a.paxMaks || 120) * a.hargaMaks)
     let pilih = null
     for (let n = Math.max(k.pax, Math.ceil(nH / a.hppMaks)); n <= Math.min(a.paxMaks || Infinity, Math.floor(nH / a.hppMin)) && !pilih; n++) {
       if (Number(a.totalPendapatan) > 0 && n * a.hargaMin > Number(a.totalPendapatan) * 0.2) break
@@ -1744,7 +1744,7 @@ function susunDariHppBatas(P, H, opsi, batasNama) {
     antre.sort((x, y) => hariKe(x.rows[0].tgl) - hariKe(y.rows[0].tgl))
     let k = null, ambil = 0
     const langkah = antre.length <= 24 ? 1 : Math.ceil(antre.length / 24)
-    // Batas pax wajar mengikuti skala omzet LK (audit KAP): porsiOmzet bertahap (15% → 18% → 22% → 45 pax)
+    // Batas pax wajar mengikuti skala omzet LK (audit KAP): porsiOmzet bertahap (15% → 18% → 22% → tanpa batas)
     // agar travel omzet Rp5 M tidak menumpuk > Rp1 M di satu keberangkatan selama target 50% tetap tercapai.
     const hargaRata = (a.hargaMin + a.hargaMaks) / 2
     const porsi = Number(opsi.porsiOmzet) || 1
