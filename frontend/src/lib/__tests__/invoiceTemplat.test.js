@@ -163,9 +163,9 @@ describe('tema unggahan bergaya label di atas isian dan baris DP', () => {
     expect(tulis('isian')).toEqual(['', '', 'SAUDIA'])
     expect(tulis('kosong')).toEqual([''])
     expect(tulis('sisa')).toEqual(['-'])
-    // Tiga pembayaran di dua baris contoh: baris terakhir menjumlahkan sisanya.
-    expect(tulis('bayarKet')).toEqual(['DP-1/MANDIRI-IDR 05FEB/30.000.000', 'DP-2-3/BSI-IDR 20FEB-01MAR/63.000.000'])
-    expect(tulis('bayar')).toEqual(['30.000.000', '63.000.000'])
+    // Pembayaran cukup satu baris berisi totalnya (17 Des 2026); baris contoh lain kosong.
+    expect(tulis('bayarKet')).toEqual(['DP-1-3/MANDIRI, BSI-IDR 05FEB-01MAR/93.000.000', ''])
+    expect(tulis('bayar')).toEqual(['93.000.000', ''])
     expect(tulis('bayarKet').length).toBe(2)
     const satu = peta.filter(f => f.kunci === 'bayarKet').map(f => isiTemplat(f, { ...inv, bayar: inv.bayar.slice(0, 1), total: 30_000_000 }))
     expect(satu).toEqual(['DP-1/MANDIRI-IDR 05FEB/30.000.000', ''])
