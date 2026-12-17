@@ -434,3 +434,17 @@ describe('rekapBulanan', () => {
     ])
   })
 })
+
+describe('saranPaxSusun', () => {
+  it('pax yang punya pendapatan dan HPP pas dari transaksi sebelum bulannya, pax hasil susun selalu termasuk', async () => {
+    const { saranPaxSusun, PAX } = await import('../penggabungan.js')
+    const o = { ...PAX, paxMin: 1, paxMaks: 5, hargaMin: 30e6, hargaMaks: 30e6, hppMin: 28e6, hppMaks: 28e6, selisih: 2e6, selisihMaks: 2e6 }
+    const P = [{ id: 1, tgl: '05/01/2025', nominal: 30e6, nama: 'A' }, { id: 2, tgl: '06/01/2025', nominal: 60e6, nama: 'B' }, { id: 3, tgl: '10/02/2025', nominal: 30e6, nama: 'C' }]
+    const H = [{ id: 1, tgl: '07/01/2025', nominal: 28e6, nama: 'V' }, { id: 2, tgl: '08/01/2025', nominal: 56e6, nama: 'W' }]
+    const k = { bulan: 2025 * 12 + 1, pax: 3, pendapatan: [P[0], P[1]], hpp: H }
+    const [s] = saranPaxSusun(P, H, [k], o)
+    // Februari: pendapatan Januari 30+60 (C dibayar Februari, tidak boleh), HPP 28+56: 1, 2, 3 pax.
+    expect(s.bisa).toEqual([1, 2, 3])
+    expect(s.danaP).toBe(90e6)
+  })
+})
