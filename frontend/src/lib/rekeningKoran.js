@@ -678,14 +678,19 @@ export function alasanBuang(t, opsi = {}) {
 // dicek satu per satu dan memang tidak dicari).
 export function rincianBuang(trx, opsi = {}) {
   const o = { ...SAMPLING, ...opsi }
-  const hitung = {}, baris = []
+  const hitung = {}, baris = [], jumlah = {}, total = { K: { n: 0, nominal: 0 }, D: { n: 0, nominal: 0 } }
   for (const t of trx || []) {
     const a = alasanBuang(t, o)
     if (!a) continue
     hitung[a] = (hitung[a] || 0) + 1
+    // Total per alasan dan arah (kredit/debit) dari semua yang dibuang, termasuk yang di bawah minimal.
+    const arah = t.arah === 'K' || t.arah === 'D' ? t.arah : '?'
+    const j = jumlah[a] ||= { K: { n: 0, nominal: 0 }, D: { n: 0, nominal: 0 }, '?': { n: 0, nominal: 0 } }
+    j[arah].n++; j[arah].nominal += t.nominal || 0
+    if (total[arah]) { total[arah].n++; total[arah].nominal += t.nominal || 0 }
     if (t.nominal >= minimalDi(t, o)) baris.push({ ...t, alasanBuang: a })
   }
-  return { hitung, baris: baris.sort((x, y) => tglKunci(x.tgl).localeCompare(tglKunci(y.tgl))) }
+  return { hitung, jumlah, total, baris: baris.sort((x, y) => tglKunci(x.tgl).localeCompare(tglKunci(y.tgl))) }
 }
 
 // Transaksi yang sama muncul di lebih dari satu berkas (periode berkas tumpang tindih): yang di berkas kemudian
