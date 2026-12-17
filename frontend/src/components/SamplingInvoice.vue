@@ -138,7 +138,7 @@ function hapusKop() { isian.kop = null; isian.ruangAtas = 40 }
 
 // Tema unggahan: contoh invoice PDF (yang teksnya bisa dipilih). Tampilannya dipakai apa adanya; isian yang berubah
 // per invoice (Kepada, nomor, tanggal, keberangkatan, rincian, diskon, total) dihapus dari gambar dengan warna latar
-// di sekitarnya, lalu ditulis ulang per invoice di tempat yang sama. Disimpan di browser ini saja (localStorage).
+// di sekitarnya, lalu ditulis ulang per invoice di tempat yang sama. Disimpan di browser (localStorage) dan di server.
 const SIMPAN_TEMPLAT = 'radar.invoice.templat'
 const templatList = ref((() => { try { return JSON.parse(localStorage.getItem(SIMPAN_TEMPLAT) || '[]') } catch { return [] } })())
 // Tema unggahan tersimpan yang sudah dihapus: kembali ke tema bawaan.
@@ -163,9 +163,23 @@ watch(templatDipilih, async t => {
     simpanTemplat()
   } catch {}
 }, { immediate: true })
+// Juga disimpan di server (17 Des 2026) supaya muncul di semua browser tim; dari domain publik server menolak (hanya
+// baca), tema tetap tersimpan di browser ini.
 function simpanTemplat() {
   try { localStorage.setItem(SIMPAN_TEMPLAT, JSON.stringify(templatList.value)) } catch { templatErr.value = 'Tema dipakai, tetapi tidak tersimpan di browser (ruang penyimpanan penuh).' }
+  fetch('/api/invoice-tema', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(templatList.value) })
+    .then(r => { if (!r.ok && r.status !== 403) templatErr.value = 'Tema tersimpan di browser ini, tetapi gagal disimpan di server.' })
+    .catch(() => {})
 }
+// Tema dari server digabung dengan yang ada di browser ini (id sama: versi server).
+fetch('/api/invoice-tema').then(r => (r.ok ? r.json() : [])).then(server => {
+  if (!Array.isArray(server) || !server.length) return
+  const id = new Set(server.map(t => t.id))
+  const lokal = templatList.value.filter(t => !id.has(t.id))
+  templatList.value = [...server, ...lokal]
+  try { localStorage.setItem(SIMPAN_TEMPLAT, JSON.stringify(templatList.value)) } catch {}
+  if (lokal.length) simpanTemplat()
+}).catch(() => {})
 // Warna terbanyak (dibulatkan) di dalam kotak teks (huruf hanya sebagian kecil piksel): dipakai menutup teks lama.
 function warnaLatar(data, lebar, tinggi, x0, y0, x1, y1) {
   const hit = new Map()

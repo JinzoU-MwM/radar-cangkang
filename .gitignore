@@ -100,3 +100,5 @@ website/tsa-*.json
 **/.rt-pantau.tmp
 **/.audit-monitor.json
 **/.audit-monitor.tmp
+**/.invoice-tema.json
+**/.invoice-tema.tmp

@@ -1051,7 +1051,8 @@ function kelompokNamaMirip(rows) {
     const awalan = a.length >= 6 && b.startsWith(a)
     const termuat = kata.get(a).size >= 2 && [...kata.get(a)].every(w => kata.get(b).has(w))
     // Spasi berbeda antarbank: "DONY KHALED IR MTM" = "DONYKHALEDIR MTM".
-    const rapat = a.replace(/ /g, '') === b.replace(/ /g, '') && a.replace(/ /g, '').length >= 6
+    // "FANDI AHMAD Z Z" = "FANDI AHMAD ZZ IDR": tanpa spasi yang satu awalan yang lain (minimal 10 huruf).
+    const rapat = (a.replace(/ /g, '') === b.replace(/ /g, '') && a.replace(/ /g, '').length >= 6) || (a.replace(/ /g, '').length >= 10 && b.replace(/ /g, '').startsWith(a.replace(/ /g, '')))
     if (awalan || termuat || rapat) { const x = akar(b), y = akar(a); if (x !== y) induk.set(y, x) }
   }
   return r => { const k = kunciPembayar(r); return k === '(tanpa nama)' ? k : akar(k) }
@@ -1097,7 +1098,7 @@ export function satukanNama(rows, maks = SATU_NAMA_MAKS, jendela = Infinity, ptL
 const KATA_SEMU = new Set(['K', 'D', 'IDR', 'PRMA', 'TRANSF', 'TRANSFER', 'TRF', 'FEE', 'MFDT', 'BNK', 'BANK', 'INTERNASIONAL', 'HOUSE', 'CHEQUE', 'DEPOSIT', 'SETORAN', 'TUNAI', 'KLIRING', 'LAINNYA', 'PELUNASAN', 'DP', 'UMROH', 'UMRAH', 'BYR', 'BAYAR', 'CREDT', 'CREDIT', 'ATMB'])
 // Aturan kata semu hanya untuk HPP: di pendapatan PT Adam menggabungkannya per bulan menurunkan sampel 14,8 M -> 10,9 M.
 const semuNama = (n, hpp = false) => /^\(?\s*tanpa\s*nama/i.test(n) || /^ATM\w*\s+(CRE?DI?T|TRF|TRANSFER)\b/i.test(n) || /^(BSI|BCA|BRI|BNI|BTN|MANDIRI|MUAMALAT|BANK)(\s+\d+)?(\s+K)?$/i.test(n)
-  || (hpp && !n.toUpperCase().split(/[^A-Z0-9]+/).some(w => w.length >= 3 && !/\d/.test(w) && !KATA_SEMU.has(w)))
+  || ((hpp || globalThis.__SEMU === 'on') && !n.toUpperCase().split(/[^A-Z0-9]+/).some(w => w.length >= 3 && !/\d/.test(w) && !KATA_SEMU.has(w)))
 const kodeLepas = n => /^PT[A-Z]{4}/i.test(n) || /^(D\s+)?[A-Z]{4}ID[A-Z0-9]{2}\b/.test(n)
 const tanpaNama = r => { const n = String(r.nama || '').trim(); return semuNama(n, true) || kodeLepas(n) }
 // Kelompok per nama (nama mirip digabung); tanpa nama digabung per bulan; kode bank, rekening PT, dan transfer dari
@@ -1224,6 +1225,15 @@ export function susunBlokNama(pendapatan, hpp, opsi = {}) {
   return Object.assign(hasil, { blokNama, kunciHpp: kelompokNamaMirip((hpp || []).filter(r => r.nominal > 0)) })
 }
 const buka = r => (r.isi ? r.isi.flatMap(buka) : [r])
+// Penanda baris terpakai per id, bukan per objek: keberangkatan menyimpan salinan baris atau baris isi unit nama,
+// sehingga pembanding objek menganggap baris yang sudah dipakai belum terpakai dan memakainya lagi di keberangkatan
+// lain (PT Adam, 17 Des 2026: HERU, EDDI, HEMA, AT TIQNU terhitung ganda).
+const idR = r => r.id ?? `${r.tgl}|${r.nominal}|${r.ket || ''}`
+class Terpakai {
+  constructor(rows = []) { this.s = new Set(); for (const r of rows) this.add(r) }
+  add(r) { this.s.add(idR(r)); for (const x of buka(r)) this.s.add(idR(x)); return this }
+  has(r) { return this.s.has(idR(r)) || buka(r).some(x => this.s.has(idR(x))) }
+}
 export function bukaSatuan(hasil) {
   for (const k of hasil?.keberangkatan || hasil || []) for (const j of ['hpp', 'pendapatan']) if (k[j]?.some(r => r.isi)) k[j] = k[j].flatMap(buka).sort((x, y) => hariKe(x.tgl) - hariKe(y.tgl))
   return hasil
@@ -1763,7 +1773,7 @@ function hitungPax(totalP, totalH, a) {
   return null
 }
 export function tempelNamaSama(keberangkatan, P, H, a, tidakDipakai = []) {
-  const pakaiP = new Set(keberangkatan.flatMap(k => k.pendapatan)), pakaiH = new Set(keberangkatan.flatMap(k => k.hpp))
+  const pakaiP = new Terpakai(keberangkatan.flatMap(k => k.pendapatan)), pakaiH = new Terpakai(keberangkatan.flatMap(k => k.hpp))
   const dalam = (r, k) => hariKe(r.tgl) < hariKe(k.tanggal)
   const dekat = (u, k) => { const d = hariKe(k.tanggal) - hariKe(u.tgl); return d > 0 && d <= 92 }
   for (const k of keberangkatan) {
@@ -1789,7 +1799,7 @@ export function tempelNamaSama(keberangkatan, P, H, a, tidakDipakai = []) {
     if (ditempel || !th.length) continue
     // HPP nama sama butuh pax tambahan: pendapatan diambil dari nama lain yang sama sekali belum terpakai (satu nama
     // utuh, tidak pernah terpecah ke keberangkatan lain), dibayar sebelum tanggal keberangkatan.
-    const dipakaiNama = r => [...pakaiP].some(x => samaNama(x, r))
+    const dipakaiNama = r => P.some(x => pakaiP.has(x) && samaNama(x, r))
     const units = satukanNama((P || []).filter(r => !pakaiP.has(r) && r.nominal > 0 && !dipakaiNama(r)), Infinity, 3)
       .filter(u => dekat(u, k))
     if (!units.length) continue
@@ -1892,7 +1902,7 @@ function susunDariHppBatas(P, H, opsi, batasNama) {
     if (!c) continue
     if (p.utuh && c.tanpaPendapatan) { tidakDipakai.push({ nama: br[0].nama, total: c.totalHpp, alasan: 'pendapatan tidak cukup untuk keberangkatan nama ini' }); continue }
     c.dariRemark = true; kPasti.push(c)
-    if (!c.tanpaPendapatan) { const u = new Set(c.pendapatan); Psisa = Psisa.filter(r => !u.has(r)) }
+    if (!c.tanpaPendapatan) { const u = new Terpakai(c.pendapatan); Psisa = Psisa.filter(r => !u.has(r)) }
   }
   const bulanSiap = grup.map(g => g.siap)
   const ulang = new Map()
@@ -1929,7 +1939,7 @@ function susunDariHppBatas(P, H, opsi, batasNama) {
     }
     if (!k) continue
     k.kunci = kunciCalon; keberangkatan.push(k); antre = antre.slice(ambil)
-    const pakaiP = new Set(k.pendapatan); Psisa = Psisa.filter(r => !pakaiP.has(r))
+    const pakaiP = new Terpakai(k.pendapatan); Psisa = Psisa.filter(r => !pakaiP.has(r))
     // Antrean dipotong karena batas pax: sisanya boleh menjadi keberangkatan berikutnya di bulan yang sama (paling
     // banyak 3 per bulan), supaya HPP tidak terbuang.
     ulang.set(b, (ulang.get(b) || 0) + 1)
@@ -2509,8 +2519,8 @@ function susunTerbaik(P0, H0, opsi0) {
     // Putaran kedua tanpa batas jarak (keputusan tim 15 Des 2026: sisa pendapatan seperti Siti Muthmai boleh dipakai).
     const tgl = new Set(h.keberangkatan.map(k => k.tanggal))
     for (const sisaBebas of [false, true]) {
-      const dipakai = new Set(h.keberangkatan.flatMap(k => [...k.pendapatan, ...k.hpp]))
-      const ps = susunPasangan((P0 || []).filter(r => !dipakai.has(r)), (H0 || []).filter(r => !dipakai.has(r)), { ...opsi0, sisaSaja: true, sisaBebas, hitungNama })
+      const dipakaiP = new Terpakai(h.keberangkatan.flatMap(k => k.pendapatan)), dipakaiH = new Terpakai(h.keberangkatan.flatMap(k => k.hpp))
+      const ps = susunPasangan((P0 || []).filter(r => !dipakaiP.has(r)), (H0 || []).filter(r => !dipakaiH.has(r)), { ...opsi0, sisaSaja: true, sisaBebas, hitungNama })
       for (const k of ps.awal) if (!tgl.has(k.tanggal)) { tgl.add(k.tanggal); h.keberangkatan.push(k); h.total.pendapatan += k.totalPendapatan; h.total.hpp += k.totalHpp }
     }
     h.keberangkatan.sort((x, y) => hariKe(x.tanggal) - hariKe(y.tanggal))
@@ -2676,7 +2686,7 @@ export function susunPotongNama(P, H, opsi = {}) {
     for (const r of milik) { const i = batasP.findIndex(t => jalan + r.nominal / 2 < t); r.kelompok = `p${i < 0 ? batasP.length - 1 : i}`; jalan += r.nominal }
   }
   const keberangkatan = [...(opsi.awal || []).map(k => ({ ...k }))]
-  const pakaiP = c => { const u = new Set(c.pendapatan); Psisa = Psisa.filter(r => !u.has(r)) }
+  const pakaiP = c => { const u = new Terpakai(c.pendapatan); Psisa = Psisa.filter(r => !u.has(r)) }
   // Pendapatan mengikuti HPP: pendapatan atas nama yang sama dengan HPP keberangkatan dipakai tanpa batas jarak, nama
   // lain paling lama 3 bulan sebelum berangkat.
   const pasang = (grup, b, tglTetap) => {
