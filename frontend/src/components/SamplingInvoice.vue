@@ -142,13 +142,20 @@ function hapusKop() { isian.kop = null; isian.ruangAtas = 40 }
 const SIMPAN_TEMPLAT = 'radar.invoice.templat'
 const templatList = ref((() => { try { return JSON.parse(localStorage.getItem(SIMPAN_TEMPLAT) || '[]') } catch { return [] } })())
 // Tema unggahan tersimpan yang sudah dihapus: kembali ke tema bawaan.
-if (String(isian.tema).startsWith('u:') && !templatList.value.some(t => 'u:' + t.id === isian.tema)) isian.tema = 'teal'
+if (String(isian.tema).startsWith('u:') && !String(isian.tema).startsWith('u:bawaan-') && !templatList.value.some(t => 'u:' + t.id === isian.tema)) isian.tema = 'teal'
+// Tema bawaan (17 Des 2026): contoh invoice PT Adam (2024 UMRAH REG 04 NOV 9D WILLY LUQMANULLAHIM) yang sudah dipetakan,
+// disertakan di aplikasi (public/tema/), selalu ada dan tidak bisa dihapus; tidak disimpan ke browser maupun server.
+const TEMA_BAWAAN = ['tema/pt-adam.json']
+const temaBawaan = ref([])
+Promise.all(TEMA_BAWAAN.map(f => fetch(import.meta.env.BASE_URL + f).then(r => (r.ok ? r.json() : null)).catch(() => null)))
+  .then(list => { temaBawaan.value = list.filter(Boolean) })
+const semuaTemplat = computed(() => [...temaBawaan.value, ...templatList.value.filter(t => !t.bawaan)])
 const templatErr = ref(''), templatProses = ref(false)
-const templatDipilih = computed(() => String(isian.tema).startsWith('u:') ? templatList.value.find(t => 'u:' + t.id === isian.tema) || null : null)
+const templatDipilih = computed(() => String(isian.tema).startsWith('u:') ? semuaTemplat.value.find(t => 'u:' + t.id === isian.tema) || null : null)
 const namaTema = i => templatDipilih.value ? templatDipilih.value.nama : temaUntuk(isian.tema, i).nama
 // Tema unggahan lama (sebelum ada tepi sel): tepi kanan sel dibaca dari gambarnya sekali, lalu disimpan.
 watch(templatDipilih, async t => {
-  if (!t || t.tepi) return
+  if (!t || t.tepi || t.bawaan) return
   try {
     const img = new Image()
     await new Promise((ok, gagal) => { img.onload = ok; img.onerror = gagal; img.src = t.data })
@@ -293,7 +300,7 @@ async function unggahTemplat(e) {
 }
 function hapusTemplat() {
   const t = templatDipilih.value
-  if (!t) return
+  if (!t || t.bawaan) return
   templatList.value = templatList.value.filter(x => x.id !== t.id)
   simpanTemplat()
   isian.tema = 'teal'
@@ -439,18 +446,19 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
                 <option v-for="t in TEMA" :key="t.k" :value="t.k">{{ t.nama }}</option>
                 <option value="acak">berbeda tiap invoice</option>
               </optgroup>
-              <optgroup v-if="templatList.length" label="Tema unggahan">
-                <option v-for="t in templatList" :key="t.id" :value="'u:' + t.id">{{ t.nama }}</option>
+              <optgroup v-if="semuaTemplat.length" label="Tema contoh invoice">
+                <option v-for="t in semuaTemplat" :key="t.id" :value="'u:' + t.id">{{ t.nama }}</option>
               </optgroup>
             </select>
           </label>
           <label>Unggah tema (contoh invoice PDF)
             <input type="file" accept="application/pdf,.pdf" @change="unggahTemplat">
             <span v-if="templatProses" class="small muted">membaca contoh…</span>
-            <span v-else-if="templatDipilih" class="kop"><img :src="templatDipilih.data" alt="Tema unggahan"> <span class="small muted">{{ templatDipilih.bidang.length }} isian</span> <button type="button" class="link" @click="hapusTemplat">hapus tema</button></span>
+            <span v-else-if="templatDipilih" class="kop"><img :src="templatDipilih.data" alt="Tema unggahan"> <span class="small muted">{{ templatDipilih.bidang.length }} isian</span> <button v-if="!templatDipilih.bawaan" type="button" class="link" @click="hapusTemplat">hapus tema</button></span>
           </label>
           <label>Template
-            <select v-model="isian.tata" :disabled="!!templatDipilih">
+            <span v-if="templatDipilih" class="small muted">Mengikuti tema {{ templatDipilih.nama }}</span>
+            <select v-else v-model="isian.tata">
               <option v-for="t in TATA" :key="t.k" :value="t.k">{{ t.nama }}{{ ptLain(t.k).length ? ' · dipakai ' + ptLain(t.k).join(', ') : '' }}</option>
               <option value="acak">berbeda tiap invoice</option>
             </select>
