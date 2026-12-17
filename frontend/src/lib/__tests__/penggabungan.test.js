@@ -433,6 +433,12 @@ describe('paxCocok dan transfer rekening sendiri', () => {
     expect(paxCocok(trx, rekap, o, 0, saranJamaah(trx, rekap, o)[0])).toEqual([1, 2, 3])
     expect(teksRentang([1, 2, 3, 6, 8, 9])).toBe('1–3, 6, 8–9')
   })
+  it('transfer ke Koperasi Jasa Amphuri dibuang sebagai haji', async () => {
+    const { alasanBuang } = await import('../rekeningKoran.js')
+    const t = { tgl: '19/04/2024', ket: 'MCM InhouseTrf KE KOPERASI JASA AMPHURI BANGKIT MELAYAN Transfer Fee', nominal: 3_179_098_500, arah: 'D' }
+    expect(alasanBuang(t, {})).toBe('haji')
+    expect(trxDariExcel([{ sheet: 'HPP BSI', data: [['Tanggal', 'Remark', 'Debit', 'Nama'], ['19/04/2024', t.ket, t.nominal, 'KOPERASI JASA AMPHURI BANGKIT MELAYAN']] }], 'hpp')).toEqual([])
+  })
   it('transfer dari dan ke rekening PT sendiri dibuang seperti pindah buku', async () => {
     const { alasanBuang, cocokNamaPt, saringSampling } = await import('../rekeningKoran.js')
     const o = { namaPt: 'PT Adam Internasional Tur Dan Travel', dari: '2024-01-01', sampai: '2024-12-31' }
