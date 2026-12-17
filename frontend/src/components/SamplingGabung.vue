@@ -7,7 +7,7 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { namaUnduhan } from '../lib/daftarBerkas.js'
 import { AKSEN_TERIMA, bacaSheetExcel } from '../lib/bacaBerkas.js'
 import { cocokNamaPt, rupiah, xlsxDariLembar, WARNA_XL, bacaCsv, parseAngka, SAMPLING, POLA_BULAT } from '../lib/rekeningKoran.js'
-import { ringkasKeberangkatan, saranJamaah, paxCocok, teksRentang, GABUNG, invoiceGabung, namaGrup, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, bacaRekap, totalRekap, teksDariTabel, teksDariPdf, trxDariExcel, trxDariHasil, JENIS, PAX, PAX_JENIS, JENIS_PAX, namaHpp, susunPax, lembarPax, invoicePax, lapkeuDariExcel, daftarBank, gabungKeberangkatan, cocokkanHpp, keteranganHpp, lembarGabung, warnaKeberangkatan, keteranganStatus, tanggalNama, STATUS, kelompokKurang, cobaPilih, cekTransferSendiri } from '../lib/penggabungan.js'
+import { ringkasKeberangkatan, tanggalPasti, saranJamaah, paxCocok, teksRentang, GABUNG, invoiceGabung, namaGrup, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, bacaRekap, totalRekap, teksDariTabel, teksDariPdf, trxDariExcel, trxDariHasil, JENIS, PAX, PAX_JENIS, JENIS_PAX, namaHpp, susunPax, lembarPax, invoicePax, lapkeuDariExcel, daftarBank, gabungKeberangkatan, cocokkanHpp, keteranganHpp, lembarGabung, warnaKeberangkatan, keteranganStatus, tanggalNama, STATUS, kelompokKurang, cobaPilih, cekTransferSendiri } from '../lib/penggabungan.js'
 
 // nama: nama tab (Pendapatan atau HPP), dipakai untuk nama berkas unduhan.
 const props = defineProps({ hasil: { type: Object, default: null }, nama: { type: String, default: 'Pendapatan' }, namaPt: { type: String, default: '' } })
@@ -179,7 +179,6 @@ const saran = computed(() => saranJamaah(trxPakai.value, rekap.value, aturan))
 // Jamaah yang pasti cocok per baris: dicoba dengan pencocokan yang sama (paxCocok). Dihitung bertahap per baris sesudah
 // isian berhenti diubah, supaya halaman tidak membeku.
 const bisaPax = ref([])
-let urutanHitung = 0
 const luarSaran = i => { const b = bisaPax.value[i], p = Number(rekap.value[i]?.pax) || 0; return Array.isArray(b) && p > 0 && !b.includes(p) }
 const totalPax = computed(() => rekap.value.filter(k => k.pakai).reduce((s, k) => s + (Number(k.pax) || 0), 0))
 const totalSemua = computed(() => rekap.value.reduce((s, k) => s + (Number(k.pax) || 0), 0))
@@ -209,26 +208,30 @@ const pakaiBulatH = ref(false), kelipatanH = ref(1_000)
 const POLA_WAJIB = POLA_BULAT.filter(([v]) => v > 0)
 const trxPakai = computed(() => saringTrx(trx.value, { minimal: pakaiMinimal.value ? parseAngka(minimalTeks.value) || 0 : 0, kelipatan: pakaiBulat.value ? kelipatan.value : 0, satuNama: pendSatuNama.value }))
 // HPP versi 1: tiap keberangkatan yang pendapatannya cocok dicarikan HPP dengan aturan per pax versi 2 (cocokkanHpp).
-// Dihitung di Web Worker (paxCocok.worker.js); isian berubah = pekerja lama dihentikan dan dimulai ulang.
-let pekerjaSaran = null
-const hentikanSaran = () => { pekerjaSaran?.terminate(); pekerjaSaran = null }
-onBeforeUnmount(hentikanSaran)
-watch(() => [trxPakai.value, JSON.stringify(rekap.value), JSON.stringify(aturanPakai.value), saran.value], () => {
-  const nomor = ++urutanHitung
-  hentikanSaran()
-  bisaPax.value = rekap.value.map(() => undefined)
-  setTimeout(() => {
-    if (nomor !== urutanHitung || !rekap.value.length || !trxPakai.value.length) return
-    const w = new Worker(new URL('../lib/paxCocok.worker.js', import.meta.url), { type: 'module' })
-    pekerjaSaran = w
-    w.onmessage = e => {
-      if (w !== pekerjaSaran) return
-      if (e.data.selesai) { hentikanSaran(); return }
-      bisaPax.value[e.data.i] = e.data.hasil
-    }
-    w.postMessage(JSON.parse(JSON.stringify({ trx: trxPakai.value, rekap: rekap.value, opsi: aturanPakai.value, saran: saran.value })))
-  }, 400)
-}, { immediate: true })
+// Dihitung di Web Worker (paxCocok.worker.js); isian berubah = pekerja lama dihentikan dan dimulai ulang. Dipakai
+// tabel rekap (versi 1) dan tabel susun per pax (versi 2): daftar() = [{ tgl, pax, pakai }], hasil ke tujuan (ref).
+function pantauSaran(daftar, saranDaftar, tujuan) {
+  let pekerja = null, urutan = 0
+  const hentikan = () => { pekerja?.terminate(); pekerja = null }
+  onBeforeUnmount(hentikan)
+  watch(() => [trxPakai.value, JSON.stringify(daftar()), JSON.stringify(aturanPakai.value)], () => {
+    const nomor = ++urutan
+    hentikan()
+    tujuan.value = daftar().map(() => undefined)
+    setTimeout(() => {
+      if (nomor !== urutan || !daftar().length || !trxPakai.value.length) return
+      const w = new Worker(new URL('../lib/paxCocok.worker.js', import.meta.url), { type: 'module' })
+      pekerja = w
+      w.onmessage = e => {
+        if (w !== pekerja) return
+        if (e.data.selesai) { hentikan(); return }
+        tujuan.value[e.data.i] = e.data.hasil
+      }
+      w.postMessage(JSON.parse(JSON.stringify({ trx: trxPakai.value, rekap: daftar(), opsi: aturanPakai.value, saran: saranDaftar() })))
+    }, 400)
+  }, { immediate: true })
+}
+pantauSaran(() => rekap.value, () => saran.value, bisaPax)
 const hasilGabung = computed(() => trxPakai.value.length && rekap.value.length
   ? cocokkanHpp(gabungKeberangkatan(trxPakai.value, rekap.value.filter(k => k.tgl && Number(k.pax) > 0), aturanPakai.value), trxHpp.value, { ...PAX, rentangHari: aturanPakai.value.rentangHari, hariSebelum: aturanPakai.value.hariSebelum })
   : [])
@@ -315,6 +318,16 @@ watch(() => [sumber.value, sumber.value === 'tab' ? props.hasil : null], () => r
 onBeforeUnmount(batalProses)
 const ringkas = computed(() => ringkasKeberangkatan(hasilPax.value?.keberangkatan))
 const adaDiskonPax = computed(() => !!hasilPax.value?.keberangkatan?.some(k => Number(k.diskon) > 0))
+// Saran jamaah versi 2: tiap keberangkatan hasil susun dicoba dengan pencocokan rekap (versi 1) di tanggalnya
+// (bila hanya bulan: tanggalPasti), jumlah jamaah = isian pax.
+const rekapPax = computed(() => (hasilPax.value?.keberangkatan || []).map(k => ({
+  tgl: k.tanggal || tanggalPasti(k.bulan, (k.pendapatan || []).reduce((m, r) => (!m || tglUrut(r.tgl) > tglUrut(m) ? r.tgl : m), '')),
+  pax: Number(paxTetap[k.kunci ?? k.bulan] ?? k.pax) || 0, pakai: true })))
+const saranPaxV2 = computed(() => saranJamaah(trxPakai.value, rekapPax.value, aturan))
+const bisaPaxV2 = ref([])
+const tglUrut = t => String(t || '').split('/').reverse().join('')
+pantauSaran(() => rekapPax.value, () => saranPaxV2.value, bisaPaxV2)
+const luarSaranV2 = i => { const b = bisaPaxV2.value[i], p = rekapPax.value[i]?.pax || 0; return Array.isArray(b) && p > 0 && !b.includes(p) }
 const transferSendiriPax = computed(() => cekTransferSendiri((hasilPax.value?.keberangkatan || []).flatMap(k => k.pendapatan || []), props.namaPt))
 function proses(lalu) {
   batalProses()
@@ -487,7 +500,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
           </div>
           <div class="tbl">
             <table>
-              <thead><tr><th></th><th>Keberangkatan</th><th class="rp">Pax</th><th class="rp">Pendapatan</th><th v-if="adaDiskonPax" class="rp">Diskon</th><th class="rp">Per pax</th><th class="rp">HPP</th><th class="rp">HPP per pax</th><th class="rp">Selisih</th></tr></thead>
+              <thead><tr><th></th><th>Keberangkatan</th><th class="rp">Pax</th><th class="rp">Pendapatan</th><th v-if="adaDiskonPax" class="rp">Diskon</th><th class="rp">Per pax</th><th class="rp">HPP</th><th class="rp">HPP per pax</th><th class="rp">Selisih</th><th title="Jumlah jamaah yang cocok bila keberangkatan ini dihitung dengan pencocokan Versi 1 (rekap) di tanggalnya, keberangkatan lain tetap. Ubah isian Pax untuk mengikuti saran.">Saran jamaah</th></tr></thead>
               <tbody>
                 <template v-for="(k, i) in hasilPax.keberangkatan" :key="k.kunci ?? k.bulan">
                   <tr>
@@ -498,10 +511,17 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
                     <td v-if="adaDiskonPax" class="rp">{{ k.diskon ? rupiah(k.diskon) : '–' }}</td>
                     <td class="rp">{{ k.harga ? rupiah(k.harga) : '–' }}</td>
                     <td class="rp">{{ rupiah(k.totalHpp) }}</td><td class="rp">{{ rupiah(k.hppPax) }}</td><td class="rp">{{ k.harga ? rupiah(Math.round((k.totalPendapatan - k.totalHpp) / k.pax)) : '–' }}</td>
+                    <td class="small" :class="luarSaranV2(i) ? 'err' : 'muted'">
+                      <template v-if="saranPaxV2[i]">
+                        <template v-if="bisaPaxV2[i] === undefined">menghitung…</template>
+                        <template v-else-if="bisaPaxV2[i]?.length">cocok: {{ teksRentang(bisaPaxV2[i]) }} jamaah</template>
+                        <template v-else>tidak ada jumlah jamaah yang cocok</template>
+                        · dana {{ rupiah(saranPaxV2[i].dana) }} ({{ saranPaxV2[i].dari }}–{{ saranPaxV2[i].sampai }})</template>
+                    </td>
                   </tr>
                   <tr v-if="bukaPax === (k.kunci ?? k.bulan)" class="rinci">
                     <td></td>
-                    <td :colspan="adaDiskonPax ? 8 : 7">
+                    <td :colspan="adaDiskonPax ? 9 : 8">
                       <table>
                         <tbody>
                           <tr v-for="r in k.pendapatan" :key="'p' + r.id"><td class="nw">{{ r.tgl }}</td><td class="nw">Pendapatan</td><td class="small">{{ r.nama || r.ket }}</td><td class="rp">{{ rupiah(r.nominal) }}</td></tr>
