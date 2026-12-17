@@ -78,6 +78,17 @@ export async function bacaSheetExcel(file, baca) {
   try { return await baca(file) } catch (e) { throw new Error(pesanGagalExcel(e), { cause: e }) }
 }
 
+// Posisi teks PDF seperti tampil di layar (y naik ke atas, seperti koordinat PDF). Halaman berputar (/Rotate 90, mis.
+// ACCOUNT STATEMENT Bank Muamalat CMS) menyimpan teks dalam koordinat sebelum diputar: tanpa ini kolom terbaca sebagai
+// baris dan tidak ada transaksi terbaca. viewport: page.getViewport({ scale: 1 }).
+export function posisiTampil(it, rotate, viewport) {
+  const t = it.transform, h = Math.abs(t[3]) || Math.hypot(t[2], t[3]) || it.height || 8
+  if (!rotate || !viewport) return { ...it, x: t[4], y: t[5], h }
+  const [a, b, c, d, e, f] = viewport.transform
+  const vx = a * t[4] + c * t[5] + e, vy = b * t[4] + d * t[5] + f
+  return { ...it, x: vx, y: viewport.height - vy, h }
+}
+
 // Hasil baca per berkas disimpan di memori selama tab terbuka (bukan di disk): unggah ulang berkas yang sama atau
 // "Baca ulang" tidak perlu OCR lagi. Kunci: nama, ukuran, dan waktu ubah berkas.
 const cacheBaca = new Map()
@@ -93,10 +104,10 @@ async function bacaPdf(file, { sandi, lapor, kemajuan }) {
   const halaman = await Promise.all(Array.from({ length: doc.numPages }, async (_, k) => {
     const p = k + 1, page = await doc.getPage(p)
     const c = await page.getTextContent()
-    const ada = c.items.filter(it => String(it.str || '').trim())
+    const ada = c.items.filter(it => String(it.str || '').trim()).map(it => posisiTampil(it, page.rotate, page.getViewport({ scale: 1 })))
     // Halaman ber-teks sungguhan punya ratusan huruf/angka; PDF scan kadang membawa lapisan teks acak yang pendek.
     const huruf = ada.reduce((n, it) => n + (String(it.str).match(/[A-Za-z0-9]/g) || []).length, 0)
-    if (huruf >= 200) { kemajuan?.(++selesai, doc.numPages); return { dasar: ada.map(it => ({ str: it.str, x: it.transform[4], y: it.transform[5], w: it.width, h: Math.abs(it.transform[3]) || it.height || 8, page: p })) } }
+    if (huruf >= 200) { kemajuan?.(++selesai, doc.numPages); return { dasar: ada.map(it => ({ str: it.str, x: it.x, y: it.y, w: it.width, h: it.h, page: p })) } }
     // Halaman tanpa teks (hasil scan / gambar): OCR. Kanvas dibuat di dalam giliran pekerja supaya memori tidak
     // menumpuk untuk dokumen yang banyak halamannya.
     const { kataKanvas, kanvasHalaman } = await import('./ocr.js')
