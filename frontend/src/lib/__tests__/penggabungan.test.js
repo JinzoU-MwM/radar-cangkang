@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import bacaSemua from 'read-excel-file/node'
-import { hijriah, namaGrup, namaGrupTanggal, pecahKeberangkatan, urutanHarga, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, teksDariTabel, teksDariPdf, bacaRekap, totalRekap, trxDariExcel, trxDariHasil, gabungKeberangkatan, pilihMendekati, lembarGabung, warnaKeberangkatan, tanggalNama, invoiceGabung, invoiceDariExcel, invoiceDariExcelWarna, cekInvoiceRekening, kelompokKurang, cobaPilih, kunciKanon, GABUNG } from '../penggabungan.js'
+import { hijriah, namaGrup, namaGrupTanggal, pecahKeberangkatan, satukanHpp, urutanHarga, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, teksDariTabel, teksDariPdf, bacaRekap, totalRekap, trxDariExcel, trxDariHasil, gabungKeberangkatan, pilihMendekati, lembarGabung, warnaKeberangkatan, tanggalNama, invoiceGabung, invoiceDariExcel, invoiceDariExcelWarna, cekInvoiceRekening, kelompokKurang, cobaPilih, kunciKanon, GABUNG } from '../penggabungan.js'
 import { bacaXlsxBerwarna } from '../excelWarna.js'
 import { xlsxDariLembar, GAYA_TANDA } from '../rekeningKoran.js'
 
@@ -233,6 +233,12 @@ TOTAL 963`
     const h = pecahKeberangkatan({ keberangkatan: [k], target: {} }, [])
     expect(h.keberangkatan.map(x => [x.pax, x.totalPendapatan, x.totalHpp])).toEqual([[60, 1.95e9, 1.8e9], [60, 1.95e9, 1.8e9]])
     expect(pecahKeberangkatan({ keberangkatan: [k], target: {} }, [], { pecahOtomatis: false }).keberangkatan).toHaveLength(1)
+  })
+
+  it('HPP satu transfer di atas Rp2 M berdiri sendiri, transfer lain nama itu tidak ditumpuk', () => {
+    const r = (id, tgl, nominal) => ({ id, tgl, nominal, nama: 'KOPERASI JASA AMPHURI BANGKIT MELAYAN' })
+    const u = satukanHpp([r(1, '09/02/2024', 110e6), r(2, '19/04/2024', 3_179_098_500), r(3, '31/05/2024', 17_502_800), r(4, '30/10/2024', 50.8e6)])
+    expect(u.map(x => x.nominal).sort((a, b) => a - b)).toEqual([178_302_800, 3_179_098_500])
   })
 
   it('nama grup invoice dari tanggal keberangkatan yang tertulis; tanggal sama tetap dua grup', () => {
