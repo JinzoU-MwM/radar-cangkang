@@ -10,7 +10,7 @@
 // - bila tidak ada harga yang terpenuhi, keberangkatan tetap dicatat dengan tanda TIDAK CUKUP (rata-rata dana per pax),
 //   transaksinya ikut dipakai, dan tidak dilanjutkan ke invoice.
 // Semua diproses di browser; tidak ada data yang dikirim ke server.
-import { bulat, parseAngka, rupiah, remarkSingkat, namaPihak, labelAkun, gayaWarna, GAYA_TANDA, gayaPax, GAYA_PAX, alasanBuang, kelompokPihak, BATAS_SATU_NAMA } from './rekeningKoran.js'
+import { cocokNamaPt, bulat, parseAngka, rupiah, remarkSingkat, namaPihak, labelAkun, gayaWarna, GAYA_TANDA, gayaPax, GAYA_PAX, alasanBuang, kelompokPihak, BATAS_SATU_NAMA } from './rekeningKoran.js'
 import { namaBank } from './invoice.js'
 
 export const GABUNG = { hargaAwal: 35_000_000, langkah: 500_000, hargaMin: 29_000_000, hariSebelum: 7, rentangHari: 365, diskonPax: 50_000, satuNama: 1, batasNama: 105_000_000 }
@@ -352,6 +352,27 @@ export function saranJamaah(trx, rekap, opsi = {}) {
     batasSebelum = Math.max(batasSebelum ?? -Infinity, akhir)
   }
   return hasil
+}
+// Jamaah yang benar-benar cocok untuk keberangkatan ke-i: tiap calon pax dicoba dengan pencocokan yang sama
+// (gabungKeberangkatan, keberangkatan lain tetap seperti diisi). Calon: 1 sampai dana periode / harga terendah (paling
+// sedikit jamaah yang diisi, paling banyak 120). Hasil: daftar pax yang statusnya cocok.
+export function paxCocok(trx, rekap, opsi, i, saran) {
+  const k = rekap?.[i]
+  if (!k || k.pakai === false || !saran) return null
+  const atas = Math.min(120, Math.max(saran.maks, Number(k.pax) || 0))
+  const hasil = []
+  for (let p = 1; p <= atas; p++) {
+    const coba = rekap.map((x, j) => (j === i ? { ...x, pax: p } : x))
+    const h = gabungKeberangkatan(trx, coba, opsi).find(x => x.tgl === tglBaku(String(k.tgl || '').trim()) && x.pax === p)
+    if (h?.status === 'cocok') hasil.push(p)
+  }
+  return hasil
+}
+// [3, 4, 5, 9] → "3–5, 9".
+export const teksRentang = ns => {
+  const out = []
+  for (const n of ns || []) { const t = out.at(-1); if (t && n === t[1] + 1) t[1] = n; else out.push([n, n]) }
+  return out.map(([a, b]) => (a === b ? `${a}` : `${a}–${b}`)).join(', ')
 }
 export function gabungKeberangkatan(trx, rekapMentah, opsi = {}) {
   const rekap = (rekapMentah || []).map(k => ({ ...k, tgl: tglBaku(String(k.tgl || '').trim()) || k.tgl }))
@@ -1870,20 +1891,7 @@ export function invoiceDariKotak(sheets) {
 // Peringatan audit KAP: deteksi transaksi pendapatan yang nama pengirim/keterangannya mirip Nama PT sendiri
 // (berpotensi pindah buku antar rekening sendiri / double counting bila kedua rekening ikut diunggah).
 export function cekTransferSendiri(trx, namaPt) {
-  const inti = String(namaPt || '').toUpperCase()
-    .replace(/\b(PT|CV|UD|PD|YAYASAN|KOPERASI|TBK|PERSERO)\b/g, ' ')
-    .replace(/[^A-Z0-9]+/g, ' ').trim()
-  const kata = inti.split(/\s+/).filter(w => w.length >= 3)
-  if (!kata.length) return []
-  const gabung = kata.join('')
-  const prefix = gabung.slice(0, Math.min(gabung.length, 10))
-  const cocok = s => {
-    const u = String(s || '').toUpperCase().replace(/[^A-Z0-9]+/g, '')
-    if (!u) return false
-    if (prefix.length >= 8 && u.includes(prefix)) return true
-    if (kata.length >= 2 && kata.slice(0, 2).every(w => u.includes(w))) return true
-    return false
-  }
+  const cocok = cocokNamaPt(namaPt)
   return (trx || []).filter(r => cocok(r.nama) || cocok(r.ket))
 }
 

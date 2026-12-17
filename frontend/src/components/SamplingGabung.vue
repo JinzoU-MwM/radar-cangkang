@@ -6,8 +6,8 @@
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { namaUnduhan } from '../lib/daftarBerkas.js'
 import { AKSEN_TERIMA, bacaSheetExcel } from '../lib/bacaBerkas.js'
-import { rupiah, xlsxDariLembar, WARNA_XL, bacaCsv, parseAngka, SAMPLING, POLA_BULAT } from '../lib/rekeningKoran.js'
-import { ringkasKeberangkatan, saranJamaah, GABUNG, invoiceGabung, namaGrup, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, bacaRekap, totalRekap, teksDariTabel, teksDariPdf, trxDariExcel, trxDariHasil, JENIS, PAX, PAX_JENIS, JENIS_PAX, namaHpp, susunPax, lembarPax, invoicePax, lapkeuDariExcel, daftarBank, gabungKeberangkatan, cocokkanHpp, keteranganHpp, lembarGabung, warnaKeberangkatan, keteranganStatus, tanggalNama, STATUS, kelompokKurang, cobaPilih, cekTransferSendiri } from '../lib/penggabungan.js'
+import { cocokNamaPt, rupiah, xlsxDariLembar, WARNA_XL, bacaCsv, parseAngka, SAMPLING, POLA_BULAT } from '../lib/rekeningKoran.js'
+import { ringkasKeberangkatan, saranJamaah, paxCocok, teksRentang, GABUNG, invoiceGabung, namaGrup, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, bacaRekap, totalRekap, teksDariTabel, teksDariPdf, trxDariExcel, trxDariHasil, JENIS, PAX, PAX_JENIS, JENIS_PAX, namaHpp, susunPax, lembarPax, invoicePax, lapkeuDariExcel, daftarBank, gabungKeberangkatan, cocokkanHpp, keteranganHpp, lembarGabung, warnaKeberangkatan, keteranganStatus, tanggalNama, STATUS, kelompokKurang, cobaPilih, cekTransferSendiri } from '../lib/penggabungan.js'
 
 // nama: nama tab (Pendapatan atau HPP), dipakai untuk nama berkas unduhan.
 const props = defineProps({ hasil: { type: Object, default: null }, nama: { type: String, default: 'Pendapatan' }, namaPt: { type: String, default: '' } })
@@ -19,7 +19,9 @@ const emit = defineEmits(['ke-invoice', 'invoice', 'mutasi', 'rekening-asli'])
 // Mutasi: Excel hasil sampling yang diunggah, atau hasil tab Rekening Koran.
 const sumber = ref(''), namaBerkas = ref(''), err = ref(''), trxExcel = ref([]), trxExcelHpp = ref([]), lapkeuExcel = ref(null), memuat = ref('')
 let berkasUnggah = null
-const trx = computed(() => sumber.value === 'tab' ? trxDariHasil(props.hasil, jenis.value) : sumber.value === 'excel' ? trxExcel.value : [])
+// Transfer dari/ke rekening PT sendiri (nama pihak mirip Nama PT) bukan pendapatan/HPP: dibuang juga untuk Excel unggahan.
+const bukanSendiri = rows => { const sendiri = cocokNamaPt(props.namaPt); return rows.filter(r => !sendiri(r.nama || '')) }
+const trx = computed(() => bukanSendiri(sumber.value === 'tab' ? trxDariHasil(props.hasil, jenis.value) : sumber.value === 'excel' ? trxExcel.value : []))
 // Tersambung ke langkah 1: begitu tab Rekening Koran punya hasil, dipakai otomatis (kecuali Excel sudah diunggah).
 watch(() => !!props.hasil, ada => { if (ada && sumber.value !== 'excel') sumber.value = 'tab'; else if (!ada && sumber.value === 'tab') sumber.value = '' }, { immediate: true })
 const banks = computed(() => daftarBank(trx.value))
@@ -150,7 +152,11 @@ async function unggahRekap(e) {
 }
 // Saran jamaah minimal–maksimal per periode dari dana pendapatan di periode itu (harga tertinggi dan terendah per pax).
 const saran = computed(() => saranJamaah(trxPakai.value, rekap.value, aturan))
-const luarSaran = i => { const s = saran.value[i], p = Number(rekap.value[i]?.pax) || 0; return !!s && p > 0 && (p < s.min || p > s.maks) }
+// Jamaah yang pasti cocok per baris: dicoba dengan pencocokan yang sama (paxCocok). Dihitung bertahap per baris sesudah
+// isian berhenti diubah, supaya halaman tidak membeku.
+const bisaPax = ref([])
+let urutanHitung = 0
+const luarSaran = i => { const b = bisaPax.value[i], p = Number(rekap.value[i]?.pax) || 0; return Array.isArray(b) && p > 0 && !b.includes(p) }
 const totalPax = computed(() => rekap.value.filter(k => k.pakai).reduce((s, k) => s + (Number(k.pax) || 0), 0))
 const totalSemua = computed(() => rekap.value.reduce((s, k) => s + (Number(k.pax) || 0), 0))
 const totalTertulis = computed(() => totalRekap(teksRekap.value))
@@ -179,6 +185,20 @@ const pakaiBulatH = ref(false), kelipatanH = ref(1_000)
 const POLA_WAJIB = POLA_BULAT.filter(([v]) => v > 0)
 const trxPakai = computed(() => saringTrx(trx.value, { minimal: pakaiMinimal.value ? parseAngka(minimalTeks.value) || 0 : 0, kelipatan: pakaiBulat.value ? kelipatan.value : 0, satuNama: pendSatuNama.value }))
 // HPP versi 1: tiap keberangkatan yang pendapatannya cocok dicarikan HPP dengan aturan per pax versi 2 (cocokkanHpp).
+watch(() => [trxPakai.value, JSON.stringify(rekap.value), JSON.stringify(aturanPakai.value), saran.value], () => {
+  const nomor = ++urutanHitung
+  bisaPax.value = rekap.value.map(() => undefined)
+  setTimeout(async () => {
+    for (let i = 0; i < rekap.value.length; i++) {
+      if (nomor !== urutanHitung) return
+      const uji = rekap.value.map((k, j) => ({ k, j })).filter(({ k, j }) => j === i || (k.tgl && Number(k.pax) > 0))
+      const hasil = paxCocok(trxPakai.value, uji.map(x => x.k), aturanPakai.value, uji.findIndex(x => x.j === i), saran.value[i])
+      if (nomor !== urutanHitung) return
+      bisaPax.value[i] = hasil
+      await new Promise(r => setTimeout(r))
+    }
+  }, 400)
+}, { immediate: true })
 const hasilGabung = computed(() => trxPakai.value.length && rekap.value.length
   ? cocokkanHpp(gabungKeberangkatan(trxPakai.value, rekap.value.filter(k => k.tgl && Number(k.pax) > 0), aturanPakai.value), trxHpp.value, { ...PAX, rentangHari: aturanPakai.value.rentangHari, hariSebelum: aturanPakai.value.hariSebelum })
   : [])
@@ -202,7 +222,7 @@ const buka = ref(null)
 // Dua versi: 'rekap' (rekap keberangkatan dicocokkan dengan mutasi, cara lama) dan 'pax' (tanpa rekap: unggah,
 // isi total laporan keuangan, klik Proses; keberangkatan disusun per pax dari pendapatan dan HPP, lihat susunPax).
 const versi = ref('rekap')
-const trxHppSemua = computed(() => sumber.value === 'tab' ? trxDariHasil(props.hasil, 'hpp') : sumber.value === 'excel' ? trxExcelHpp.value : [])
+const trxHppSemua = computed(() => bukanSendiri(sumber.value === 'tab' ? trxDariHasil(props.hasil, 'hpp') : sumber.value === 'excel' ? trxExcelHpp.value : []))
 const trxHpp = computed(() => saringTrx(trxHppSemua.value, { minimal: pakaiMinimalH.value ? parseAngka(minimalHTeks.value) || 0 : 0, kelipatan: pakaiBulatH.value ? kelipatanH.value : 0, satuNama: hppSatuNama.value }))
 const aturanPax = reactive({ ...PAX }), paxTetap = reactive({}), hasilPax = ref(null), prosesPax = ref('')
 // Agen: HPP dikelompokkan per nama di transaksi; tiap keberangkatan dari satu nama dengan harga sesuai jenisnya
@@ -496,7 +516,11 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
               <td><input v-model="k.tgl" placeholder="dd/mm/yyyy" class="sedang" aria-label="Tanggal keberangkatan"></td>
               <td><input v-model.number="k.pax" type="number" min="1" class="kecil" :class="{ luar: luarSaran(i) }" aria-label="Jumlah jamaah"></td>
               <td class="small" :class="luarSaran(i) ? 'err' : 'muted'">
-                <template v-if="saran[i]">{{ saran[i].maks ? `${saran[i].min}–${saran[i].maks}` : '0' }} jamaah · dana {{ rupiah(saran[i].dana) }} ({{ saran[i].dari }}–{{ saran[i].sampai }})</template>
+                <template v-if="saran[i]">
+                  <template v-if="bisaPax[i] === undefined">menghitung…</template>
+                  <template v-else-if="bisaPax[i]?.length">cocok: {{ teksRentang(bisaPax[i]) }} jamaah</template>
+                  <template v-else>tidak ada jumlah jamaah yang cocok</template>
+                  · dana {{ rupiah(saran[i].dana) }} ({{ saran[i].dari }}–{{ saran[i].sampai }})</template>
               </td>
             </tr>
           </tbody>
@@ -506,7 +530,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
         <button type="button" class="link" @click="tambahBaris">+ baris keberangkatan</button>
         <span v-if="rekap.length" class="small muted">{{ rekap.length }} keberangkatan, {{ totalPax }} jamaah dipakai. Hapus centang untuk keberangkatan yang tidak dimasukkan (mis. dua tanggal berdekatan).</span>
       </div>
-      <p v-if="rekap.length" class="small muted">Saran jamaah: dana {{ J.kecil }} di periode itu (sesudah batas keberangkatan sebelumnya sampai {{ aturan.hariSebelum }} hari sebelum berangkat) dibagi harga tertinggi (minimal) dan harga terendah (maksimal). Angka di luar saran ditandai merah.</p>
+      <p v-if="rekap.length" class="small muted">Saran jamaah: jumlah jamaah yang benar-benar cocok (dicoba dengan pencocokan yang sama, keberangkatan lain tetap seperti diisi). Dana = {{ J.kecil }} di periode itu, sesudah batas keberangkatan sebelumnya sampai {{ aturan.hariSebelum }} hari sebelum berangkat. Angka di luar saran ditandai merah; ubah satu baris dapat mengubah saran baris sesudahnya.</p>
       <div>
       </div>
     </div>

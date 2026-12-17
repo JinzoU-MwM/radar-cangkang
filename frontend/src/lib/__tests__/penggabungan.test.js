@@ -386,3 +386,21 @@ describe('saranJamaah', () => {
     expect(s[2]).toBe(null)
   })
 })
+
+describe('paxCocok dan transfer rekening sendiri', () => {
+  it('hanya jumlah jamaah yang benar-benar cocok, ditulis sebagai rentang', async () => {
+    const { paxCocok, saranJamaah, teksRentang } = await import('../penggabungan.js')
+    const trx = [{ id: 1, tgl: '05/01/2025', nominal: 70e6, nama: 'Budi Santoso' }, { id: 2, tgl: '06/01/2025', nominal: 35e6, nama: 'Siti Aminah' }]
+    const rekap = [{ tgl: '01/02/2025', pax: 9, pakai: true }]
+    const o = { hargaAwal: 35e6, hargaMin: 35e6, hariSebelum: 7, diskonPax: 0, satuNama: 1, batasNama: 0 }
+    expect(paxCocok(trx, rekap, o, 0, saranJamaah(trx, rekap, o)[0])).toEqual([1, 2, 3])
+    expect(teksRentang([1, 2, 3, 6, 8, 9])).toBe('1–3, 6, 8–9')
+  })
+  it('pengirim bernama PT sendiri dibuang dari saringan sebagai transfer rekening sendiri', async () => {
+    const { alasanBuang, cocokNamaPt } = await import('../rekeningKoran.js')
+    const t = { tgl: '19/04/2024', ket: 'MCM InhouseTrf DARI ADAM INTERNASIONAL TUR DAN TRAVEL Transfer Fee', nominal: 2_683_725_000, arah: 'K' }
+    expect(cocokNamaPt('PT Adam Internasional Tur Dan Travel')('ADAM INTERNASIONAL TUR DAN TRA')).toBe(true)
+    expect(alasanBuang(t, { namaPt: 'PT Adam Internasional Tur Dan Travel', dari: '2024-01-01', sampai: '2024-12-31' })).toBe('transfer rekening sendiri')
+    expect(alasanBuang({ ...t, ket: 'MCM InhouseTrf DARI SITI MAEMUNAH' }, { namaPt: 'PT Adam Internasional Tur Dan Travel', dari: '2024-01-01', sampai: '2024-12-31' })).toBe('')
+  })
+})
