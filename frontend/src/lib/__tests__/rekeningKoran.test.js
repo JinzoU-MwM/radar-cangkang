@@ -688,3 +688,14 @@ describe('teksHaji', () => {
     expect(teksHaji({ K: { n: 0, nominal: 0 }, D: { n: 1, nominal: 5e6 } })).toMatch(/pendapatan tidak ada, HPP 1 transaksi Rp5\.000\.000; selisih pendapatan − HPP −Rp5\.000\.000/)
   })
 })
+
+describe('alasanHaji', () => {
+  it('menjelaskan target belum tercapai karena haji dipisahkan', async () => {
+    const { alasanHaji } = await import('../rekeningKoran.js')
+    expect(alasanHaji(10_771_000_000, 13_794_031_779, 3_543_070_000)).toBe('Haji Rp3.543.070.000 dipisahkan dari sampel umroh; sampel umroh + haji Rp14.314.070.000: target tercapai bila haji dihitung.')
+    expect(alasanHaji(9_967_000_000, 12_999_995_185, 3e9)).toBe('Haji Rp3.000.000.000 dipisahkan dari sampel umroh; sampel umroh + haji Rp12.967.000.000: masih kurang Rp32.995.185 walau haji dihitung.')
+    expect(alasanHaji(14e9, 13e9, 3e9)).toBe('')   // sudah tercapai
+    expect(alasanHaji(9e9, 13e9, 0)).toBe('')      // tidak ada haji
+    expect(alasanHaji(9e9, 0, 3e9)).toBe('')       // target belum diisi
+  })
+})

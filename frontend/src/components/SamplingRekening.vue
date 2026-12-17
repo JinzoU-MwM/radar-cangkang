@@ -220,7 +220,7 @@ const bagian = computed(() => {
   }
   const lb = semua.value.filter(r => r.bagian === 'beban')
   const b = pilihPerPos(lb, angkaPos.value, Number(persenBeban.value) || 0)
-  return { haji: teksHaji(buang.value.jumlah.haji), pendapatan: susun('pendapatan', totalPendapatan.value, persenPendapatan.value, pakaiSampelK.value),
+  return { haji: teksHaji(buang.value.jumlah.haji), hajiNominal: { pendapatan: buang.value.jumlah.haji?.K.nominal || 0, hpp: buang.value.jumlah.haji?.D.nominal || 0 }, pendapatan: susun('pendapatan', totalPendapatan.value, persenPendapatan.value, pakaiSampelK.value),
     hpp: susun('hpp', totalHpp.value, persenHpp.value, pakaiSampelD.value), beban: pakaiBeban.value ? { ...b, rows: urutkan(b.rows, urut.value) } : null }
 })
 // Total wajib diisi bila sampel dipakai: tanpa total, target tidak bisa dihitung dan hasil tidak ditampilkan.

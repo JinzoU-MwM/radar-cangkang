@@ -6,7 +6,7 @@
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { namaUnduhan } from '../lib/daftarBerkas.js'
 import { AKSEN_TERIMA, bacaSheetExcel } from '../lib/bacaBerkas.js'
-import { cocokNamaPt, rupiah, xlsxDariLembar, WARNA_XL, bacaCsv, parseAngka, SAMPLING, POLA_BULAT } from '../lib/rekeningKoran.js'
+import { alasanHaji, cocokNamaPt, rupiah, xlsxDariLembar, WARNA_XL, bacaCsv, parseAngka, SAMPLING, POLA_BULAT } from '../lib/rekeningKoran.js'
 import { ringkasKeberangkatan, saranPaxSusun, namaBulan, saranJamaah, paxCocok, teksRentang, GABUNG, invoiceGabung, namaGrup, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, bacaRekap, totalRekap, teksDariTabel, teksDariPdf, trxDariExcel, trxDariHasil, JENIS, PAX, PAX_JENIS, JENIS_PAX, namaHpp, susunPax, lembarPax, invoicePax, lapkeuDariExcel, daftarBank, gabungKeberangkatan, cocokkanHpp, keteranganHpp, lembarGabung, warnaKeberangkatan, keteranganStatus, tanggalNama, STATUS, kelompokKurang, cobaPilih, cekTransferSendiri } from '../lib/penggabungan.js'
 
 // nama: nama tab (Pendapatan atau HPP), dipakai untuk nama berkas unduhan.
@@ -480,7 +480,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
           </details>
           <p v-if="hasilPax.perBulanDari" class="small muted">Supaya target tercapai, keberangkatan maksimal per bulan dinaikkan otomatis dari {{ hasilPax.perBulanDari }} menjadi {{ hasilPax.perBulanDipakai }}.</p>
           <p v-for="[j, nama] in (hasilPax.hanyaHpp ? [['hpp', 'HPP']] : [['pendapatan', 'Pendapatan'], ['hpp', 'HPP']])" :key="j" :class="['info', hasilPax.capai[j] === false ? 'lebih' : 'ok']">
-            {{ nama }} sampel {{ rupiah(hasilPax.total[j]) }}<template v-if="hasilPax.target[j] > 0">, target {{ aturanPax.persen }}% {{ rupiah(hasilPax.target[j]) }}: {{ hasilPax.capai[j] ? 'tercapai' : `belum tercapai (kurang ${rupiah(hasilPax.target[j] - hasilPax.total[j])})` }}</template><template v-else> (isi total laporan keuangan untuk cek target)</template>.</p>
+            {{ nama }} sampel {{ rupiah(hasilPax.total[j]) }}<template v-if="hasilPax.target[j] > 0">, target {{ aturanPax.persen }}% {{ rupiah(hasilPax.target[j]) }}: {{ hasilPax.capai[j] ? 'tercapai' : `belum tercapai (kurang ${rupiah(hasilPax.target[j] - hasilPax.total[j])})` }}</template><template v-else> (isi total laporan keuangan untuk cek target)</template>.<template v-if="sumber === 'tab' && alasanHaji(hasilPax.total[j], hasilPax.target[j], props.hasil?.hajiNominal?.[j])"><br>{{ alasanHaji(hasilPax.total[j], hasilPax.target[j], props.hasil.hajiNominal[j]) }}</template></p>
           <p v-if="sumber === 'tab' && props.hasil?.haji" class="info">{{ props.hasil.haji }}</p>
           <div v-if="hasilPax.dariHpp && ringkas.hpp.length" class="ringkas">
             <div v-for="[j, judul] in [['hpp', 'HPP'], ['pendapatan', 'Pendapatan']]" :key="j" class="tbl">
