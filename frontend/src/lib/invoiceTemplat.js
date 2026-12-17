@@ -290,9 +290,25 @@ export function slotBayar(bayar, n) {
 }
 // Total pembayaran per rekening bank (urut pembayaran pertama tiap bank), dibagi ke n baris contoh; bank yang lebih
 // banyak dari baris contoh dijumlahkan di baris terakhir. Dipakai pilihan "totalnya saja" (permintaan tim 17 Des 2026).
+// Nilai urut tanggal pembayaran: dd/mm/yyyy, yyyy-mm-dd, atau "8 Jan 2025" / "8 Januari 2025" (Indonesia/Inggris).
+const BLN = { jan: 1, feb: 2, mar: 3, apr: 4, mei: 5, may: 5, jun: 6, jul: 7, agu: 8, agt: 8, aug: 8, sep: 9, okt: 10, oct: 10, nov: 11, des: 12, dec: 12 }
+export function urutTanggal(t) {
+  const s = String(t || '').trim()
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/)
+  if (m) return +m[1] * 1e4 + +m[2] * 100 + +m[3]
+  m = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/)
+  if (m) return +m[3] * 1e4 + +m[2] * 100 + +m[1]
+  m = s.match(/^(\d{1,2})\s+([A-Za-z]{3})[A-Za-z]*\.?\s+(\d{4})/)
+  if (m && BLN[m[2].toLowerCase()]) return +m[3] * 1e4 + BLN[m[2].toLowerCase()] * 100 + +m[1]
+  return Infinity
+}
+
 export function slotPerBank(bayar, n) {
   const per = new Map()
-  for (const x of (bayar || []).filter(x => Number(x.nominal) > 0)) {
+  // Urut tanggal dulu supaya rentang tanggal per bank (awal-akhir) benar walau mutasi tidak berurutan.
+  const urutBayar = (bayar || []).filter(x => Number(x.nominal) > 0).map((x, i) => ({ x, i }))
+    .sort((a, b) => urutTanggal(a.x.tanggal) - urutTanggal(b.x.tanggal) || a.i - b.i).map(o => o.x)
+  for (const x of urutBayar) {
     const k = String(x.bank || '').trim().toUpperCase().replace(/\s*\d{3,}$/, '')
     const g = per.get(k)
     if (g) { g.sampai = x.tanggal; g.nominal += Number(x.nominal) } else per.set(k, { tanggal: x.tanggal, sampai: x.tanggal, bank: x.bank || '', nominal: Number(x.nominal) })
@@ -300,8 +316,7 @@ export function slotPerBank(bayar, n) {
   const g = [...per.values()].map(x => ({ ...x, sampai: x.sampai !== x.tanggal ? x.sampai : undefined, lunas: true }))
   if (!(n > 0) || g.length <= n) return g
   const sisa = g.slice(n - 1)
-  const urut = t => { const m = String(t || '').match(/^(\d{1,2})\s+([A-Za-z]{3})\s+(\d{4})$/); return m ? m[3] + String(BULAN.indexOf(m[2])).padStart(2, '0') + m[1].padStart(2, '0') : '' }
-  const tgl = sisa.flatMap(x => [x.tanggal, x.sampai].filter(Boolean)).sort((a, b) => urut(a).localeCompare(urut(b)))
+  const tgl = sisa.flatMap(x => [x.tanggal, x.sampai].filter(Boolean)).sort((a, b) => urutTanggal(a) - urutTanggal(b))
   return [...g.slice(0, n - 1), { tanggal: tgl[0], sampai: tgl[tgl.length - 1], bank: sisa.map(x => x.bank).filter(Boolean).join(', '), nominal: sisa.reduce((s, x) => s + x.nominal, 0), lunas: true }]
 }
 const ENG = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']

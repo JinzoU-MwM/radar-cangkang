@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { jsPDF } from 'jspdf'
-import { susunRun, petaTemplat, isiTemplat, namaPemesan, latarBaris, warnaTeks, tanggalSeperti, tanggalDariTeks, blokBawah, areaMutasi, tglAwalBayar, tepiKanan } from '../invoiceTemplat.js'
+import { susunRun, petaTemplat, isiTemplat, namaPemesan, latarBaris, warnaTeks, tanggalSeperti, tanggalDariTeks, blokBawah, areaMutasi, tglAwalBayar, tepiKanan, urutTanggal } from '../invoiceTemplat.js'
 import { invoicePdf } from '../invoicePdf.js'
 
 // Potongan teks contoh invoice fiktif (pt, garis dasar dari atas), dipecah seperti keluaran pdf.js.
@@ -230,15 +230,23 @@ describe('tema unggahan bergaya label di atas isian dan baris DP', () => {
     const { readFileSync } = await import('node:fs')
     const adam = JSON.parse(readFileSync(new URL('../../../public/tema/pt-adam.json', import.meta.url), 'utf8'))
     expect(adam.rekap).toBeTruthy()
-    const inv = { ...INV, bayar: [{ tanggal: '8 Jan 2025', bank: 'BCA', nominal: 30e6 }, { tanggal: '11 Jan 2025', bank: 'BCA', nominal: 20e6 }] }
+    const inv = { ...INV, bayar: [{ tanggal: '11 Jan 2025', bank: 'BCA', nominal: 20e6 }, { tanggal: '8 Jan 2025', bank: 'BCA', nominal: 30e6 }] }
     const teks = o => invoicePdf([inv], { isian: { templat: adam, bayarRinci: o } }, jsPDF).output()
     const rinci = teks(true), total = teks(false)
     expect(rinci).toContain('REKAP PEMBAYARAN')
     expect(rinci).toContain('11 JAN 2025')
     expect(rinci).toContain('BCA-IDR 08JAN-11JAN/50.000.000')
     expect(rinci).not.toContain('DP-1')
+    // Urut tanggal, tanpa baris TOTAL di rekap.
+    expect(rinci.indexOf('(8 JAN 2025)')).toBeLessThan(rinci.indexOf('(11 JAN 2025)'))
+    expect(rinci).not.toMatch(/\(TOTAL\) Tj/)
     expect(total).not.toContain('REKAP PEMBAYARAN')
     expect(total).toContain('BCA-IDR 08JAN-11JAN/50.000.000')
+  })
+
+  it('urutan tanggal pembayaran dari berbagai bentuk tanggal', () => {
+    expect(['25 Mei 2025', '8 Jan 2025', '2025-02-03', '04/03/2025', '1 Februari 2025'].sort((a, b) => urutTanggal(a) - urutTanggal(b)))
+      .toEqual(['8 Jan 2025', '1 Februari 2025', '2025-02-03', '04/03/2025', '25 Mei 2025'])
   })
 
   it('huruf contoh disematkan bila berkasnya diberikan', async () => {
