@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import bacaSemua from 'read-excel-file/node'
-import { hijriah, namaGrup, urutanHarga, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, teksDariTabel, teksDariPdf, bacaRekap, totalRekap, trxDariExcel, trxDariHasil, gabungKeberangkatan, pilihMendekati, lembarGabung, warnaKeberangkatan, tanggalNama, invoiceGabung, invoiceDariExcel, invoiceDariExcelWarna, cekInvoiceRekening, kelompokKurang, cobaPilih, kunciKanon, GABUNG } from '../penggabungan.js'
+import { hijriah, namaGrup, namaGrupTanggal, urutanHarga, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, teksDariTabel, teksDariPdf, bacaRekap, totalRekap, trxDariExcel, trxDariHasil, gabungKeberangkatan, pilihMendekati, lembarGabung, warnaKeberangkatan, tanggalNama, invoiceGabung, invoiceDariExcel, invoiceDariExcelWarna, cekInvoiceRekening, kelompokKurang, cobaPilih, kunciKanon, GABUNG } from '../penggabungan.js'
 import { bacaXlsxBerwarna } from '../excelWarna.js'
 import { xlsxDariLembar, GAYA_TANDA } from '../rekeningKoran.js'
 
@@ -207,6 +207,11 @@ TOTAL 963`
     expect(hijriah('x')).toBe(null)
     const h = ['20/01/2025', '22/02/2025', '23/02/2025', '04/08/2025', '05/08/2025', '24/08/2025'].map(tgl => ({ tgl, status: tgl === '22/02/2025' ? 'dilewati' : 'cocok' }))
     expect(Object.fromEntries(namaGrup(h))).toEqual({ '20/01/2025': 'Grup Rajab', '23/02/2025': "Grup Sya'ban", '04/08/2025': 'Grup Safar 1', '05/08/2025': 'Grup Safar 2', '24/08/2025': 'Grup Rabiul Awal' })
+  })
+
+  it('nama grup invoice dari tanggal keberangkatan yang tertulis; tanggal sama tetap dua grup', () => {
+    // 29 Maret 2024 = Ramadan (bukan Sya'ban dari 1 Maret); dua keberangkatan 30 Agustus 2024 = Safar 1 dan 2.
+    expect(namaGrupTanggal(['29/03/2024', '30/08/2024', '28/06/2024', '30/08/2024', 'x'])).toEqual(['Grup Ramadan', 'Grup Safar 1', 'Grup Dzulhijjah', 'Grup Safar 2', ''])
   })
 
   it('Excel: sheet bank berwarna per keberangkatan, kotak di kanan, tanda TIDAK CUKUP, rekap', () => {

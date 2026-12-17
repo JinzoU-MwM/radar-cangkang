@@ -269,6 +269,25 @@ export function namaGrup(hasil) {
   return nama
 }
 
+// Nama grup per invoice dari tanggal keberangkatan yang tertulis di invoice (array dd/mm/yyyy, urutan dipertahankan).
+// Seperti namaGrup, tetapi tanggal yang sama tetap dua grup ("Grup Safar 1", "Grup Safar 2"). Dipakai bila tanggal
+// kunci keberangkatan hanya tanggal sementara (tanggal 1 bulan itu) dan tanggal di uraian tanggal pastinya: sebelumnya
+// keberangkatan 29 Maret 2024 (Ramadan) diberi nama dari 1 Maret 2024 (Grup Sya'ban).
+export function namaGrupTanggal(tanggal) {
+  const urut = tanggal.map((t, i) => i).sort((a, b) => hariKe(tanggal[a]) - hariKe(tanggal[b]) || a - b)
+  const kunci = tanggal.map(t => { const j = hijriah(t); return j ? `${j.nama}|${j.tahun}` : null })
+  const jumlah = {}
+  for (const k of kunci) if (k) jumlah[k] = (jumlah[k] || 0) + 1
+  const ke = {}, nama = new Array(tanggal.length).fill('')
+  for (const i of urut) {
+    const k = kunci[i]
+    if (!k) continue
+    ke[k] = (ke[k] || 0) + 1
+    nama[i] = `Grup ${k.split('|')[0]}${jumlah[k] > 1 ? ' ' + ke[k] : ''}`
+  }
+  return nama
+}
+
 // Acak yang bisa diulang: angka 0..1 dari teks (tanggal keberangkatan + nomor acak), jadi hasil tidak berubah setiap
 // tabel dihitung ulang; tombol "Acak ulang" cukup mengganti nomornya.
 function acakDari(teks) {
@@ -2174,8 +2193,10 @@ export function invoicePax(hasil) {
     if (k.tanggal) return { ...k, tgl: k.tanggal }
     const akhirBln = [...k.pendapatan, ...k.hpp].some(r => bulanKe(r.tgl) === k.bulan)
     return { ...k, tgl: `${String(akhirBln ? 24 + n : n).padStart(2, '0')}/${String(k.bulan % 12 + 1).padStart(2, '0')}/${Math.floor(k.bulan / 12)}` } })
-  const grup = namaGrup(ks.map(k => ({ tgl: k.tgl, status: 'cocok' })))
-  return ks.map(k => ({ kepada: grup.get(k.tgl) || '', tanggal: isoTgl(k.tgl), uraian: `Paket Umrah ${tanggalNama(k.tanggal || tanggalPasti(k.bulan, terakhir(k.pendapatan)))}` /* pendapatan selalu paket umroh, walau HPP-nya tiket/hotel */, pax: k.pax, harga: String(k.harga), diskon: k.diskon ? String(k.diskon) : '',
+  // Nama grup dari tanggal keberangkatan yang tertulis di uraian, bukan dari tanggal sementara (tgl).
+  const pasti = ks.map(k => k.tanggal || tanggalPasti(k.bulan, terakhir(k.pendapatan)))
+  const grup = namaGrupTanggal(pasti)
+  return ks.map((k, i) => ({ kepada: grup[i], tanggal: isoTgl(k.tgl), uraian: `Paket Umrah ${tanggalNama(pasti[i])}` /* pendapatan selalu paket umroh, walau HPP-nya tiket/hotel */, pax: k.pax, harga: String(k.harga), diskon: k.diskon ? String(k.diskon) : '',
     bayar: urutBayar(k.pendapatan).map(r => ({ tanggal: isoTgl(r.tgl), ket: namaBank(r.bank || ''), nominal: String(r.nominal) })) }))
 }
 
@@ -2265,9 +2286,12 @@ export function invoiceDariKotak(sheets) {
     }
   }
   if (!ks.length) return null
-  const grup = namaGrup(ks.map(k => ({ tgl: k.tgl, status: 'cocok' })))
-  return ks.sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl)).map(k => ({ kepada: grup.get(k.tgl) || '', tanggal: isoTgl(k.tgl),
-    uraian: `Paket Umrah ${tanggalNama(k.tgl.startsWith('01/') ? tanggalPasti(bulanKe(k.tgl), terakhir(k.bayar)) : k.tgl)}`,
+  ks.sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl))
+  // Nama grup dari tanggal keberangkatan yang tertulis di uraian (tanggal 1 = hanya bulannya, diganti tanggal pasti).
+  const pasti = ks.map(k => (k.tgl.startsWith('01/') ? tanggalPasti(bulanKe(k.tgl), terakhir(k.bayar)) : k.tgl))
+  const grup = namaGrupTanggal(pasti)
+  return ks.map((k, i) => ({ kepada: grup[i], tanggal: isoTgl(k.tgl),
+    uraian: `Paket Umrah ${tanggalNama(pasti[i])}`,
     pax: k.pax, harga: String(k.harga), diskon: k.diskon ? String(k.diskon) : '', bayar: k.bayar.sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl)).map(b => ({ tanggal: isoTgl(b.tgl), ket: k.bank, nominal: String(b.nominal) })) }))
 }
 
