@@ -333,6 +333,8 @@ describe('kelengkapan: dibuang, ganda, bulan kosong', () => {
     const r = rincianBuang([t('02/01/2025', 'SETORAN TUNAI', 20e6), t('03/01/2025', 'TRF', 1e6), t('04/01/2025', 'TRF', 12_500_000), t('05/01/2025', 'TRF', 9e6)], J)
     expect(r.hitung).toEqual({ 'setoran tunai': 1, 'di bawah minimal': 1, 'tidak bulat': 1 })
     expect(r.baris.map(x => [x.tgl, x.alasanBuang])).toEqual([['02/01/2025', 'setoran tunai'], ['04/01/2025', 'tidak bulat']])
+    expect(r.jumlah['tidak bulat'].K).toEqual({ n: 1, nominal: 12_500_000 })
+    expect(r.total).toEqual({ K: { n: 3, nominal: 33_500_000 }, D: { n: 0, nominal: 0 } })
   })
   it('ganda antar berkas dibuang dari berkas kemudian; dalam satu berkas tidak', () => {
     const a = t('31/03/2025', 'TRF PT A', 10e6, 'K', 50e6), b = t('01/04/2025', 'TRF PT B', 7e6, 'K', 57e6)

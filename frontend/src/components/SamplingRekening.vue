@@ -448,6 +448,19 @@ async function salin() {
         </details>
         <details>
           <summary>Dibuang: {{ Object.entries(buang.hitung).map(([a, n]) => `${a} ${n}`).join(', ') || 'tidak ada' }}</summary>
+          <table class="ring" aria-label="Total dibuang per alasan">
+            <thead><tr><th>Alasan</th><th class="num">Kredit (pendapatan)</th><th class="num">Debit (HPP)</th></tr></thead>
+            <tbody>
+              <tr v-for="(j, a) in buang.jumlah" :key="a">
+                <th scope="row">{{ a }}</th>
+                <td v-for="arah in ['K', 'D']" :key="arah" class="num" :class="{ muted: !j[arah].n }">{{ j[arah].n ? `${j[arah].n} · ${rupiah(j[arah].nominal)}` : '–' }}</td>
+              </tr>
+              <tr class="tebal">
+                <th scope="row">Total dibuang</th>
+                <td v-for="arah in ['K', 'D']" :key="arah" class="num">{{ buang.total[arah].n }} · {{ rupiah(buang.total[arah].nominal) }}</td>
+              </tr>
+            </tbody>
+          </table>
           <p class="muted">Daftar di bawah hanya yang nominalnya di atas minimal (pendapatan {{ teksMinimal(batasK) }}, HPP {{ teksMinimal(batasD) }}), supaya bisa dicek tidak ada yang salah buang.</p>
           <table v-if="buang.baris.length" class="ring">
             <thead><tr><th>Tanggal</th><th>Remark</th><th>Arah</th><th class="num">Nominal</th><th>Alasan</th></tr></thead>
@@ -546,6 +559,7 @@ header p{margin:0}
 .grid-pos{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:6px 12px}
 .grid-pos label{justify-content:space-between}
 .ring .pos th{font-weight:normal;padding-left:18px}
+.ring .tebal th,.ring .tebal td{font-weight:600}
 .ok{color:var(--good)}
 .daftar{border:1px solid var(--rule);border-radius:8px;padding:8px 12px}
 .daftar summary{cursor:pointer}
