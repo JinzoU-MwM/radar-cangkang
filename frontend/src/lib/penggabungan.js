@@ -1169,13 +1169,33 @@ export function susunNamaSama(pendapatan, hpp, opsi = {}) {
             if (h - k >= o.selisih && h - k <= (o.selisihMaks || Infinity) && j.ada(n * h)) dapat = { n, h, k, rows: j.ambil(n * h) }
         }
       }
+      // Pendapatan tidak cukup untuk seluruh HPP: HPP dikecilkan (sebagian mutasi HPP kelompok itu), sebesar mungkin,
+      // supaya HPP per pax tetap dalam rentang dan selisihnya dengan harga dalam aturan (permintaan tim 17 Des 2026).
+      let hppPakai = g
+      if (!dapat) {
+        const jh = jangkauan(g, [1000], T, undefined, true)
+        for (const kolam of [semua.filter(r => kunci(r) === nama), semua]) {
+          if (!kolam.length || dapat) continue
+          const j = jangkauan(kolam, [1000], 120 * o.hargaMaks, undefined, true)
+          for (let n = 120; n >= 1 && !dapat; n--) {
+            for (let h = Math.floor(o.hargaMaks / o.kelipatanHarga) * o.kelipatanHarga; h >= o.hargaMin && !dapat; h -= o.kelipatanHarga) {
+              if (!j.ada(n * h)) continue
+              const lo = Math.max(n * o.hppMin, n * (h - (o.selisihMaks || Infinity))), hi = Math.min(n * o.hppMaks, n * (h - o.selisih), T)
+              const sh = hi >= lo ? jh.bawah(hi) : -1
+              if (sh >= lo) { dapat = { n, h, k: sh / n, rows: j.ambil(n * h) }; hppPakai = jh.ambil(sh) }
+            }
+          }
+        }
+      }
       if (!dapat) continue
       for (const r of dapat.rows) pakai.add(r)
-      for (const r of g) pakaiH.add(r)
-      const rows = [...dapat.rows].sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl)), hppUrut = [...g].sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl))
+      for (const r of hppPakai) pakaiH.add(r)
+      const rows = [...dapat.rows].sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl)), hppUrut = [...hppPakai].sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl))
+      const T2 = hppUrut.reduce((t, r) => t + r.nominal, 0)
       const bulan = Math.max(...[...rows, ...hppUrut].map(r => bulanKe(r.tgl))) + 1
       hasil.push({ bulan, kunci: `nama-${hasil.length}`, nama: namaBulan(bulan), jenis: 'umroh', agen: `${nama} (HPP ${paruh ? 'Jul–Des' : 'Jan–Jun'})`, namaSama: true,
-        pax: dapat.n, harga: dapat.h, hppPax: Math.round(dapat.k), totalPendapatan: dapat.n * dapat.h, totalHpp: T, pendapatan: rows, hpp: hppUrut, catatan: catatanDari(rows, nama, dapat.n) })
+        pax: dapat.n, harga: dapat.h, hppPax: Math.round(dapat.k), totalPendapatan: dapat.n * dapat.h, totalHpp: T2, pendapatan: rows, hpp: hppUrut,
+        catatan: [catatanDari(rows, nama, dapat.n), hppUrut.length < g.length ? `HPP dikecilkan: ${hppUrut.length} dari ${g.length} mutasi (${rupiah(T2)} dari ${rupiah(T)}) karena pendapatan tidak cukup` : ''].filter(Boolean).join('; ') })
     }
   }
   // (2) Satu mutasi HPP nama itu, pendapatan nama itu pada/sesudah tanggal HPP.

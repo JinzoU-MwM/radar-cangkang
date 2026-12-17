@@ -469,4 +469,13 @@ describe('susunNamaSama', () => {
     expect(k.pendapatan.map(r => r.id)).toEqual([1, 2])
     expect(k.catatan).toMatch(/1 transfer dari rekening PT sendiri.*nama lain di tanggal yang sama/)
   })
+  it('pendapatan tidak cukup untuk seluruh HPP: HPP dikecilkan, dengan catatan', async () => {
+    const { susunNamaSama } = await import('../penggabungan.js')
+    const H = Array.from({ length: 10 }, (_, i) => ({ id: i, tgl: `${String(i + 1).padStart(2, '0')}/08/2025`, nominal: 28e6, nama: 'FANDI AHMAD Z.Z' }))
+    const P = [{ id: 1, tgl: '02/08/2025', nominal: 90e6, nama: 'FANDI AHMAD Z Z' }]
+    const [k] = susunNamaSama(P, H, o)
+    expect(k).toMatchObject({ pax: 3, harga: 30e6, hppPax: 28e6, totalHpp: 84e6 })
+    expect(k.hpp).toHaveLength(3)
+    expect(k.catatan).toMatch(/HPP dikecilkan: 3 dari 10 mutasi/)
+  })
 })
