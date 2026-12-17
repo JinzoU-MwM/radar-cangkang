@@ -497,7 +497,8 @@ describe('HPP satu nama dipakai utuh (17 Des 2026)', () => {
     // 12 mutasi Jan–Des @28 jt; pendapatan 4 x 30 jt tiap akhir kuartal.
     const H = Array.from({ length: 12 }, (_, i) => ({ id: i, tgl: `10/${String(i + 1).padStart(2, '0')}/2024`, nominal: 28e6, nama: 'AGEN CONTOH' }))
     const P = [1, 2, 3].flatMap(q => Array.from({ length: 4 }, (_, j) => ({ id: q * 10 + j, tgl: `20/${String(q * 4).padStart(2, '0')}/2024`, nominal: 30e6, nama: `JAMAAH ${q}${j}` })))
-    const b = susunBlokNama(P, H, o)
+    // Batas 120 jt per keberangkatan: diisi berurutan 4 bulan (112 jt) per blok.
+    const b = susunBlokNama(P, H, { ...o, maksKeberangkatan: 120e6 })
     expect(b.blokNama).toHaveLength(1)
     expect(b).toHaveLength(3)
     // Berurutan dan tidak tumpang tindih: blok berikutnya mulai sesudah blok sebelumnya.
@@ -518,7 +519,7 @@ describe('HPP satu nama dipakai utuh (17 Des 2026)', () => {
 })
 
 describe('pendapatan satu nama dipakai utuh (17 Des 2026)', () => {
-  it('satukanPendapatan: nama sama satu unit, tanpa nama dan ATMB CREDT per bulan, transfer PT sendiri lepas', async () => {
+  it('satukanPendapatan: nama sama satu unit, tanpa nama, ATMB CREDT, dan transfer PT sendiri per bulan', async () => {
     const { satukanPendapatan, bukaSatuan } = await import('../penggabungan.js')
     const P = [
       { id: 1, tgl: '23/01/2024', nominal: 250e6, nama: 'HERU SISWANTO' }, { id: 2, tgl: '29/01/2024', nominal: 481e6, nama: 'HERU SISWANTO' },
@@ -528,9 +529,9 @@ describe('pendapatan satu nama dipakai utuh (17 Des 2026)', () => {
     ]
     const u = satukanPendapatan(P)
     const isi = u.filter(r => r.isi).map(r => r.isi.map(x => x.id).sort())
-    expect(isi).toEqual(expect.arrayContaining([[1, 2], [3, 4]]))
-    expect(isi).toHaveLength(2)
-    expect(u.filter(r => !r.isi).map(r => r.id).sort()).toEqual([5, 6, 7])
+    expect(isi).toEqual(expect.arrayContaining([[1, 2], [3, 4], [6, 7]]))
+    expect(isi).toHaveLength(3)
+    expect(u.filter(r => !r.isi).map(r => r.id).sort()).toEqual([5])
     const heru = u.find(r => r.isi && r.isi[0].id === 1)
     expect(bukaSatuan([{ pendapatan: [heru], hpp: [] }])[0].pendapatan.map(r => r.id)).toEqual([1, 2])
   })
