@@ -922,7 +922,7 @@ export function lembarGabung(hasil, trx, opsi = {}) {
 // Jumlah dicari dengan subset sum per satuan (pendapatan Rp1.000, HPP Rp10.000); transaksi yang bukan kelipatan
 // satuan itu tidak dipakai.
 export const PAX = { hargaMin: 29_000_000, hargaMaks: 35_000_000, kelipatanHarga: 500_000, hppMin: 27_000_000, hppMaks: 33_000_000,
-  kelipatanHpp: 50_000, selisih: 2_000_000, selisihMaks: 3_000_000, paxMin: 10, paxMaks: 0 /* tanpa batas (batas 45 pax dihapus 17 Des 2026: PT besar seperti PT Adam tidak bisa) */, diskonMaks: 5_000_000, kelipatanTotal: 100_000, persen: 50, perBulan: 1 }
+  kelipatanHpp: 50_000, selisih: 2_000_000, selisihMaks: 3_000_000, paxMin: 10, paxMaks: 0 /* tanpa batas (batas 45 pax dihapus 17 Des 2026: PT besar seperti PT Adam tidak bisa) */, diskonMaks: 5_000_000, kelipatanTotal: 100_000, paxGabung: 50, persen: 50, perBulan: 1 }
 // Total pendapatan per keberangkatan (jumlah transfer yang dipakai = pax x harga - diskon) harus bulat kelipatan
 // kelipatanTotal (bawaan Rp100 ribu, keputusan tim 17 Des 2026: bukan Rp1.156.377.000); 0 = bebas.
 const stepTotal = a => Math.max(1_000, Number(a?.kelipatanTotal) || 0)
@@ -1913,7 +1913,7 @@ function hitungPax(totalP, totalH, a) {
 }
 export function tempelNamaSama(keberangkatan, P, H, a, tidakDipakai = []) {
   const pakaiP = new Terpakai(keberangkatan.flatMap(k => k.pendapatan)), pakaiH = new Terpakai(keberangkatan.flatMap(k => k.hpp))
-  const dalam = (r, k) => hariKe(r.tgl) < hariKe(k.tanggal)
+  const dalam = (r, k) => hariKe(r.tgl) <= hariKe(k.tanggal) - JARAK_BAYAR_MIN
   const dekat = (u, k) => { const d = hariKe(k.tanggal) - hariKe(u.tgl); return d > 0 && d <= 92 }
   for (const k of keberangkatan) {
     if (k.tanpaPendapatan || k.dariRemark) continue
@@ -2229,7 +2229,9 @@ export function pasangPendapatan(berangkat, P, opsi = {}) {
       // Nama pendapatan yang sama dengan nama di HPP keberangkatan ini tidak dibatasi jaraknya (permintaan tim 15 Des 2026).
       // Pendapatan atas nama jamaah HPP utuh (opsi.cadangan) hanya untuk keberangkatan nama itu sendiri.
       const milikSendiri = u => (d.x.hpp || []).some(h => samaNama(h, u))
-      const pool = units.filter(u => !pakai.has(u) && hariKe(u.tgl) < d.hari && (d.hari - hariKe(u.tgl) <= (rekeningPt(u) ? JARAK_REKENING_PT : jarakBayar) || milikSendiri(u))
+      // Pembayaran paling lambat JARAK_BAYAR_MIN hari sebelum berangkat (keputusan tim 17 Des 2026: bayar 23/11 tidak untuk
+      // keberangkatan 24/11).
+      const pool = units.filter(u => !pakai.has(u) && hariKe(terakhir(u.isi || [u])) <= d.hari - JARAK_BAYAR_MIN && (d.hari - hariKe(u.tgl) <= (rekeningPt(u) ? JARAK_REKENING_PT : jarakBayar) || milikSendiri(u))
         && (!opsi.cadangan?.length || milikSendiri(u) || !opsi.cadangan.some(h => samaNama(h, u))))
       const sisaK = urutan.length - pil.filter(Boolean).length
       const bag = Math.max(0, target.pendapatan - pil.reduce((t, c) => t + (c ? c.n * c.h - c.diskon : 0), 0)) / Math.max(1, sisaK)
@@ -2308,25 +2310,99 @@ export function pasangPendapatan(berangkat, P, opsi = {}) {
 // tanggal yang sama, mis. dua-duanya 30/08/2024). Keberangkatan tanpa tanggal diberi tanggal pasti bulannya; bila
 // tanggalnya sudah dipakai, yang pembayaran terakhirnya lebih awal dipindah ke hari kerja paling awal bulan itu yang
 // sesudah pembayaran terakhirnya (awal dan akhir bulan), atau dimajukan bila tidak bisa.
-export function tanggalUnik(hasil) {
+export const JARAK_BERANGKAT = 7
+// Periode keberangkatan dalam sebulan: 0 awal (1–10), 1 tengah (11–20), 2 akhir (21–).
+export const periodeBulan = t => { const d = Number(String(t).slice(0, 2)); return d <= 10 ? 0 : d <= 20 ? 1 : 2 }
+// Jarak pembayaran terakhir ke keberangkatan (keputusan tim 17 Des 2026: bayar 23/11 berangkat 24/11 terlalu dekat;
+// "minimal 10 hari sebelumnya, jika tidak ada maka 7 hari atau 5 hari"): diutamakan 10, lalu 7, paling sedikit 5 hari.
+export const JARAK_BAYAR = [10, 7, 5]
+export const JARAK_BAYAR_MIN = 5
+// Pemeriksaan akhir semua aturan Pendapatan, HPP, dan Umroh (keputusan tim 17 Des 2026: "cek semua ini jangan sampai
+// lolos lagi"): keberangkatan umroh yang melanggar tidak dipakai dan dicatat di melanggar beserta alasannya. Bulan yang
+// berisi lebih dari perBulan keberangkatan: yang terkecil dilepas.
+export function periksaAturan(hasil, opsi = {}) {
+  if (!hasil?.keberangkatan?.length) return hasil
+  const a = { ...PAX, ...opsi }, rp = n => rupiah(Math.round(n))
+  const dicek = k => !k.tanpaPendapatan && !k.dariRemark && (k.jenis || 'umroh') === 'umroh'
+  const alasan = k => {
+    const n = k.pax, h = k.harga, P = k.totalPendapatan, H = k.totalHpp, out = []
+    if (!(n > 0)) return ['pax kosong']
+    if (a.paxMin && n < a.paxMin) out.push(`${n} pax di bawah minimal ${a.paxMin}`)
+    if (h < a.hargaMin || h > a.hargaMaks) out.push(`harga per pax ${rp(h)} di luar ${rp(a.hargaMin)}–${rp(a.hargaMaks)}`)
+    if (a.kelipatanHarga && h % a.kelipatanHarga) out.push(`harga per pax ${rp(h)} bukan kelipatan ${rp(a.kelipatanHarga)}`)
+    if (H / n < a.hppMin - 0.5 || H / n > a.hppMaks + 0.5) out.push(`HPP per pax ${rp(H / n)} di luar ${rp(a.hppMin)}–${rp(a.hppMaks)}`)
+    const m = (P - H) / n
+    if (m < a.selisih - 0.5 || (a.selisihMaks && m > a.selisihMaks + 0.5)) out.push(`selisih per pax ${rp(m)} di luar ${rp(a.selisih)}–${rp(a.selisihMaks)}`)
+    if ((k.diskon || 0) > a.diskonMaks) out.push(`diskon ${rp(k.diskon)} di atas ${rp(a.diskonMaks)}`)
+    if (Math.abs(n * h - (k.diskon || 0) - P) > 1) out.push('total pendapatan tidak sama dengan pax × harga − diskon')
+    if (a.pecahOtomatis !== false && (n > BATAS_PECAH.pax || Math.max(P, H) > (Number(a.batasNominal) || BATAS_PECAH.nominal)))
+      out.push(`melewati batas satu keberangkatan (${BATAS_PECAH.pax} pax atau ${rp(Number(a.batasNominal) || BATAS_PECAH.nominal)})`)
+    if (a.kelipatanTotal && Math.round(P) % a.kelipatanTotal) out.push(`total pendapatan ${rp(P)} bukan kelipatan ${rp(a.kelipatanTotal)}`)
+    const bayar = Math.max(...(k.pendapatan || []).map(r => hariKe(r.tgl)).filter(Number.isFinite))
+    if (k.tanggal && Number.isFinite(bayar) && hariKe(k.tanggal) - bayar < JARAK_BAYAR_MIN) out.push(`pembayaran terakhir ${dariHari(bayar)} kurang dari ${JARAK_BAYAR_MIN} hari sebelum berangkat`)
+    return out
+  }
+  const melanggar = [], L = [], tgl = new Set()
+  for (const k of hasil.keberangkatan) {
+    const x = dicek(k) ? alasan(k) : []
+    if (dicek(k) && k.tanggal && tgl.has(k.tanggal)) x.push('tanggal keberangkatan sama dengan keberangkatan lain')
+    else if (dicek(k) && k.tanggal && [...tgl].some(t => t.slice(3) === k.tanggal.slice(3) && periodeBulan(t) === periodeBulan(k.tanggal)))
+      x.push(`sebulan dua keberangkatan di ${['awal', 'pertengahan', 'akhir'][periodeBulan(k.tanggal)]} bulan`)
+    if (!x.length && k.tanggal) tgl.add(k.tanggal)
+    if (x.length) melanggar.push({ tanggal: k.tanggal, pax: k.pax, total: k.totalPendapatan, alasan: x })
+    else L.push(k)
+  }
+  const perBulan = Math.max(1, Number(a.perBulan) || 1), per = new Map()
+  for (const k of L) if (k.tanggal && dicek(k)) per.set(k.tanggal.slice(3), [...(per.get(k.tanggal.slice(3)) || []), k])
+  for (const list of per.values()) {
+    if (list.length <= perBulan) continue
+    for (const k of [...list].sort((p, q) => p.totalPendapatan - q.totalPendapatan).slice(0, list.length - perBulan)) {
+      L.splice(L.indexOf(k), 1)
+      melanggar.push({ tanggal: k.tanggal, pax: k.pax, total: k.totalPendapatan, alasan: [`lebih dari ${perBulan} keberangkatan dalam sebulan`] })
+    }
+  }
+  if (!melanggar.length) return hasil
+  const total = { pendapatan: L.reduce((n, k) => n + (k.totalPendapatan || 0), 0), hpp: L.reduce((n, k) => n + (k.totalHpp || 0), 0) }
+  return { ...hasil, keberangkatan: L, total: { ...hasil.total, ...total }, melanggar: [...(hasil.melanggar || []), ...melanggar] }
+}
+
+export function tanggalUnik(hasil, opsi = {}) {
   if (!hasil?.keberangkatan?.length) return hasil
   const kerja = n => { const w = new Date(n * 864e5).getUTCDay(); return w !== 0 && w !== 6 }
-  const batas = k => Math.max(...[...(k.hpp || []), ...(k.pendapatan || [])].map(r => hariKe(r.tgl)).filter(Number.isFinite), -Infinity)
+  // Pembayaran terakhir = pendapatan (pembayaran jamaah); HPP bisa dibayar sesudah berangkat (mis. keberangkatan April
+  // dengan HPP 28/11), jadi hanya dipakai bila tidak ada pendapatan.
+  const batas = k => Math.max(...(k.pendapatan?.length ? k.pendapatan : k.hpp || []).map(r => hariKe(r.tgl)).filter(Number.isFinite), -Infinity)
   const ks = hasil.keberangkatan.map(k => (k.tanpaPendapatan || k.tanggal ? k : { ...k, tanggal: tanggalPasti(k.bulan, terakhir(k.pendapatan || [])) }))
   const dipakai = new Set()
+  // Keputusan tim 17 Des 2026 (24/11 dan 28/11 terlalu berdekatan): sebulan paling banyak satu keberangkatan per
+  // periode (awal 1–10, tengah 11–20, akhir 21–), dan antarkeberangkatan paling sedikit JARAK_BERANGKAT hari (juga
+  // antarbulan, mis. 30/09 dan 01/10). Bila tidak ada hari yang memenuhi, cukup tidak kembar (pemeriksaan akhir
+  // menolak yang masih melanggar).
+  const jauh = x => { const t0 = dariHari(x); return ![...dipakai].some(t => Math.abs(hariKe(t) - x) < JARAK_BERANGKAT || (t.slice(3) === t0.slice(3) && periodeBulan(t) === periodeBulan(t0))) }
+  const bebas = x => kerja(x) && !dipakai.has(dariHari(x))
   // Yang pembayaran terakhirnya paling akhir memilih tanggal lebih dulu (tetap di tanggalnya).
   const urut = ks.map((k, i) => i).filter(i => ks[i].tanggal && !ks[i].tanpaPendapatan).sort((a, b) => batas(ks[b]) - batas(ks[a]))
   for (const i of urut) {
     const k = ks[i]
-    if (!dipakai.has(k.tanggal)) { dipakai.add(k.tanggal); continue }
+    // Tetap di tanggalnya bila tidak berdekatan dan paling sedikit JARAK_BAYAR_MIN hari sesudah pembayaran terakhir.
+    if (jauh(hariKe(k.tanggal)) && hariKe(k.tanggal) - batas(k) >= JARAK_BAYAR_MIN) { dipakai.add(k.tanggal); continue }
     const [, mm, yy] = k.tanggal.split('/').map(Number), awalB = hariKe(`01/${String(mm).padStart(2, '0')}/${yy}`)
-    const akhirB = hariKe(dariHari(Date.UTC(yy, mm, 0) / 864e5))
+    // Desember paling lambat tanggal 20 (seperti tanggalDesember).
+    const akhirB = mm === 12 ? hariKe(`20/12/${yy}`) : hariKe(dariHari(Date.UTC(yy, mm, 0) / 864e5))
     const asal = hariKe(k.tanggal), b = batas(k)
     let n = null
     // Berjauhan seperti keputusan tim 15 Des 2026 (awal dan akhir bulan): hari kerja paling awal bulan itu yang sesudah
     // pembayaran terakhirnya.
-    for (let x = Math.max(awalB, b + 1); x < asal && n == null; x++) if (kerja(x) && !dipakai.has(dariHari(x))) n = x
-    for (let x = asal + 1; x <= akhirB && n == null; x++) if (kerja(x) && !dipakai.has(dariHari(x))) n = x
+    // Berturut-turut dilonggarkan: jauh dari keberangkatan lain dan 10/7/5 hari sesudah pembayaran; 10/7/5 hari sesudah
+    // pembayaran saja; terakhir tanggal asal bila tidak kembar (pemeriksaan akhir menolak yang masih melanggar).
+    const jj = x => bebas(x) && jauh(x)
+    for (const [syarat, jeda] of [...JARAK_BAYAR.map(j => [jj, j]), ...JARAK_BAYAR.map(j => [bebas, j]), [null]]) {
+      if (!syarat) { if (!dipakai.has(k.tanggal)) n = asal; if (n != null) break; continue }
+      for (let x = Math.max(awalB, b + jeda); x < asal && n == null; x++) if (syarat(x)) n = x
+      for (let x = Math.max(asal + 1, b + jeda); x <= akhirB && n == null; x++) if (syarat(x)) n = x
+      for (let x = Math.min(asal - 1, akhirB); x >= Math.max(awalB, b + jeda) && n == null; x--) if (syarat(x)) n = x
+      if (n != null) break
+    }
     if (n == null) continue
     const t = dariHari(n), [dd, m2, y2] = t.split('/').map(Number)
     ks[i] = { ...k, tanggal: t, nama: `${String(dd).padStart(2, '0')} ${BULAN[m2 - 1]} ${y2}` }
@@ -2340,13 +2416,14 @@ export function tanggalUnik(hasil) {
     const k = ks[i]
     if (!k.tanggal || k.tanpaPendapatan || k.dariRemark || k.tanggal.slice(3, 5) !== '12') continue
     const yy = Number(k.tanggal.slice(6)), nov = `11/${yy}`
-    if (perBulan(nov) >= 2) continue
+    if (perBulan(nov) >= Math.max(1, Number(opsi.perBulan ?? PAX.perBulan) || 1)) continue
     const b = batas(k), akhirNov = hariKe(`30/${nov}`), awalNov = hariKe(`01/${nov}`)
     let n = null
-    for (let x = akhirNov; x >= Math.max(awalNov, b + 1) && n == null; x--) if (kerja(x) && !dipakai.has(dariHari(x))) n = x
-    if (n == null || n < akhirNov - 7) continue
+    dipakai.delete(k.tanggal)
+    for (const j of JARAK_BAYAR) for (let x = akhirNov; x >= Math.max(awalNov, b + j) && n == null; x--) if (bebas(x) && jauh(x)) n = x
+    if (n == null || n < akhirNov - 7) { dipakai.add(k.tanggal); continue }
     const t = dariHari(n)
-    dipakai.delete(k.tanggal); dipakai.add(t)
+    dipakai.add(t)
     ks[i] = { ...k, tanggal: t, bulan: k.bulan - 1, nama: `${t.slice(0, 2)} November ${yy}` }
   }
   // Urut menurut tanggal keberangkatan (sebelumnya urut bulan saja: 20/12 tampil sebelum 06/12).
@@ -2771,6 +2848,40 @@ export function paxMinimalWajib(h, opsi = {}) {
     if (g) { L.splice(L.indexOf(g.y), 1); L.push(gabungDua(kecil, g.y, g.c)) }
   }
   return sebulanDua(h, opsi)
+}
+// Keberangkatan di bawah paxGabung (bawaan 50) pax digabung dengan keberangkatan terdekat (paling jauh 2 bulan) bila
+// gabungannya tetap sah: harga dan selisih per pax, paling banyak BATAS_PECAH pax dan Rp2 M (keputusan tim 17 Des 2026:
+// "jumlah pax di bawah 50 harusnya bisa digabungkan"). Tanggal gabungan = tanggal yang lebih akhir, jadi semua
+// pembayaran tetap sebelum berangkat. Hasil pecah dan keberangkatan dari remark tidak digabung.
+const JARAK_GABUNG = 62
+export function gabungKecil(hasil, opsi = {}) {
+  const a = { ...PAX, ...opsi }, paxMin = Math.max(0, Number(a.paxMin) || 0), batasPax = Math.max(Number(a.paxGabung) || 0, paxMin)
+  if (!batasPax || !hasil?.keberangkatan?.length) return hasil
+  const boleh = k => k.tanggal && !k.tanpaPendapatan && !k.dariRemark && !k.pecahDari && k.harga > 0
+  const L = [...hasil.keberangkatan], lewat = new Set()
+  for (let ulang = 0; ulang < 200; ulang++) {
+    const kecil = L.filter(k => boleh(k) && k.pax < batasPax && !lewat.has(k)).sort((p, q) => p.pax - q.pax)[0]
+    if (!kecil) break
+    const jarak = k => Math.abs(hariKe(k.tanggal) - hariKe(kecil.tanggal))
+    let g = null
+    for (const y of L.filter(k => k !== kecil && boleh(k) && jarak(k) <= JARAK_GABUNG).sort((p, q) => jarak(p) - jarak(q) || p.pax - q.pax)) {
+      const P = kecil.totalPendapatan + y.totalPendapatan, H = kecil.totalHpp + y.totalHpp
+      if (Math.max(P, H) > BATAS_PECAH.nominal) continue
+      const c = sahGabung(a, P, H)
+      if (c && c.n <= BATAS_PECAH.pax) { g = { y, c }; break }
+    }
+    if (!g) { lewat.add(kecil); continue }
+    const baru = gabungDua(kecil, g.y, g.c)
+    L.splice(L.indexOf(kecil), 1); L.splice(L.indexOf(g.y), 1, baru)
+  }
+  // Pax minimal per keberangkatan berlaku juga untuk hasil tahap sisa dan nama sama (keputusan tim 17 Des 2026: 6 pax
+  // lolos walau minimal 15): yang tetap di bawahnya dan tidak bisa digabung tidak dipakai.
+  const buang = L.filter(k => boleh(k) && k.pax < paxMin)
+  if (L.length === hasil.keberangkatan.length && !buang.length) return hasil
+  const K = L.filter(k => !buang.includes(k)).sort((x, y) => hariKe(x.tanggal) - hariKe(y.tanggal))
+  const total = { pendapatan: K.reduce((n, k) => n + (k.totalPendapatan || 0), 0), hpp: K.reduce((n, k) => n + (k.totalHpp || 0), 0) }
+  return { ...hasil, keberangkatan: K, total: { ...hasil.total, ...total },
+    melanggar: [...(hasil.melanggar || []), ...buang.map(k => ({ tanggal: k.tanggal, pax: k.pax, total: k.totalPendapatan, alasan: [`di bawah ${paxMin} pax dan tidak bisa digabung`] }))] }
 }
 // Batas satu keberangkatan hasil gabungan (sama dengan batas pecah otomatis): pendapatan atau HPP di atas Rp2 M.
 const lewatBatas = (P, H, o = {}) => o.pecahOtomatis !== false && Math.max(P, H) > (Number(o.batasNominal) || 2_000_000_000)

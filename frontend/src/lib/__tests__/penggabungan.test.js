@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import bacaSemua from 'read-excel-file/node'
-import { hijriah, namaGrup, namaGrupTanggal, pecahKeberangkatan, satukanHpp, tanggalUnik, urutanHarga, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, teksDariTabel, teksDariPdf, bacaRekap, totalRekap, trxDariExcel, trxDariHasil, gabungKeberangkatan, pilihMendekati, lembarGabung, warnaKeberangkatan, tanggalNama, invoiceGabung, invoiceDariExcel, invoiceDariExcelWarna, cekInvoiceRekening, kelompokKurang, cobaPilih, kunciKanon, GABUNG } from '../penggabungan.js'
+import { periksaAturan, gabungKecil, hijriah, namaGrup, namaGrupTanggal, pecahKeberangkatan, satukanHpp, tanggalUnik, urutanHarga, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, teksDariTabel, teksDariPdf, bacaRekap, totalRekap, trxDariExcel, trxDariHasil, gabungKeberangkatan, pilihMendekati, lembarGabung, warnaKeberangkatan, tanggalNama, invoiceGabung, invoiceDariExcel, invoiceDariExcelWarna, cekInvoiceRekening, kelompokKurang, cobaPilih, kunciKanon, GABUNG } from '../penggabungan.js'
 import { bacaXlsxBerwarna } from '../excelWarna.js'
 import { xlsxDariLembar, GAYA_TANDA } from '../rekeningKoran.js'
 
@@ -227,9 +227,9 @@ TOTAL 963`
   it('dua keberangkatan sebulan tidak di tanggal yang sama', () => {
     const k = (kunci, tanggal, bayar) => ({ kunci, bulan: 24295, tanggal, pax: 10, hpp: [{ tgl: bayar, nominal: 1 }], pendapatan: [{ tgl: bayar, nominal: 1 }] })
     const h = tanggalUnik({ keberangkatan: [k('a', '30/08/2024', '30/07/2024'), k('b', '30/08/2024', '28/07/2024'), k('c', '30/09/2024', '01/09/2024')] })
-    // Yang pembayaran terakhirnya lebih awal (b) ke awal bulan: Kamis 01/08/2024 (awal dan akhir bulan).
-    expect(h.keberangkatan.map(x => x.tanggal)).toEqual(['01/08/2024', '30/08/2024', '30/09/2024'])
-    expect(h.keberangkatan[0].nama).toBe('01 Agustus 2024')
+    // Yang pembayaran terakhirnya lebih awal (b) ke awal bulan, 10 hari sesudah bayar 28/07: Rabu 07/08/2024.
+    expect(h.keberangkatan.map(x => x.tanggal)).toEqual(['07/08/2024', '30/08/2024', '30/09/2024'])
+    expect(h.keberangkatan[0].nama).toBe('07 Agustus 2024')
   })
 
   it('keberangkatan urut tanggal; Desember dimajukan ke akhir November bila bisa', () => {
@@ -238,6 +238,59 @@ TOTAL 963`
     expect(tanggalUnik({ keberangkatan: [k('a', 24299, '20/12/2024', '29/11/2024'), k('b', 24299, '06/12/2024', '30/11/2024')] }).keberangkatan.map(x => x.tanggal)).toEqual(['06/12/2024', '20/12/2024'])
     // Pembayaran terakhir 28/10: ke hari kerja terakhir November (Jumat 29/11/2024).
     expect(tanggalUnik({ keberangkatan: [k('c', 24299, '06/12/2024', '28/10/2024')] }).keberangkatan.map(x => [x.tanggal, x.bulan])).toEqual([['29/11/2024', 24298]])
+  })
+
+  it('keberangkatan tidak berdekatan, dan 10/7/5 hari sesudah pembayaran terakhir', () => {
+    const k = (kunci, bulan, tanggal, bayar) => ({ kunci, bulan, tanggal, pax: 10, hpp: [{ tgl: bayar, nominal: 1 }], pendapatan: [{ tgl: bayar, nominal: 1 }] })
+    // Dua keberangkatan 28/11/2025, bayar 10/11: tidak ada hari 14 hari dari 28/11 yang 5+ hari sesudah bayar, jadi
+    // 10 hari sesudah bayar: Kamis 20/11.
+    const a = tanggalUnik({ keberangkatan: [k('a', 24310, '28/11/2025', '25/11/2025'), k('b', 24310, '28/11/2025', '10/11/2025')] })
+    expect(a.keberangkatan.map(x => x.tanggal)).toEqual(['20/11/2025', '28/11/2025'])
+    // Bayar 01/11: 10 hari sesudahnya, Selasa 11/11.
+    const b = tanggalUnik({ keberangkatan: [k('a', 24310, '28/11/2025', '25/11/2025'), k('b', 24310, '28/11/2025', '01/11/2025')] })
+    expect(b.keberangkatan.map(x => x.tanggal)).toEqual(['11/11/2025', '28/11/2025'])
+    // Bayar 23/11: tidak ada hari kerja 5+ hari sesudahnya yang kosong di November; tidak dipindah ke 24/11 (tanggal
+    // kembar ditolak pemeriksaan akhir).
+    const c = tanggalUnik({ keberangkatan: [k('a', 24310, '28/11/2025', '25/11/2025'), k('b', 24310, '28/11/2025', '23/11/2025')] })
+    expect(c.keberangkatan.map(x => x.tanggal)).toEqual(['28/11/2025', '28/11/2025'])
+    // 24/11 dan 05/12 berjarak 11 hari (beda bulan): tetap. Desember (bayar 20/11) tidak ke akhir November: periode
+    // akhir November sudah dipakai 24/11.
+    const d = tanggalUnik({ keberangkatan: [k('a', 24310, '24/11/2025', '10/11/2025'), k('b', 24311, '05/12/2025', '20/11/2025')] }, { perBulan: 2 })
+    expect(d.keberangkatan.map(x => x.tanggal)).toEqual(['24/11/2025', '05/12/2025'])
+    // Antarbulan kurang dari 7 hari (30/09 dan 01/10): yang pembayarannya lebih awal dipindah ke awal/tengah bulannya.
+    const e = tanggalUnik({ keberangkatan: [k('a', 24308, '30/09/2025', '01/09/2025'), k('b', 24309, '01/10/2025', '20/09/2025')] })
+    expect(e.keberangkatan.map(x => x.tanggal)).toEqual(['11/09/2025', '01/10/2025'])
+  })
+
+  it('keberangkatan di bawah 50 pax digabung; di bawah pax minimal yang tidak bisa digabung tidak dipakai', () => {
+    const k = (kunci, tanggal, pax, P, H) => ({ kunci, bulan: 24300, tanggal, nama: tanggal, pax, harga: P / pax, diskon: 0, totalPendapatan: P, totalHpp: H,
+      pendapatan: [{ tgl: '01/01/2025', nominal: P }], hpp: [{ tgl: '01/01/2025', nominal: H }] })
+    const h = gabungKecil({ keberangkatan: [k('a', '10/03/2025', 20, 650e6, 600e6), k('b', '28/03/2025', 25, 812.5e6, 750e6), k('c', '30/09/2025', 6, 195e6, 180e6), k('d', '30/10/2025', 70, 2.275e9, 2.1e9)], total: {} }, { paxMin: 15 })
+    expect(h.keberangkatan.map(x => [x.tanggal, x.pax, x.totalPendapatan])).toEqual([['28/03/2025', 45, 1.4625e9], ['30/10/2025', 70, 2.275e9]])
+    expect(h.melanggar.map(x => x.alasan)).toEqual([['di bawah 15 pax dan tidak bisa digabung']])
+    // paxGabung 0: tidak digabung, pax minimal tetap berlaku.
+    expect(gabungKecil({ keberangkatan: [k('a', '10/03/2025', 20, 650e6, 600e6), k('b', '28/03/2025', 25, 812.5e6, 750e6)], total: {} }, { paxMin: 15, paxGabung: 0 }).keberangkatan).toHaveLength(2)
+  })
+
+  it('pemeriksaan akhir: keberangkatan yang melanggar aturan tidak dipakai', () => {
+    const k = (tanggal, pax, harga, diskon, H) => ({ tanggal, nama: tanggal, pax, harga, diskon, totalPendapatan: pax * harga - diskon, totalHpp: H, pendapatan: [], hpp: [] })
+    const o = { hargaMin: 28e6, hargaMaks: 35e6, hppMin: 26e6, hppMaks: 33e6, paxMin: 15, perBulan: 2 }
+    const h = periksaAturan({ keberangkatan: [
+      k('10/03/2025', 20, 32.5e6, 0, 600e6),        // sah
+      k('12/03/2025', 6, 32.5e6, 0, 180e6),         // pax di bawah 15
+      k('20/04/2025', 20, 36e6, 0, 660e6),          // harga di atas tertinggi
+      k('21/05/2025', 20, 32.5e6, 0, 640e6),        // selisih 0,5 jt
+      k('22/06/2025', 20, 32.5e6, 6e6, 600e6),      // diskon di atas 5 jt
+      k('23/07/2025', 20, 32.5e6, 50_000, 600e6),   // total bukan kelipatan 100 rb
+      k('01/08/2025', 20, 32.5e6, 0, 600e6), k('15/08/2025', 25, 32.5e6, 0, 750e6), k('29/08/2025', 16, 32e6, 0, 480e6),   // 3 sebulan
+    ], total: {} }, o)
+    // Bulan berisi 3: yang pendapatannya terkecil (29/08, Rp512 jt) dilepas.
+    expect(h.keberangkatan.map(x => x.tanggal)).toEqual(['10/03/2025', '01/08/2025', '15/08/2025'])
+    expect(h.melanggar.map(x => [x.tanggal, x.alasan.length])).toEqual([['12/03/2025', 1], ['20/04/2025', 1], ['21/05/2025', 1], ['22/06/2025', 1], ['23/07/2025', 1], ['29/08/2025', 1]])
+    // Pembayaran terakhir kurang dari 5 hari sebelum berangkat, dan tanggal kembar.
+    const j = periksaAturan({ keberangkatan: [{ ...k('28/11/2025', 20, 32.5e6, 0, 600e6), pendapatan: [{ tgl: '25/11/2025', nominal: 1 }] }, k('10/11/2025', 20, 32.5e6, 0, 600e6), k('10/11/2025', 20, 32.5e6, 0, 600e6)], total: {} }, o)
+    expect(j.melanggar.map(x => x.alasan[0])).toEqual(['pembayaran terakhir 25/11/2025 kurang dari 5 hari sebelum berangkat', 'tanggal keberangkatan sama dengan keberangkatan lain'])
+    expect(h.melanggar[0].alasan[0]).toBe('6 pax di bawah minimal 15')
   })
 
   it('total pendapatan per keberangkatan harus kelipatan Rp100 ribu (bawaan)', () => {
