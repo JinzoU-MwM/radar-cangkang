@@ -396,11 +396,25 @@ describe('paxCocok dan transfer rekening sendiri', () => {
     expect(paxCocok(trx, rekap, o, 0, saranJamaah(trx, rekap, o)[0])).toEqual([1, 2, 3])
     expect(teksRentang([1, 2, 3, 6, 8, 9])).toBe('1–3, 6, 8–9')
   })
-  it('pengirim bernama PT sendiri dibuang dari saringan sebagai transfer rekening sendiri', async () => {
-    const { alasanBuang, cocokNamaPt } = await import('../rekeningKoran.js')
+  it('transfer dari rekening PT sendiri ditandai (tidak dibuang); transfer ke rekening PT sendiri dibuang', async () => {
+    const { alasanBuang, cocokNamaPt, saringSampling } = await import('../rekeningKoran.js')
+    const o = { namaPt: 'PT Adam Internasional Tur Dan Travel', dari: '2024-01-01', sampai: '2024-12-31' }
     const t = { tgl: '19/04/2024', ket: 'MCM InhouseTrf DARI ADAM INTERNASIONAL TUR DAN TRAVEL Transfer Fee', nominal: 2_683_725_000, arah: 'K' }
-    expect(cocokNamaPt('PT Adam Internasional Tur Dan Travel')('ADAM INTERNASIONAL TUR DAN TRA')).toBe(true)
-    expect(alasanBuang(t, { namaPt: 'PT Adam Internasional Tur Dan Travel', dari: '2024-01-01', sampai: '2024-12-31' })).toBe('transfer rekening sendiri')
-    expect(alasanBuang({ ...t, ket: 'MCM InhouseTrf DARI SITI MAEMUNAH' }, { namaPt: 'PT Adam Internasional Tur Dan Travel', dari: '2024-01-01', sampai: '2024-12-31' })).toBe('')
+    expect(cocokNamaPt(o.namaPt)('ADAM INTERNASIONAL TUR DAN TRA')).toBe(true)
+    expect(alasanBuang(t, o)).toBe('')
+    expect(saringSampling([t], o)[0].sendiri).toBe(true)
+    expect(alasanBuang({ ...t, arah: 'D', ket: 'MCM InhouseTrf KE ADAM INTERNASIONAL TUR DAN TRAVEL' }, o)).toBe('transfer rekening sendiri')
+    expect(saringSampling([{ ...t, ket: 'MCM InhouseTrf DARI SITI MAEMUNAH' }], o)[0].sendiri).toBe(undefined)
+  })
+  it('transfer rekening sendiri hanya cadangan keberangkatan, dengan catatan', async () => {
+    const { gabungKeberangkatan, keteranganStatus } = await import('../penggabungan.js')
+    const o = { hargaAwal: 35e6, hargaMin: 35e6, hariSebelum: 7, diskonPax: 0, satuNama: 1, batasNama: 0 }
+    const trx = [{ id: 1, tgl: '05/01/2025', nominal: 35e6, nama: 'Budi Santoso' }, { id: 2, tgl: '06/01/2025', nominal: 35e6, nama: 'PT CONTOH', sendiri: true }]
+    const [satu] = gabungKeberangkatan(trx, [{ tgl: '01/02/2025', pax: 1 }], o)
+    expect(satu).toMatchObject({ status: 'cocok', catatan: '' })
+    expect(satu.rows.map(r => r.id)).toEqual([1])
+    const [dua] = gabungKeberangkatan(trx, [{ tgl: '01/02/2025', pax: 2 }], o)
+    expect(dua.status).toBe('cocok')
+    expect(keteranganStatus(dua)).toMatch(/Catatan: memakai 1 transfer dari rekening PT sendiri/)
   })
 })

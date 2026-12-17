@@ -639,7 +639,8 @@ export function saringSampling(trx, opsi = {}) {
     const pengirim = pengirimMasuk(t)
     const kategori = bag === 'pendapatan' ? (badanUsaha(pengirim || namaPihak(t.ket)) ? 'badan usaha' : 'perorangan')
       : bag === 'beban' ? kategoriBeban(t.ket) : kHpp || (badanUsaha(namaPihak(t.ket)) ? 'vendor' : 'perorangan')
-    out.push({ ...t, nama: pengirim || namaDariKet(t.ket), bagian: bag, kategori, prioritas: !!kHpp, alasan })
+    const sendiri = !!o.namaPt && t.arah === 'K' && cocokNamaPt(o.namaPt)(namaTrx(t))
+    out.push({ ...t, nama: pengirim || namaDariKet(t.ket), bagian: bag, kategori, prioritas: !!kHpp, alasan, ...(sendiri ? { sendiri: true } : {}) })
   }
   return out
 }
@@ -670,9 +671,9 @@ export function alasanBuang(t, opsi = {}) {
   // BRI teller: "<catatan> ; ESB:INDS:..." (mis. "Usaha ; ESB:...") adalah setoran di kantor cabang, sama seperti TUNAI.
   if (/SETOR(?:AN)?\s*TUNAI|STR\s*TUNAI|CASH\s*DEPOSIT|SETOR\s*TUN|SETORAN\s+VIA\s+CDM|\bCDM\b|^\s*TUNAI\b|;\s*ESB:/i.test(ket)) return 'setoran tunai'
   if (KECUALI_RX.test(ket)) return 'pindah buku'
-  // Pengirim/penerima bernama PT sendiri (opsi.namaPt): pindah dana antar rekening sendiri (permintaan tim 17 Des 2026,
-  // contoh PT Adam: Rp5,9 M transfer dari rekening PT terbaca pendapatan).
-  if (o.namaPt && cocokNamaPt(o.namaPt)(namaTrx(t))) return 'transfer rekening sendiri'
+  // Transfer KE rekening PT sendiri (opsi.namaPt) bukan HPP. Transfer DARI rekening PT sendiri tidak dibuang: ditandai
+  // (saringSampling: sendiri) dan hanya jadi cadangan keberangkatan, dengan catatan (permintaan tim 17 Des 2026).
+  if (o.namaPt && t.arah === 'D' && cocokNamaPt(o.namaPt)(namaTrx(t))) return 'transfer rekening sendiri'
   if (REFUND_RX.test(ket)) return 'refund'
   if (PINJAMAN_RX.test(ket) || PINJAMAN_RX.test(t.nama || '')) return 'pinjaman'
   if (transaksiHaji(ket) && !UMROH_RX.test(ket)) return 'haji'

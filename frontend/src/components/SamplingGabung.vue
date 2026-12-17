@@ -19,9 +19,11 @@ const emit = defineEmits(['ke-invoice', 'invoice', 'mutasi', 'rekening-asli'])
 // Mutasi: Excel hasil sampling yang diunggah, atau hasil tab Rekening Koran.
 const sumber = ref(''), namaBerkas = ref(''), err = ref(''), trxExcel = ref([]), trxExcelHpp = ref([]), lapkeuExcel = ref(null), memuat = ref('')
 let berkasUnggah = null
-// Transfer dari/ke rekening PT sendiri (nama pihak mirip Nama PT) bukan pendapatan/HPP: dibuang juga untuk Excel unggahan.
+// Transfer dari rekening PT sendiri (nama pihak mirip Nama PT) ditandai sendiri: hanya cadangan keberangkatan, dengan
+// catatan. Transfer ke rekening PT sendiri bukan HPP: dibuang (juga untuk Excel unggahan).
+const tandaiSendiri = rows => { const sendiri = cocokNamaPt(props.namaPt); return rows.map(r => (sendiri(r.nama || '') ? { ...r, sendiri: true } : r)) }
 const bukanSendiri = rows => { const sendiri = cocokNamaPt(props.namaPt); return rows.filter(r => !sendiri(r.nama || '')) }
-const trx = computed(() => bukanSendiri(sumber.value === 'tab' ? trxDariHasil(props.hasil, jenis.value) : sumber.value === 'excel' ? trxExcel.value : []))
+const trx = computed(() => tandaiSendiri(sumber.value === 'tab' ? trxDariHasil(props.hasil, jenis.value) : sumber.value === 'excel' ? trxExcel.value : []))
 // Tersambung ke langkah 1: begitu tab Rekening Koran punya hasil, dipakai otomatis (kecuali Excel sudah diunggah).
 watch(() => !!props.hasil, ada => { if (ada && sumber.value !== 'excel') sumber.value = 'tab'; else if (!ada && sumber.value === 'tab') sumber.value = '' }, { immediate: true })
 const banks = computed(() => daftarBank(trx.value))
@@ -520,7 +522,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
                   <template v-if="bisaPax[i] === undefined">menghitung…</template>
                   <template v-else-if="bisaPax[i]?.length">cocok: {{ teksRentang(bisaPax[i]) }} jamaah</template>
                   <template v-else>tidak ada jumlah jamaah yang cocok</template>
-                  · dana {{ rupiah(saran[i].dana) }} ({{ saran[i].dari }}–{{ saran[i].sampai }})</template>
+                  · dana {{ rupiah(saran[i].dana) }}{{ saran[i].sendiri ? ` + transfer PT sendiri ${rupiah(saran[i].sendiri)}` : '' }} ({{ saran[i].dari }}–{{ saran[i].sampai }})</template>
               </td>
             </tr>
           </tbody>
@@ -607,7 +609,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
                 <td v-for="b in banks" :key="b" class="rp">{{ h.perBank[b] ? rupiah(h.perBank[b]) : '' }}</td>
                 <td class="rp">{{ h.terkumpul ? rupiah(h.terkumpul) : '' }}</td>
                 <td class="rp">{{ h.status === 'cocok' ? rupiah(h.diskon) : '' }}</td>
-                <td><span :class="['st', h.status]">{{ STATUS[h.status] }}</span> <span class="small muted">{{ keteranganStatus(h, aturan.hargaMin) }}</span></td>
+                <td><span :class="['st', h.status]">{{ STATUS[h.status] }}</span> <span class="small" :class="h.catatan ? 'err' : 'muted'">{{ keteranganStatus(h, aturan.hargaMin) }}</span></td>
                 <template v-if="adaHppGabung">
                   <template v-if="h.hpp?.status === 'cocok' || h.hpp?.status === 'longgar'">
                     <td class="rp">{{ rupiah(h.hpp.total) }}<div v-if="h.hpp.status === 'longgar'" class="small muted">{{ keteranganHpp(h) }}</div></td><td class="rp">{{ rupiah(Math.round(h.hpp.perPax)) }}</td><td class="rp">{{ rupiah(Math.round((h.terkumpul - h.hpp.total) / h.pax)) }}</td>
