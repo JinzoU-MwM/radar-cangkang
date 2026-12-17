@@ -287,7 +287,7 @@ const ATURAN_LAIN = [['hargaMin', 'Pendapatan per pax terendah'], ['hargaMaks', 
   ['hppMin', 'HPP per pax terendah'], ['hppMaks', 'HPP per pax tertinggi'], ['kelipatanHpp', 'Kelipatan HPP'], ['selisih', 'Selisih minimal']]
 // Aturan versi 2 dikelompokkan seperti PENGATURAN lembar kerja tim: Pendapatan, HPP, dan Umroh (keberangkatan).
 const ATURAN_PAX = [
-  { judul: 'Pendapatan', isi: [['hargaMin', 'Per pax terendah'], ['hargaMaks', 'Per pax tertinggi'], ['kelipatanHarga', 'Kelipatan (bulat)'], ['selisih', 'Selisih minimal dari HPP per pax']] },
+  { judul: 'Pendapatan', isi: [['hargaMin', 'Per pax terendah'], ['hargaMaks', 'Per pax tertinggi'], ['kelipatanHarga', 'Kelipatan (bulat)'], ['selisih', 'Selisih minimal dari HPP per pax'], ['diskonMaks', 'Diskon maksimal per keberangkatan (0 = tanpa diskon)']] },
   { judul: 'HPP', isi: [['hppMin', 'Per pax terendah'], ['hppMaks', 'Per pax tertinggi'], ['kelipatanHpp', 'Kelipatan (bulat)']] },
   { judul: 'Umroh', isi: [['paxMin', 'Pax minimal per keberangkatan'], ['perBulan', 'Keberangkatan maksimal per bulan'], ['persen', 'Target sampel (%)']] },
 ]
