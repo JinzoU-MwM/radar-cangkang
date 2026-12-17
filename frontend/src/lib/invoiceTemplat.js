@@ -4,6 +4,8 @@
 // Bagian ini murni (tanpa pdf.js/kanvas): masukannya potongan teks halaman { str, x, y (garis dasar, pt dari atas),
 // w (lebar pt), size }; komponen yang merender dan menghapus area di kanvas.
 
+import { hijriah } from './penggabungan.js'
+
 // Satukan potongan teks per baris (garis dasar berdekatan), lalu per "run" (potongan yang berdempetan, mis. pdf.js
 // memecah "31.500.000" jadi "31", ".", "5", "00.000").
 export function susunRun(items) {
@@ -42,7 +44,7 @@ const LABEL = [
   { kunci: 'total', re: /^total$/i, letak: 'kanan', angka: true },
   { kunci: 'sisa', re: /^sisa\s*(outstanding|tagihan|pembayaran)?$/i, letak: 'kanan', angka: true },
   // Nama pemesan ("Nama : ..."); nama perusahaan sendiri (": PT ...") di sebelahnya tidak diambil.
-  { kunci: 'kepada', re: /^nama(\s*(pemesan|pelanggan))?$/i, letak: 'kanan', bukan: /\b(PT|CV)\b/i },
+  { kunci: 'kepada', re: /^nama(\s*(pemesan|pelanggan))?$/i, letak: 'kanan', bukan: /\b(PT|CV)\b/i, pemesan: true },
   // Daftar nama jamaah di bawah kepala "NAMA CUSTOMER": baris pertama diganti nama, sisanya dikosongkan.
   { kunci: 'kepada', re: /^nama\s*(customer|jamaah|jemaah|peserta)$/i, letak: 'daftar' },
   // Isian contoh yang tidak ada datanya di rekening koran: dikosongkan, lalu diisi dari isian tambahan tab Invoice
@@ -62,6 +64,16 @@ const KOLOM = [
   { kunci: 'harga', re: /^harga/i, angka: true },
   { kunci: 'subtotal', re: /^(total|jumlah|sub\s*total)(\s*\(?(idr|rp)\)?)?$/i, angka: true },
 ]
+
+// Nama pemesan di kotak DATA PEMESAN ("Nama : ..."): nama grup keberangkatan, bukan nama pembayar (permintaan tim
+// 17 Des 2026). Invoice dari penggabungan sudah bernama grup ("Grup Safar 2"); selain itu nama grup dibuat dari bulan
+// Hijriah tanggal keberangkatan, dan bila tanggalnya tidak terbaca dipakai "Tagihan ke".
+export function namaPemesan(inv) {
+  const kepada = String(inv?.kepada || '').trim()
+  if (/^grup\b/i.test(kepada)) return kepada
+  const j = hijriah(tanggalDariTeks(inv?.uraian) || inv?.tgl)
+  return j ? `Grup ${j.nama}` : kepada
+}
 
 // Peta isian contoh invoice: daftar { kunci, str (teks asli), x0, x1, y, size, rata ('kiri', 'tengah', 'kanan') }.
 export function petaTemplat(items) {
@@ -98,6 +110,7 @@ export function petaTemplat(items) {
         if (label.bukan && nilai && label.bukan.test(nilai.str)) return
         if (titik && nilai) {
           ambil(label.kunci, nilai, label.angka)
+          if (label.pemesan) isian[isian.length - 1].pemesan = true
           isian[isian.length - 1].titik = nilai.x0 - titik.x1
           if (label.kunci === 'isian') isian[isian.length - 1].label = run.str.replace(/\s*:$/, '').trim()
           return
@@ -237,8 +250,9 @@ export function tglAwalBayar(bayar) {
 }
 // Angka baru ditulis menggantikan angka di teks contoh, awalan/akhiran dipertahankan ("1.150.000)" → "2.160.000)").
 const angkaSeperti = (contoh, v) => {
-  const n = Math.round(Number(v) || 0)
-  return String(contoh).replace(ANGKA, n ? n.toLocaleString('id-ID') : '-')
+  const n = Math.round(Number(v) || 0), angka = n ? n.toLocaleString('id-ID') : '-'
+  // Contoh yang angkanya sudah dikosongkan (tema bawaan PT Adam): angka ditulis apa adanya.
+  return ANGKA.test(String(contoh)) ? String(contoh).replace(ANGKA, angka) : angka
 }
 
 // Pembayaran dibagi ke n baris contoh: satu baris per pembayaran; bila lebih banyak, baris terakhir menjumlahkan sisanya.
@@ -263,7 +277,7 @@ export function ketBayar(contoh, s) {
 // Teks pengganti satu isian untuk invoice (hasil susunInvoice / invoiceManual).
 export function isiTemplat(f, inv, tambahan) {
   switch (f.kunci) {
-    case 'kepada': return String(inv.kepada || '')
+    case 'kepada': return f.pemesan ? namaPemesan(inv) : String(inv.kepada || '')
     case 'nomor': return String(inv.nomor || '')
     // Tanggal invoice mengikuti tanggal mutasi rekening paling awal; tanpa mutasi, tanggal invoice.
     case 'tanggal': return tanggalSeperti(f.str, tglAwalBayar(inv.bayar) || inv.tgl)
