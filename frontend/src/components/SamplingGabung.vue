@@ -187,18 +187,24 @@ const pakaiBulatH = ref(false), kelipatanH = ref(1_000)
 const POLA_WAJIB = POLA_BULAT.filter(([v]) => v > 0)
 const trxPakai = computed(() => saringTrx(trx.value, { minimal: pakaiMinimal.value ? parseAngka(minimalTeks.value) || 0 : 0, kelipatan: pakaiBulat.value ? kelipatan.value : 0, satuNama: pendSatuNama.value }))
 // HPP versi 1: tiap keberangkatan yang pendapatannya cocok dicarikan HPP dengan aturan per pax versi 2 (cocokkanHpp).
+// Dihitung di Web Worker (paxCocok.worker.js); isian berubah = pekerja lama dihentikan dan dimulai ulang.
+let pekerjaSaran = null
+const hentikanSaran = () => { pekerjaSaran?.terminate(); pekerjaSaran = null }
+onBeforeUnmount(hentikanSaran)
 watch(() => [trxPakai.value, JSON.stringify(rekap.value), JSON.stringify(aturanPakai.value), saran.value], () => {
   const nomor = ++urutanHitung
+  hentikanSaran()
   bisaPax.value = rekap.value.map(() => undefined)
-  setTimeout(async () => {
-    for (let i = 0; i < rekap.value.length; i++) {
-      if (nomor !== urutanHitung) return
-      const uji = rekap.value.map((k, j) => ({ k, j })).filter(({ k, j }) => j === i || (k.tgl && Number(k.pax) > 0))
-      const hasil = paxCocok(trxPakai.value, uji.map(x => x.k), aturanPakai.value, uji.findIndex(x => x.j === i), saran.value[i])
-      if (nomor !== urutanHitung) return
-      bisaPax.value[i] = hasil
-      await new Promise(r => setTimeout(r))
+  setTimeout(() => {
+    if (nomor !== urutanHitung || !rekap.value.length || !trxPakai.value.length) return
+    const w = new Worker(new URL('../lib/paxCocok.worker.js', import.meta.url), { type: 'module' })
+    pekerjaSaran = w
+    w.onmessage = e => {
+      if (w !== pekerjaSaran) return
+      if (e.data.selesai) { hentikanSaran(); return }
+      bisaPax.value[e.data.i] = e.data.hasil
     }
+    w.postMessage(JSON.parse(JSON.stringify({ trx: trxPakai.value, rekap: rekap.value, opsi: aturanPakai.value, saran: saran.value })))
   }, 400)
 }, { immediate: true })
 const hasilGabung = computed(() => trxPakai.value.length && rekap.value.length
