@@ -507,7 +507,7 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
             </label>
           </div>
           <div v-if="adaBarisBayar" class="small">Baris pembayaran:
-            <label><input v-model="isian.bayarRinci" type="radio" :value="true"> per mutasi rekening (DP-1, DP-2, ...)</label>
+            <label><input v-model="isian.bayarRinci" type="radio" :value="true"> {{ templatDipilih?.rekap ? 'per mutasi rekening (rekap pembayaran di tabel)' : 'per mutasi rekening (DP-1, DP-2, ...)' }}</label>
             <label><input v-model="isian.bayarRinci" type="radio" :value="false"> totalnya saja</label>
           </div>
         </div>

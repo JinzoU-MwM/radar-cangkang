@@ -307,6 +307,8 @@ export function slotPerBank(bayar, n) {
 const ENG = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']
 // Bulan singkat ditulis seperti contoh: Inggris ("09AUG") atau Indonesia ("24OKT", contoh PT Adam).
 const tglPendek = (t, indo) => { const m = String(t || '').match(/^(\d{1,2})\s+([A-Za-z]{3})\s+\d{4}$/); return m && BULAN.indexOf(m[2]) >= 0 ? `${m[1].padStart(2, '0')}${(indo ? BULAN[BULAN.indexOf(m[2])].toUpperCase() : ENG[BULAN.indexOf(m[2])])}` : String(t || '') }
+// Nama bank huruf besar tanpa nomor rekening; Mandiri ditulis BM seperti contoh PT Adam, Muamalat BMI.
+export const singkatBank = b => String(b || '').toUpperCase().split(/\s*,\s*/).map(x => x.replace(/\s*\d{3,}$/, '').replace(/^(BANK\s+)?MANDIRI$/, 'BM').replace(/^(BANK\s+)?MUAMALAT$/, 'BMI')).join(', ')
 // Keterangan baris pembayaran mengikuti contoh "DP-1/BM-IDR 09AUG/10.000.000": nomor DP, bank, tanggal, nominal.
 export function ketBayar(contoh, s) {
   const awal = (String(contoh).match(/^[A-Za-z]+/) || ['DP'])[0].toUpperCase()
@@ -316,7 +318,7 @@ export function ketBayar(contoh, s) {
   const depan = s.lunas ? '' : `${awal}-${no}/`
   // Bank Mandiri ditulis "BM" seperti contoh PT Adam ("DP-1/BM-IDR 24OKT/10.000.000"), Muamalat "BMI", supaya
   // keterangan muat di selnya tanpa dikecilkan.
-  const bank = String(s.bank || '').toUpperCase().split(/\s*,\s*/).map(b => b.replace(/\s*\d{3,}$/, '').replace(/^(BANK\s+)?MANDIRI$/, 'BM').replace(/^(BANK\s+)?MUAMALAT$/, 'BMI')).join(', ')
+  const bank = singkatBank(s.bank)
   const indo = /\d{2}(MEI|AGU|OKT|DES)\b/i.test(contoh)
   const tgl = s.sampai && s.sampai !== s.tanggal ? `${tglPendek(s.tanggal, indo)}-${tglPendek(s.sampai, indo)}` : tglPendek(s.tanggal, indo)
   return `${depan}${bank ? bank + '-' : ''}IDR ${tgl}/${Math.round(Number(s.nominal) || 0).toLocaleString('id-ID')}`
@@ -348,9 +350,10 @@ function isiDasar(f, inv, tambahan, opsi) {
     case 'isian': return String(tambahan?.['u:' + f.label] ?? '').trim()
     case 'sisa': return angkaSeperti(f.str, Math.max(0, (inv.total || 0) - (inv.bayar || []).reduce((s, b) => s + (Number(b.nominal) || 0), 0)))
     case 'bayarKet': case 'bayarTanda': case 'bayar': {
-      // Bawaan: total pembayaran per rekening bank, satu baris per bank (permintaan tim 17 Des 2026); dengan opsi.rinci
-      // per mutasi rekening.
-      const slot = (opsi.rinci ? slotBayar(inv.bayar, f.slot || 1) : slotPerBank(inv.bayar, f.slot || 1))[f.ke]
+      // Bawaan: total pembayaran per rekening bank, satu baris per bank (permintaan tim 17 Des 2026). opsi.rinci tanpa
+      // rekap di tabel (tema lain): per mutasi rekening (DP-1, DP-2, ...). Tema berekap (PT Adam): baris tetap per bank,
+      // rinciannya ditulis sebagai rekap pembayaran di tabel.
+      const slot = (opsi.rinci && !opsi.rekap ? slotBayar(inv.bayar, f.slot || 1) : slotPerBank(inv.bayar, f.slot || 1))[f.ke]
       if (!slot) return ''
       return f.kunci === 'bayarTanda' ? f.str || '-' : f.kunci === 'bayar' ? angkaSeperti(f.str, slot.nominal) : ketBayar(f.str, slot)
     }
