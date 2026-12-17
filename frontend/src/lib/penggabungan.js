@@ -1140,7 +1140,12 @@ export function satukanHpp(H) {
   const hasil = [...lepas]
   let n = 0
   const unit = isi => (isi.length < 2 ? isi[0] : { ...isi[isi.length - 1], nominal: isi.reduce((t, r) => t + r.nominal, 0), isi, id: `s${n++}` })
-  for (const isi of g.values()) {
+  for (const isi0 of g.values()) {
+    // Satu transfer yang sendirian sudah di atas batas keberangkatan (Rp2 M) berdiri sendiri; transfer lain nama itu
+    // tidak ditumpuk ke situ (Koperasi Amphuri Rp3,18 M tidak ditambah Rp110 jt, Rp17,5 jt, Rp50,8 jt).
+    const besar = isi0.filter(r => lewatBatas(r.nominal, 0)), isi = isi0.filter(r => !lewatBatas(r.nominal, 0))
+    hasil.push(...besar)
+    if (!isi.length) continue
     if (isi.length < 10) { hasil.push(unit(isi)); continue }
     const total = isi.reduce((t, r) => t + r.nominal, 0)
     let pilih = 0, potongan = [], jalan = 0
@@ -2701,6 +2706,8 @@ export function paxMinimalWajib(h, opsi = {}) {
   }
   return sebulanDua(h, opsi)
 }
+// Batas satu keberangkatan hasil gabungan (sama dengan batas pecah otomatis): pendapatan atau HPP di atas Rp2 M.
+const lewatBatas = (P, H, o = {}) => o.pecahOtomatis !== false && Math.max(P, H) > (Number(o.batasNominal) || 2_000_000_000)
 export function sebulanDua(h, opsi = {}) {
   const a = { ...PAX, ...opsi }
   const sah = (p, hTot) => sahGabung(a, p, hTot)
@@ -2717,7 +2724,11 @@ export function sebulanDua(h, opsi = {}) {
     for (let i = 0; i < penuh.length; i++) for (let j = i + 1; j < penuh.length; j++) {
       const x = penuh[i], y = penuh[j]
       if (x.dariRemark || y.dariRemark) continue
-      const P = x.totalPendapatan + y.totalPendapatan, H = x.totalHpp + y.totalHpp, c = sah(P, H)
+      const P = x.totalPendapatan + y.totalPendapatan, H = x.totalHpp + y.totalHpp
+      // Gabungan tidak boleh melewati batas keberangkatan (Rp2 M, keputusan tim 17 Des 2026: Koperasi Rp3,36 M tidak
+      // ditambah D BMRIIDJA Rp600 jt); bila tidak ada pasangan yang muat, yang terkecil dilepas.
+      if (lewatBatas(P, H, a)) continue
+      const c = sah(P, H)
       if (c && (!pilih || P + H < pilih.P + pilih.H)) pilih = { x, y, P, H, c }
     }
     if (pilih) {
