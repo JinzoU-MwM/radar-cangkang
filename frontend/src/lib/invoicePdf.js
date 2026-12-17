@@ -4,7 +4,7 @@
 // Tema mengatur warna, tata letak mengatur susunan kepala, tabel, note, total, dan hiasan; isinya sama: judul, tanggal, nomor, tagihan ke,
 // rincian, note pembayaran, sub total, diskon, total pembayaran, lalu Hormat kami.
 // Dibuat di browser dengan jsPDF; tidak ada data yang dikirim ke server.
-import { isiTemplat, singkatBank } from './invoiceTemplat.js'
+import { isiTemplat, singkatBank, urutTanggal } from './invoiceTemplat.js'
 import { GAMBAR_CONTOH as G1 } from './invoiceContoh.js'
 import { GAMBAR as G2 } from './invoiceContoh2.js'
 import { GAMBAR as G3 } from './invoiceContoh3.js'
@@ -290,7 +290,10 @@ function halamanTemplat(doc, inv, t, maksHuruf, tambahan, pw = W, ph = H, huruf 
 // dan ukuran seperti isian contoh; bila tidak muat dibagi dua kolom, lalu dirapatkan dan dikecilkan.
 // r (pt): { x0, x1, y0 (garis pemisah), y1 (batas bawah), garis: [xa, xb], size, warnaGaris }.
 function rekapTemplat(doc, inv, r, sx, sy) {
+  // Urut tanggal (tanggal sama digabung, banknya ditulis berurutan "BSI, BMI"); tanpa baris TOTAL (permintaan tim).
   const note = gabungNote(inv.bayar || []).filter(b => Number(b.nominal) > 0)
+    .map((b, i) => ({ ...b, i, bank: [...new Set(singkatBank(b.bank).split(', ').filter(Boolean))].join(', ') }))
+    .sort((a, b) => urutTanggal(a.tanggal) - urutTanggal(b.tanggal) || a.i - b.i)
   if (!note.length) return
   const mm = 25.4 / 72, besar = r.size || 6.6
   doc.setDrawColor(...(r.warnaGaris || [128, 128, 128]))
@@ -299,21 +302,20 @@ function rekapTemplat(doc, inv, r, sx, sy) {
   doc.setTextColor(0, 0, 0)
   doc.setFont(HURUF, 'normal')
   const tgl = t => String(t || '').toUpperCase()
-  const total = note.reduce((s, b) => s + Number(b.nominal), 0)
   const rp = n => Math.round(n).toLocaleString('id-ID')
   // Susunan: 1 kolom jarak 8 pt; bila tidak muat 2 kolom; bila masih tidak muat jarak dirapatkan (paling rapat 5,5 pt) dan
   // huruf ikut dikecilkan.
   const atas = r.y0 + besar * 1.75, ruang = r.y1 - atas
   let kolom = 1, jarak = 8
-  if ((note.length + 1) * jarak > ruang) kolom = 2
+  if (note.length * jarak > ruang) kolom = 2
   const perKol = Math.ceil(note.length / kolom)
-  if ((perKol + 1) * jarak > ruang) jarak = Math.max(5.5, ruang / (perKol + 1))
+  if (perKol * jarak > ruang) jarak = Math.max(5.5, ruang / perKol)
   let ukuran = Math.min(besar, jarak * 0.82)
   doc.setFontSize(ukuran)
   const celah = 8, lebarKol = (r.x1 - r.x0 - (kolom - 1) * celah) / kolom
   const lebar = (s => doc.getTextWidth(s) / sx)
-  const ukur = () => ({ wTgl: Math.max(...note.map(b => lebar(tgl(b.tanggal)))), wBank: Math.max(...note.map(b => lebar(singkatBank(b.bank)))), wRp: lebar('Rp '), wTot: lebar(rp(total)) })
-  // Tanggal, bank, "Rp", dan nominal terlebar (Total) harus muat selebar kolom: bila tidak, huruf dikecilkan secukupnya.
+  const ukur = () => ({ wTgl: Math.max(...note.map(b => lebar(tgl(b.tanggal)))), wBank: Math.max(...note.map(b => lebar(b.bank))), wRp: lebar('Rp '), wTot: Math.max(...note.map(b => lebar(rp(b.nominal)))) })
+  // Tanggal, bank, "Rp", dan nominal terlebar harus muat selebar kolom: bila tidak, huruf dikecilkan secukupnya.
   let w = ukur()
   const perlu = () => w.wTgl + 4 + w.wBank + 4 + w.wRp + w.wTot
   if (perlu() > lebarKol) { ukuran *= lebarKol / perlu(); doc.setFontSize(ukuran); w = ukur() }
@@ -329,13 +331,8 @@ function rekapTemplat(doc, inv, r, sx, sy) {
   }
   note.forEach((b, i) => {
     const x = r.x0 + Math.floor(i / perKol) * (lebarKol + celah), y = atas + ((i % perKol) + 1) * jarak - jarak * 0.25
-    tulis(x, y, tgl(b.tanggal), singkatBank(b.bank), rp(b.nominal))
+    tulis(x, y, tgl(b.tanggal), b.bank, rp(b.nominal))
   })
-  // Total di bawah kolom terakhir, dipisah garis tipis.
-  const xT = r.x0 + (kolom - 1) * (lebarKol + celah), yT = atas + (perKol + 1) * jarak - jarak * 0.25
-  doc.setLineWidth(0.4 * mm)
-  doc.line(xT * sx, (yT - jarak * 0.72) * sy, (xT + lebarKol) * sx, (yT - jarak * 0.72) * sy)
-  tulis(xT, yT, 'TOTAL', '', rp(total))
 }
 
 // Mutasi rekening (note pembayaran, tanggal sama digabung) di kotak mm { x0, x1, y0, y1 }: judul, baris tanggal / bank
