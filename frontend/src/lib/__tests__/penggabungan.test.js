@@ -373,3 +373,16 @@ describe('versi 1: HPP per keberangkatan (data fiktif)', () => {
     expect(k.hpp.status).toBe('kurang')
   })
 })
+
+describe('saranJamaah', () => {
+  it('dana periode sesudah batas keberangkatan sebelumnya, minimal di harga tertinggi, maksimal di harga terendah', async () => {
+    const { saranJamaah } = await import('../penggabungan.js')
+    const trx = [{ tgl: '01/01/2025', nominal: 300e6 }, { tgl: '20/01/2025', nominal: 40e6 }, { tgl: '10/02/2025', nominal: 170e6 }, { tgl: '27/02/2025', nominal: 99e6 }]
+    const rekap = [{ tgl: '01/03/2025', pax: 5, pakai: true }, { tgl: '01/02/2025', pax: 10, pakai: true }, { tgl: '', pax: 3, pakai: true }]
+    const s = saranJamaah(trx, rekap, { hargaAwal: 35e6, hargaMin: 29e6, hariSebelum: 7, rentangHari: 365 })
+    // 1 Feb: dana s.d. 25 Jan = 340 jt; 1 Mar: sesudah 25 Jan s.d. 22 Feb = 170 jt (27 Feb terlalu dekat).
+    expect(s[1]).toMatchObject({ dana: 340e6, min: 9, maks: 11, sampai: '25/01/2025' })
+    expect(s[0]).toMatchObject({ dana: 170e6, min: 4, maks: 5, dari: '26/01/2025', sampai: '22/02/2025' })
+    expect(s[2]).toBe(null)
+  })
+})

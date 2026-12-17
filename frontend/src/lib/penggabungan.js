@@ -336,6 +336,23 @@ function urutPerNama(rows, kunci) {
   return [...rows].sort((a, b) => awal.get(kunci(a)) - awal.get(kunci(b)) || kunci(a).localeCompare(kunci(b)) || hariKe(a.tgl) - hariKe(b.tgl))
 }
 
+// Saran jamaah per keberangkatan rekap: dana periode = transaksi sesudah batas keberangkatan sebelumnya (yang pertama:
+// rentangHari ke belakang) sampai hariSebelum sebelum tanggal ini. Minimal = dana / harga tertinggi, maksimal =
+// dana / harga terendah (dibulatkan ke bawah). Urutan hasil sama dengan rekap; baris tanpa tanggal sah = null.
+export function saranJamaah(trx, rekap, opsi = {}) {
+  const o = { ...GABUNG, ...Object.fromEntries(Object.entries(opsi).filter(([, v]) => v !== '' && v != null && !Number.isNaN(Number(v))).map(([k, v]) => [k, Number(v)])) }
+  const hari = (rekap || []).map(k => k.pakai === false ? NaN : hariKe(tglBaku(String(k.tgl || '').trim())))
+  const urut = hari.map((h, i) => [h, i]).filter(([h]) => !Number.isNaN(h)).sort((a, b) => a[0] - b[0])
+  const hasil = (rekap || []).map(() => null)
+  let batasSebelum = null
+  for (const [h, i] of urut) {
+    const akhir = h - o.hariSebelum, awal = batasSebelum ?? h - o.rentangHari
+    const dana = (trx || []).filter(r => { const t = hariKe(r.tgl); return t > awal && t <= akhir }).reduce((s, r) => s + r.nominal, 0)
+    hasil[i] = { dana, dari: dariHari(awal + 1), sampai: dariHari(akhir), min: Math.floor(dana / o.hargaAwal), maks: Math.floor(dana / o.hargaMin) }
+    batasSebelum = Math.max(batasSebelum ?? -Infinity, akhir)
+  }
+  return hasil
+}
 export function gabungKeberangkatan(trx, rekapMentah, opsi = {}) {
   const rekap = (rekapMentah || []).map(k => ({ ...k, tgl: tglBaku(String(k.tgl || '').trim()) || k.tgl }))
   const o = { ...GABUNG, ...Object.fromEntries(Object.entries(opsi).filter(([, v]) => v !== '' && v != null && !Number.isNaN(Number(v))).map(([k, v]) => [k, Number(v)])) }
