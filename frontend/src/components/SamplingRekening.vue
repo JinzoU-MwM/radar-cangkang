@@ -4,12 +4,13 @@
 // saring transaksinya, hasilnya teks untuk Notepad: PENDAPATAN (tanggal, remark, credit) dan HPP (tanggal, remark,
 // debit). Sampel diarahkan ke persentase masing-masing total pendapatan dan total HPP yang diinput (bawaan 50%). Dibaca seluruhnya di browser
 // (lib/rekeningKoran.js); berkas tidak dikirim ke server.
-import { computed, ref, watch } from 'vue'
+import { computed, markRaw, ref, watch } from 'vue'
 import { bacaBerkasRekening, pesanGagalPdf, JENIS_DITERIMA, AKSEN_TERIMA } from '../lib/bacaBerkas.js'
 import { kelompokBerkas, lengkapiDariFolder, perluPeriksa, teksCatatan, teksRingkas, namaPtDariJalur, namaUnduhan } from '../lib/daftarBerkas.js'
 import { teksHaji, SAMPLING, KATEGORI_HPP, KATEGORI_BEBAN, POLA_BULAT, akunDari, saldoTahun, cocokLapkeu,
   saringSampling, pilihPerPos, pilihPerNama, BATAS_SATU_NAMA, urutkan, notepadSampling, berkasXlsx, periksaRekening, barisTerlewat, deteksiBank, ringkasPeriksa, butirPeriksa, teksSelisih, rincianBuang, buangGanda, bulanKosong, namaBulan, rupiah, parseAngka } from '../lib/rekeningKoran.js'
 import { cekTransferSendiri } from '../lib/penggabungan.js'
+import { kunciPt, kunciBerkas, rencanaPembaruan, teksPembaruan, dataSimpan, isiFolder as isiFolderTersambung, dukungFolder, izinBaca, ambilPt, simpanPt, daftarPt } from '../lib/folderTersambung.js'
 
 // Nominal minimal diketik (mis. 5.000.000); kosong atau tidak terbaca = 0, semua nominal yang bulat masuk.
 // Pola bulat per bagian: pendapatan bawaan ribuan (3 angka terakhir 000), HPP bawaan tidak harus bulat.
@@ -79,6 +80,7 @@ async function baca(b) {
   if (!memuat.value) { mulaiBaca.value = Date.now(); berkas.value.forEach(x => { x.hal = null }) }
   memuat.value++
   try {
+    if (!b.file) b.file = await berkasDariFolder(b)
     const r = await bacaBerkasRekening(b.file, { sandi: sandi.value, lapor: m => { b.proses = m }, kemajuan: (selesai, total) => { b.hal = { selesai, total } } })
     // Berkas teks tanpa tabel mutasi: catatan (mis. bulan yang tidak ada mutasinya), bukan PERIKSA.
     const catatan = !r.trx.length && /\.txt$/i.test(b.nama) ? teksCatatan(b.nama, await b.file.text()) : ''
@@ -102,11 +104,14 @@ async function tambah(files) {
     if (!DITERIMA.test(f.name)) continue
     // Berkas dari folder: jalur lengkap jadi kunci (nama "1. JANUARI.pdf" bisa ada di beberapa folder bank).
     const jalur = f.jalurFolder || f.webkitRelativePath || ''
-    berkas.value = berkas.value.filter(b => (b.jalur || b.nama) !== (jalur || f.name))
-    const b = { id: ++nomor, nama: f.name, jalur, bank: '', rekening: '', jumlah: 0, trx: [], info: {}, ocr: 0, koreksi: 0, proses: '', galat: '', catatan: '', terkunci: false, periksa: null, hal: null, file: f }
+    berkas.value = berkas.value.filter(b => kunciBerkas(b) !== (jalur || f.name))
+    const b = { id: ++nomor, nama: f.name, jalur, kunci: '', folder: '', ukuran: f.size, ubah: f.lastModified, bank: '', rekening: '', jumlah: 0, trx: [], info: {}, ocr: 0, koreksi: 0, proses: '', galat: '', catatan: '', terkunci: false, periksa: null, hal: null, file: f }
     berkas.value.push(b)
     baru.push(berkas.value.at(-1))
   }
+  await bacaSemua(baru)
+}
+async function bacaSemua(baru) {
   // Beberapa berkas dibaca bersamaan sesuai jumlah thread prosesor (2–6); halaman scan antre di kolam pekerja OCR
   // yang sama (lib/ocr.js), jadi komputer tetap lancar.
   const sisa = [...baru], serentak = Math.max(2, Math.min(6, Math.floor((navigator.hardwareConcurrency || 4) / 3)))
@@ -133,6 +138,7 @@ async function lepas(e) {
 function ubahTrx(b, t, kunci, v) {
   t[kunci] = kunci === 'nominal' ? parseAngka(v) || 0 : v
   t.dibetulkan = true
+  versi.value++
   b.periksa = periksaRekening(b.trx, b.info)
 }
 // Baris yang tidak ada di dokumen ditambahkan dari selisih saldo, hanya bila hasilnya sama dengan saldo akhir kop.
@@ -142,10 +148,16 @@ function tambahTerlewat(b, t) {
   // Ditambahkan pengguna sesudah dicocokkan dengan dokumen asli: tidak lagi membuat status PERIKSA.
   r.baris.manual = true
   b.trx = r.trx
+  versi.value++
   b.periksa = periksaRekening(b.trx, b.info)
 }
-const hapus = id => { berkas.value = berkas.value.filter(b => b.id !== id) }
-const kosongkan = () => { berkas.value = [] }
+// Berkas dari folder tersambung yang dihapus diingat, supaya tidak masuk lagi saat periksa pembaruan.
+const hapus = id => {
+  for (const b of berkas.value) if (b.id === id && b.folder && !dibuang.value.includes(b.kunci)) dibuang.value.push(b.kunci)
+  berkas.value = berkas.value.filter(b => b.id !== id)
+}
+const kosongkan = () => { berkas.value = []; dibuang.value = [] }
+
 const adaTerkunci = computed(() => berkas.value.some(b => b.terkunci))
 // Ringkasan daftar berkas: daftarnya terbuka sendiri bila ada berkas yang gagal dibaca atau saldonya putus.
 const nCocok = computed(() => berkas.value.filter(b => b.periksa?.status === 'cocok').length)
@@ -237,6 +249,116 @@ const namaPt = ref(props.namaPt || '')
 watch(() => props.namaPt, v => { if (v !== namaPt.value) namaPt.value = v || '' })
 watch(() => berkas.value.map(b => b.jalur).join('|'), () => { if (!namaPt.value) namaPt.value = namaPtDariJalur(berkas.value.map(b => b.jalur)) })
 watch(namaPt, v => emit('nama-pt', v.trim()), { immediate: true })
+// Folder tersambung dan simpanan hasil baca per PT (lib/folderTersambung.js): setelah halaman dimuat ulang daftar berkas
+// PT yang sama langsung tampil lagi; "Periksa pembaruan" hanya membaca berkas baru atau berubah.
+const bisaFolder = dukungFolder()
+const folder = ref([])            // [{ id, nama, handle }]
+const dibuang = ref([])           // kunci berkas folder yang dihapus pengguna
+const versi = ref(0)              // naik saat baris dibetulkan (bukan bagian tanda tangan daftar)
+const pesanFolder = ref('')
+const memeriksa = ref(false)
+const ptTersimpan = ref([])
+let ptDimuat = '', adaSimpanan = false, memulihkan = false
+// PT terakhir yang punya simpanan diisi lagi setelah halaman dimuat ulang (bila Nama PT belum diisi dari tab lain).
+const PT_TERAKHIR = 'radar-rekening-pt-terakhir'
+try { if (!namaPt.value) namaPt.value = localStorage.getItem(PT_TERAKHIR) || '' } catch {}
+daftarPt().then(a => { ptTersimpan.value = a })
+async function berkasDariFolder(b) {
+  const f = folder.value.find(x => x.id === b.folder)
+  if (!f) return null
+  if (!(await izinBaca(f.handle))) throw new Error('Izin baca folder ditolak: klik Periksa pembaruan lalu izinkan.')
+  let h = f.handle
+  const bagian = b.jalur.split('/').slice(1)
+  for (const nama of bagian.slice(0, -1)) h = await h.getDirectoryHandle(nama)
+  return (await h.getFileHandle(bagian.at(-1))).getFile()
+}
+async function muatPt(kunci) {
+  if (kunci === ptDimuat) return
+  const rec = await ambilPt(kunci)
+  if (kunci !== kunciPt(namaPt.value)) return
+  memulihkan = true
+  if (rec) {
+    folder.value = (rec.folder || []).map(f => ({ ...f, handle: markRaw(f.handle) }))
+    dibuang.value = rec.dibuang || []
+    berkas.value = (rec.berkas || []).map(x => ({ ...x, id: ++nomor, file: null, proses: '', hal: null, periksa: x.trx?.length ? periksaRekening(x.trx, x.info) : null }))
+    try { localStorage.setItem(PT_TERAKHIR, rec.nama) } catch {}
+    pesanFolder.value = `${rec.berkas?.length || 0} berkas tersimpan untuk ${rec.nama} dimuat.${folder.value.length ? ' Klik Periksa pembaruan bila ada berkas baru di folder.' : ''}`
+  } else if (adaSimpanan) {
+    // Pindah dari PT yang tersimpan ke PT lain: daftar PT sebelumnya tidak ikut.
+    folder.value = []; dibuang.value = []; berkas.value = []; pesanFolder.value = ''
+  }
+  adaSimpanan = !!rec
+  ptDimuat = kunci
+  setTimeout(() => { memulihkan = false }, 0)
+}
+let tundaMuat = null
+watch(() => kunciPt(namaPt.value), k => { clearTimeout(tundaMuat); tundaMuat = setTimeout(() => muatPt(k), 500) }, { immediate: true })
+// Simpan setelah daftar berubah (berkas selesai dibaca, bank/rekening diubah, baris dibetulkan, berkas dihapus).
+const tandaDaftar = computed(() => [versi.value, folder.value.length, dibuang.value.length,
+  ...berkas.value.map(b => [kunciBerkas(b), b.bank, b.rekening, b.jumlah, b.proses, b.galat, b.periksa?.status, b.trx?.length].join('|'))].join('\n'))
+let tundaSimpan = null
+watch(tandaDaftar, () => {
+  if (memulihkan) return
+  clearTimeout(tundaSimpan)
+  tundaSimpan = setTimeout(async () => {
+    const kunci = kunciPt(namaPt.value)
+    if (!kunci || kunci !== ptDimuat || memulihkan) return
+    if (!adaSimpanan && !berkas.value.length && !folder.value.length) return
+    const isi = berkas.value.filter(b => !b.proses && !b.terkunci && (b.periksa || b.galat || b.catatan))
+    try {
+      await simpanPt({ kunci, nama: namaPt.value.trim(), folder: folder.value.map(f => ({ id: f.id, nama: f.nama, handle: f.handle })), dibuang: [...dibuang.value], berkas: isi.map(dataSimpan) })
+      adaSimpanan = true
+      try { localStorage.setItem(PT_TERAKHIR, namaPt.value.trim()) } catch {}
+      ptTersimpan.value = await daftarPt()
+    } catch (e) { pesanFolder.value = `Hasil baca tidak bisa disimpan di browser: ${e?.message || e}` }
+  }, 1000)
+})
+async function tambahFolder() {
+  if (!kunciPt(namaPt.value)) { pesanFolder.value = 'Isi Nama PT dulu: folder dan hasil baca disimpan per PT.'; return }
+  let h
+  try { h = await window.showDirectoryPicker({ id: 'rekening-koran', mode: 'read' }) } catch { return }
+  ptDimuat = kunciPt(namaPt.value)
+  for (const f of folder.value) if (await f.handle.isSameEntry?.(h)) return periksaPembaruan([f])
+  const f = { id: Date.now().toString(36), nama: h.name, handle: markRaw(h) }
+  folder.value.push(f)
+  await periksaPembaruan([f])
+}
+function lepasFolder(f) {
+  folder.value = folder.value.filter(x => x.id !== f.id)
+  berkas.value = berkas.value.filter(b => b.folder !== f.id)
+  dibuang.value = dibuang.value.filter(k => !k.startsWith(`${f.id}:`))
+  pesanFolder.value = `Folder ${f.nama} dilepas.`
+}
+async function periksaPembaruan(daftar = folder.value) {
+  if (memeriksa.value) return
+  memeriksa.value = true
+  const total = { baru: [], berubah: [], hilang: [] }, ditolak = []
+  const antre = []
+  try {
+    for (const f of daftar) {
+      if (!(await izinBaca(f.handle))) { ditolak.push(f.nama); continue }
+      pesanFolder.value = `Memeriksa ${f.nama}…`
+      const isi = await isiFolderTersambung(f, DITERIMA)
+      const r = rencanaPembaruan(isi, berkas.value.filter(b => b.folder === f.id), dibuang.value)
+      const hilang = new Set(r.hilang)
+      berkas.value = berkas.value.filter(b => !hilang.has(b))
+      for (const x of r.berubah) {
+        const b = berkas.value.find(y => y.kunci === x.kunci)
+        Object.assign(b, { file: x.file, ukuran: x.ukuran, ubah: x.ubah, trx: [], jumlah: 0, periksa: null, galat: '', catatan: '' })
+        antre.push(b)
+      }
+      for (const x of r.baru) {
+        berkas.value.push({ id: ++nomor, nama: x.nama, jalur: x.jalur, kunci: x.kunci, folder: f.id, ukuran: x.ukuran, ubah: x.ubah, bank: '', rekening: '', jumlah: 0, trx: [], info: {}, ocr: 0, koreksi: 0, proses: '', galat: '', catatan: '', terkunci: false, periksa: null, hal: null, file: x.file })
+        antre.push(berkas.value.at(-1))
+      }
+      for (const k of ['baru', 'berubah', 'hilang']) total[k].push(...r[k])
+    }
+    pesanFolder.value = [teksPembaruan(total), ditolak.length && `izin folder ditolak: ${ditolak.join(', ')}`].filter(Boolean).join('; ') + '.'
+  } catch (e) {
+    pesanFolder.value = `Folder tidak bisa dibaca: ${e?.message || e}`
+  } finally { memeriksa.value = false }
+  await bacaSemua(antre)
+}
 // Ringkasan untuk tab langkah di halaman induk, mis. "12 berkas · 2 PERIKSA".
 watch(() => teksRingkas(berkas.value), v => emit('ringkas', v), { immediate: true })
 watch(() => (berkas.value.length && siap.value ? bagian.value : null), v => emit('hasil', v), { immediate: true })
@@ -283,12 +405,23 @@ async function salin() {
         <input type="file" webkitdirectory multiple class="sr-only" @change="pilih">
         <span>Unggah folder</span>
       </label>
-      <label class="cek small">Nama PT <input v-model="namaPt" class="field" placeholder="PT ... (untuk nama berkas unduhan)" aria-label="Nama PT untuk nama berkas unduhan"></label>
+      <button v-if="bisaFolder" type="button" class="btn" @click="tambahFolder">Tambah folder tersambung</button>
+      <label class="cek small">Nama PT <input v-model="namaPt" class="field" list="smp-pt-tersimpan" placeholder="PT ... (untuk nama berkas unduhan)" aria-label="Nama PT untuk nama berkas unduhan"></label>
+      <datalist id="smp-pt-tersimpan"><option v-for="p in ptTersimpan" :key="p.kunci" :value="p.nama">{{ p.berkas }} berkas tersimpan</option></datalist>
       <div v-if="memuat && kemajuan.total" class="small kemajuan">
         <progress :value="kemajuan.selesai" :max="kemajuan.total" />
         {{ kemajuan.selesai }}/{{ kemajuan.total }} halaman{{ kemajuan.sisa ? ` · ${kemajuan.sisa}` : '' }}
       </div>
       <span class="small muted">Pilih banyak berkas sekaligus, unggah folder, atau seret berkas/folder ke kotak ini. Dari folder, bank dan nomor rekening diambil dari nama folder (mis. BANK BSI 3305). Berkas baru ditambahkan ke daftar. PDF e-statement, PDF hasil scan, foto/gambar (JPG, PNG), CSV, atau Excel (.xlsx). Scan dan foto dibaca dengan OCR, beberapa halaman sekaligus sesuai kemampuan komputer; angka yang salah baca dikoreksi dari saldo, sisanya ditandai untuk dicek.</span>
+    </div>
+    <div v-if="folder.length || pesanFolder" class="alat folder small">
+      <template v-if="folder.length">
+        <b>Folder tersambung:</b>
+        <span v-for="f in folder" :key="f.id" class="chip">{{ f.nama }} <button type="button" class="btn kecil" :aria-label="`Lepas folder ${f.nama}`" @click="lepasFolder(f)">Lepas</button></span>
+        <button type="button" class="btn" :disabled="memeriksa" @click="periksaPembaruan()">{{ memeriksa ? 'Memeriksa…' : 'Periksa pembaruan' }}</button>
+      </template>
+      <span v-if="pesanFolder" class="muted">{{ pesanFolder }}</span>
+      <span v-if="folder.length" class="muted">Hasil baca disimpan di browser ini untuk {{ namaPt }}; setelah halaman dimuat ulang daftar langsung tampil lagi.</span>
     </div>
     <div v-if="adaTerkunci" class="alat">
       <label for="smpsandi" class="small">Kata sandi PDF</label>
@@ -529,6 +662,7 @@ header p{margin:0}
 .berkas .kepala th{text-align:left;font-weight:normal;padding:8px 0 2px;border-bottom:1px solid var(--rule-2)}
 .berkas tbody:first-of-type .kepala th{padding-top:0}
 .alat{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.folder .chip{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--rule);border-radius:6px;padding:2px 4px 2px 8px}
 .zona{display:flex;flex-wrap:wrap;gap:12px;align-items:center;border:1.5px dashed var(--rule);border-radius:8px;padding:14px}
 .zona.seret{border-color:var(--accent);background:var(--accent-soft)}
 .isian{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;border:1px solid var(--rule);border-radius:8px;padding:10px 12px;margin:0}
