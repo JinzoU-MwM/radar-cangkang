@@ -172,7 +172,7 @@ const ringkasKelompok = k => [`${k.berkas} berkas`, `${k.trx.toLocaleString('id-
 async function bacaUlang() { for (const b of berkas.value.filter(x => x.terkunci)) await baca(b) }
 
 const opsi = computed(() => ({ besarK: batasK.value, besarD: batasD.value, bulatK: pakaiBulatK.value ? bulatK.value : 0, bulatD: pakaiBulatD.value ? bulatD.value : 0, bulatB: 0, dari: dari.value, sampai: sampai.value,
-  hanyaKategori: hanyaKategori.value }))
+  hanyaKategori: hanyaKategori.value, namaPt: namaPt.value }))
 // Transaksi yang sama di dua berkas (periode tumpang tindih) dihitung sekali.
 const unik = computed(() => buangGanda(berkas.value))
 const trxUnik = computed(() => unik.value.perBerkas.flatMap((a, i) => a.map(t => ({ ...t, bank: berkas.value[i]?.bank?.trim() || '', rekening: berkas.value[i]?.rekening?.trim() || '' }))))

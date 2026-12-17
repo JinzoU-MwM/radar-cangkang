@@ -644,6 +644,24 @@ export function saringSampling(trx, opsi = {}) {
   return out
 }
 
+// Nama pihak yang mirip nama PT pemilik rekening (transfer antar rekening sendiri, bukan pendapatan/HPP): 8 huruf awal
+// nama inti PT (tanpa PT/CV/...) atau dua kata pertamanya. Fungsi pembanding disimpan per nama PT.
+const PEMBANDING_PT = new Map()
+export function cocokNamaPt(namaPt) {
+  const kunci = String(namaPt || '')
+  if (PEMBANDING_PT.has(kunci)) return PEMBANDING_PT.get(kunci)
+  const inti = kunci.toUpperCase().replace(/\b(PT|CV|UD|PD|YAYASAN|KOPERASI|TBK|PERSERO)\b/g, ' ').replace(/[^A-Z0-9]+/g, ' ').trim()
+  const kata = inti.split(/\s+/).filter(w => w.length >= 3)
+  const gabung = kata.join(''), awal = gabung.slice(0, Math.min(gabung.length, 10))
+  const f = !kata.length ? () => false : s => {
+    const u = String(s || '').toUpperCase().replace(/[^A-Z0-9]+/g, '')
+    if (!u) return false
+    return (awal.length >= 8 && u.includes(awal)) || (kata.length >= 2 && kata.slice(0, 2).every(w => u.includes(w)))
+  }
+  PEMBANDING_PT.set(kunci, f)
+  return f
+}
+
 // Kenapa transaksi tidak masuk saringan ('' = masuk). Urutan alasan: keterangan dulu, lalu periode, lalu nominal.
 export function alasanBuang(t, opsi = {}) {
   const o = { ...SAMPLING, ...opsi }
@@ -652,6 +670,9 @@ export function alasanBuang(t, opsi = {}) {
   // BRI teller: "<catatan> ; ESB:INDS:..." (mis. "Usaha ; ESB:...") adalah setoran di kantor cabang, sama seperti TUNAI.
   if (/SETOR(?:AN)?\s*TUNAI|STR\s*TUNAI|CASH\s*DEPOSIT|SETOR\s*TUN|SETORAN\s+VIA\s+CDM|\bCDM\b|^\s*TUNAI\b|;\s*ESB:/i.test(ket)) return 'setoran tunai'
   if (KECUALI_RX.test(ket)) return 'pindah buku'
+  // Pengirim/penerima bernama PT sendiri (opsi.namaPt): pindah dana antar rekening sendiri (permintaan tim 17 Des 2026,
+  // contoh PT Adam: Rp5,9 M transfer dari rekening PT terbaca pendapatan).
+  if (o.namaPt && cocokNamaPt(o.namaPt)(namaTrx(t))) return 'transfer rekening sendiri'
   if (REFUND_RX.test(ket)) return 'refund'
   if (PINJAMAN_RX.test(ket) || PINJAMAN_RX.test(t.nama || '')) return 'pinjaman'
   if (transaksiHaji(ket) && !UMROH_RX.test(ket)) return 'haji'
