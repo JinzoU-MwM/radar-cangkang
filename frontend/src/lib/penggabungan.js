@@ -922,7 +922,11 @@ export function lembarGabung(hasil, trx, opsi = {}) {
 // Jumlah dicari dengan subset sum per satuan (pendapatan Rp1.000, HPP Rp10.000); transaksi yang bukan kelipatan
 // satuan itu tidak dipakai.
 export const PAX = { hargaMin: 29_000_000, hargaMaks: 35_000_000, kelipatanHarga: 500_000, hppMin: 27_000_000, hppMaks: 33_000_000,
-  kelipatanHpp: 50_000, selisih: 2_000_000, selisihMaks: 3_000_000, paxMin: 10, paxMaks: 0 /* tanpa batas (batas 45 pax dihapus 17 Des 2026: PT besar seperti PT Adam tidak bisa) */, diskonMaks: 5_000_000, persen: 50, perBulan: 1 }
+  kelipatanHpp: 50_000, selisih: 2_000_000, selisihMaks: 3_000_000, paxMin: 10, paxMaks: 0 /* tanpa batas (batas 45 pax dihapus 17 Des 2026: PT besar seperti PT Adam tidak bisa) */, diskonMaks: 5_000_000, kelipatanTotal: 100_000, persen: 50, perBulan: 1 }
+// Total pendapatan per keberangkatan (jumlah transfer yang dipakai = pax x harga - diskon) harus bulat kelipatan
+// kelipatanTotal (bawaan Rp100 ribu, keputusan tim 17 Des 2026: bukan Rp1.156.377.000); 0 = bebas.
+const stepTotal = a => Math.max(1_000, Number(a?.kelipatanTotal) || 0)
+const totalBulat = (p, a) => !(Number(a?.kelipatanTotal) > 0) || Math.round(p) % Number(a.kelipatanTotal) === 0
 export const bulanKe = t => { const m = String(t || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); return m ? +m[3] * 12 + (+m[2] - 1) : NaN }
 export const namaBulan = i => `${BULAN[i % 12]} ${Math.floor(i / 12)}`
 
@@ -1769,7 +1773,7 @@ export function lembarPax(hasil, pendapatan, hpp, opsi = {}) {
   const sP = susun(pendapatan || [], 'pendapatan', sHpp.paxSel)
   const info = [[tebal('SUSUN KEBERANGKATAN PER PAX (PENDAPATAN & HPP)')],
     [hasil.dariHpp
-      ? `Pendapatan per pax ${rupiah(o.hargaMin)}–${rupiah(o.hargaMaks)}, kelipatan ${rupiah(o.kelipatanHarga)}; margin pendapatan per pax ${rupiah(o.selisih)}–${rupiah(o.selisihMaks || 3_000_000)} di atas HPP per pax setelah diskon; ${Number(o.diskonMaks) > 0 ? `diskon paling banyak ${rupiah(o.diskonMaks)} per keberangkatan` : 'tanpa diskon'}; HPP per pax ${rupiah(o.hppMin)}–${rupiah(o.hppMaks)}; paling banyak ${o.paxMaks ? `${o.paxMaks} pax dan ` : ''}3 keberangkatan per bulan; HPP dipakai paling lama 3 bulan sebelum keberangkatan.`
+      ? `Pendapatan per pax ${rupiah(o.hargaMin)}–${rupiah(o.hargaMaks)}, kelipatan ${rupiah(o.kelipatanHarga)}; margin pendapatan per pax ${rupiah(o.selisih)}–${rupiah(o.selisihMaks || 3_000_000)} di atas HPP per pax setelah diskon; ${Number(o.diskonMaks) > 0 ? `diskon paling banyak ${rupiah(o.diskonMaks)} per keberangkatan` : 'tanpa diskon'}${Number(o.kelipatanTotal) > 0 ? `; total pendapatan per keberangkatan kelipatan ${rupiah(o.kelipatanTotal)}` : ''}; HPP per pax ${rupiah(o.hppMin)}–${rupiah(o.hppMaks)}; paling banyak ${o.paxMaks ? `${o.paxMaks} pax dan ` : ''}3 keberangkatan per bulan; HPP dipakai paling lama 3 bulan sebelum keberangkatan.`
       : `Pendapatan per pax ${rupiah(o.hargaMin)}–${rupiah(o.hargaMaks)}, kelipatan ${rupiah(o.kelipatanHarga)}; HPP per pax ${rupiah(o.hppMin)}–${rupiah(o.hppMaks)}, kelipatan ${rupiah(o.kelipatanHpp)}.`],
     [`Pendapatan per pax paling sedikit HPP per pax + ${rupiah(o.selisih)}; jumlah pax pendapatan dan HPP sama.`],
     [`Transaksi dibayar sebelum bulan keberangkatan, pembayaran satu nama di beberapa bulan masuk satu keberangkatan, dan pelunasannya boleh s.d. tanggal 15 bulan keberangkatan (berangkat akhir bulan); satu transaksi untuk satu keberangkatan; paling banyak ${o.perBulan || 1} keberangkatan per bulan, paling sedikit ${o.paxMin} pax.`],
@@ -1897,6 +1901,7 @@ export const samaNama = (x, y) => { const p = kunciNamaPax(x), q = kunciNamaPax(
   return p !== '(tanpa nama)' && q !== '(tanpa nama)' && (p === q || (Math.min(p.length, q.length) >= 8 && (p.startsWith(q) || q.startsWith(p)))) }
 function hitungPax(totalP, totalH, a) {
   const dMaks = Number(a.diskonMaks) || 0, kel = a.kelipatanHarga || 1_000_000
+  if (!totalBulat(totalP, a)) return null
   for (let n = Math.max(1, a.paxMin || 1, Math.ceil(totalH / a.hppMaks)); n <= Math.min(a.paxMaks || Infinity, Math.floor(totalH / a.hppMin)); n++) {
     const h = Math.ceil(totalP / n / kel) * kel, dk = n * h - totalP
     if (h >= a.hargaMin && h <= a.hargaMaks && dk >= 0 && dk <= dMaks && totalP / n - totalH / n >= a.selisih && totalP / n - totalH / n <= (a.selisihMaks || Infinity)) return { n, h, dk }
@@ -1940,7 +1945,7 @@ export function tempelNamaSama(keberangkatan, P, H, a, tidakDipakai = []) {
     for (let n = Math.max(k.pax, Math.ceil(nH / a.hppMaks)); n <= Math.min(a.paxMaks || Infinity, Math.floor(nH / a.hppMin)) && !pilih; n++) {
       if (Number(a.totalPendapatan) > 0 && n * a.hargaMin > Number(a.totalPendapatan) * 0.2) break
       for (let h = Math.max(a.hargaMin, Math.ceil((nH / n + a.selisih) / kel) * kel); h <= Math.min(a.hargaMaks, Math.ceil((nH / n + (a.selisihMaks || Infinity)) / kel) * kel) && !pilih; h += kel)
-        for (let dk = Math.max(0, Math.ceil((n * h - nH - (a.selisihMaks || Infinity) * n) / 1_000) * 1_000); dk <= Math.min(dMaks, n * h - nH - a.selisih * n) && !pilih; dk += 1_000) { const kurang = n * h - dk - sp; if (kurang > 0 && j.ada(kurang)) pilih = { n, h, dk, u: j.ambil(kurang) } }
+        for (let st = stepTotal(a), dk = Math.max(0, Math.ceil((n * h - nH - (a.selisihMaks || Infinity) * n) / st) * st); dk <= Math.min(dMaks, n * h - nH - a.selisih * n) && !pilih; dk += st) { const kurang = n * h - dk - sp; if (kurang > 0 && j.ada(kurang)) pilih = { n, h, dk, u: j.ambil(kurang) } }
     }
     if (!pilih) continue
     const tambah = pilih.u.flatMap(u => u.isi || [u])
@@ -2244,11 +2249,17 @@ export function pasangPendapatan(berangkat, P, opsi = {}) {
             {
               // Diskon terkecil (kelipatan Rp1.000) yang membuat n × h − diskon terjangkau: jumlah terjangkau terbesar di
               // bawah n × h − diskon terkecil. Sama dengan mencoba diskon satu per satu dari yang terkecil.
-              const dkMin = Math.max(1_000, Math.ceil((n * h - d.totalHpp - (a.selisihMaks || Infinity) * n) / 1_000) * 1_000)
+              const st = stepTotal(a)
+              const dkMin = Math.max(st, Math.ceil((n * h - d.totalHpp - (a.selisihMaks || Infinity) * n) / st) * st)
               const dkMaks = Math.min(dMaks, n * h - d.totalHpp - a.selisih * n)
-              const jml = dkMin <= dkMaks ? j.bawah(n * h - dkMin) : -1
+              let jml = dkMin <= dkMaks ? j.bawah(n * h - dkMin) : -1
+              // Total bulat: jumlah terjangkau kelipatan st terbesar di rentang diskon.
+              if (jml > 0 && (n * h - jml) % st !== 0) {
+                jml = -1
+                for (let m = n * h - dkMin; m >= n * h - dkMaks && jml < 0; m -= st) if (j.ada(m)) jml = m
+              }
               const dk = n * h - jml
-              if (jml > 0 && dk <= dkMaks && dk % 1_000 === 0) c = { n, h, diskon: dk, pilih: j.ambil(jml) }
+              if (jml > 0 && dk <= dkMaks && dk % st === 0) c = { n, h, diskon: dk, pilih: j.ambil(jml) }
             }
           if (c) break
         }
@@ -2471,6 +2482,7 @@ function susunPasangan(P0, H0, opsi) {
   // dan h - HPP per pax Rp2–3 jt.
   const sah = (p, hTot) => {
     const kh = a.kelipatanHarga
+    if (!totalBulat(p, a)) return null
     for (let n = Math.max(1, Math.ceil(hTot / a.hppMaks)); n * a.hppMin <= hTot; n++) {
       const hp = hTot / n
       for (let h = Math.ceil(p / n / kh) * kh; n * h - p <= a.diskonMaks; h += kh) {
@@ -2674,6 +2686,7 @@ function susunTerbaik(P0, H0, opsi0) {
 // Pax, harga, dan diskon untuk gabungan pendapatan p dan HPP hTot yang memenuhi aturan pax; null bila tidak ada.
 function sahGabung(a, p, hTot, nMin = 1) {
   const kh = a.kelipatanHarga
+  if (!totalBulat(p, a)) return null
   for (let n = Math.max(nMin, Math.ceil(hTot / a.hppMaks)); n * a.hppMin <= hTot; n++)
     for (let hg = Math.ceil(p / n / kh) * kh; n * hg - p <= a.diskonMaks; hg += kh) {
       const m = (p - hTot) / n
