@@ -288,13 +288,29 @@ export function slotBayar(bayar, n) {
   return [...b.slice(0, n - 1).map((x, i) => ({ ...x, ke: [i + 1] })),
     { tanggal: sisa[0].tanggal, sampai: sisa[sisa.length - 1].tanggal, bank: [...new Set(sisa.map(x => x.bank).filter(Boolean))].join(', '), nominal: sisa.reduce((s, x) => s + Number(x.nominal), 0), ke: [n, b.length] }]
 }
+// Total pembayaran per rekening bank (urut pembayaran pertama tiap bank), dibagi ke n baris contoh; bank yang lebih
+// banyak dari baris contoh dijumlahkan di baris terakhir. Dipakai pilihan "totalnya saja" (permintaan tim 17 Des 2026).
+export function slotPerBank(bayar, n) {
+  const per = new Map()
+  for (const x of (bayar || []).filter(x => Number(x.nominal) > 0)) {
+    const k = String(x.bank || '').trim().toUpperCase().replace(/\s*\d{3,}$/, '')
+    const g = per.get(k)
+    if (g) { g.sampai = x.tanggal; g.nominal += Number(x.nominal) } else per.set(k, { tanggal: x.tanggal, sampai: x.tanggal, bank: x.bank || '', nominal: Number(x.nominal) })
+  }
+  const g = [...per.values()].map(x => ({ ...x, sampai: x.sampai !== x.tanggal ? x.sampai : undefined, lunas: true }))
+  if (!(n > 0) || g.length <= n) return g
+  const sisa = g.slice(n - 1)
+  const urut = t => { const m = String(t || '').match(/^(\d{1,2})\s+([A-Za-z]{3})\s+(\d{4})$/); return m ? m[3] + String(BULAN.indexOf(m[2])).padStart(2, '0') + m[1].padStart(2, '0') : '' }
+  const tgl = sisa.flatMap(x => [x.tanggal, x.sampai].filter(Boolean)).sort((a, b) => urut(a).localeCompare(urut(b)))
+  return [...g.slice(0, n - 1), { tanggal: tgl[0], sampai: tgl[tgl.length - 1], bank: sisa.map(x => x.bank).filter(Boolean).join(', '), nominal: sisa.reduce((s, x) => s + x.nominal, 0), lunas: true }]
+}
 const ENG = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']
 // Bulan singkat ditulis seperti contoh: Inggris ("09AUG") atau Indonesia ("24OKT", contoh PT Adam).
 const tglPendek = (t, indo) => { const m = String(t || '').match(/^(\d{1,2})\s+([A-Za-z]{3})\s+\d{4}$/); return m && BULAN.indexOf(m[2]) >= 0 ? `${m[1].padStart(2, '0')}${(indo ? BULAN[BULAN.indexOf(m[2])].toUpperCase() : ENG[BULAN.indexOf(m[2])])}` : String(t || '') }
 // Keterangan baris pembayaran mengikuti contoh "DP-1/BM-IDR 09AUG/10.000.000": nomor DP, bank, tanggal, nominal.
 export function ketBayar(contoh, s) {
   const awal = (String(contoh).match(/^[A-Za-z]+/) || ['DP'])[0].toUpperCase()
-  const no = s.ke.length > 1 ? `${s.ke[0]}-${s.ke[1]}` : String(s.ke[0])
+  const ke = s.ke || [1], no = ke.length > 1 ? `${ke[0]}-${ke[1]}` : String(ke[0])
   // Satu baris berisi total semua pembayaran: tanpa awalan DP/PELUNASAN, langsung bank, tanggal, dan nominal
   // ("BM, BSI-IDR 22JAN-26JUL/2.040.000.000"; permintaan tim 17 Des 2026).
   const depan = s.lunas ? '' : `${awal}-${no}/`
@@ -332,10 +348,10 @@ function isiDasar(f, inv, tambahan, opsi) {
     case 'isian': return String(tambahan?.['u:' + f.label] ?? '').trim()
     case 'sisa': return angkaSeperti(f.str, Math.max(0, (inv.total || 0) - (inv.bayar || []).reduce((s, b) => s + (Number(b.nominal) || 0), 0)))
     case 'bayarKet': case 'bayarTanda': case 'bayar': {
-      // Bawaan satu baris berisi total pembayaran (permintaan tim 17 Des 2026); dengan opsi.rinci per mutasi rekening.
-      const slot = slotBayar(inv.bayar, opsi.rinci ? f.slot || 1 : 1)[f.ke]
+      // Bawaan: total pembayaran per rekening bank, satu baris per bank (permintaan tim 17 Des 2026); dengan opsi.rinci
+      // per mutasi rekening.
+      const slot = (opsi.rinci ? slotBayar(inv.bayar, f.slot || 1) : slotPerBank(inv.bayar, f.slot || 1))[f.ke]
       if (!slot) return ''
-      if (!opsi.rinci) slot.lunas = true
       return f.kunci === 'bayarTanda' ? f.str || '-' : f.kunci === 'bayar' ? angkaSeperti(f.str, slot.nominal) : ketBayar(f.str, slot)
     }
     default: return f.str
