@@ -535,3 +535,15 @@ describe('pendapatan satu nama dipakai utuh (17 Des 2026)', () => {
     expect(bukaSatuan([{ pendapatan: [heru], hpp: [] }])[0].pendapatan.map(r => r.id)).toEqual([1, 2])
   })
 })
+
+describe('nama mirip pendapatan (17 Des 2026)', () => {
+  it('spasi berbeda satu nama, "BSI 10 K" seperti tanpa nama per bulan', async () => {
+    const { satukanPendapatan } = await import('../penggabungan.js')
+    const P = [
+      { id: 1, tgl: '01/03/2024', nominal: 15e6, nama: 'DONY KHALED IR MTM' }, { id: 2, tgl: '25/08/2024', nominal: 102.5e6, nama: 'DONYKHALEDIR MTM' },
+      { id: 3, tgl: '06/02/2024', nominal: 50e6, nama: 'BSI 5 K' }, { id: 4, tgl: '07/02/2024', nominal: 13.2e6, nama: 'BSI 10 K' },
+    ]
+    const isi = satukanPendapatan(P).filter(r => r.isi).map(r => r.isi.map(x => x.id))
+    expect(isi).toEqual(expect.arrayContaining([[1, 2], [3, 4]]))
+  })
+})

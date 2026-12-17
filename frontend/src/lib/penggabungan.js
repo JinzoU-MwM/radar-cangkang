@@ -1050,7 +1050,9 @@ function kelompokNamaMirip(rows) {
     if (a === b || a.length > b.length) continue
     const awalan = a.length >= 6 && b.startsWith(a)
     const termuat = kata.get(a).size >= 2 && [...kata.get(a)].every(w => kata.get(b).has(w))
-    if (awalan || termuat) { const x = akar(b), y = akar(a); if (x !== y) induk.set(y, x) }
+    // Spasi berbeda antarbank: "DONY KHALED IR MTM" = "DONYKHALEDIR MTM".
+    const rapat = a.replace(/ /g, '') === b.replace(/ /g, '') && a.replace(/ /g, '').length >= 6
+    if (awalan || termuat || rapat) { const x = akar(b), y = akar(a); if (x !== y) induk.set(y, x) }
   }
   return r => { const k = kunciPembayar(r); return k === '(tanpa nama)' ? k : akar(k) }
 }
@@ -1089,7 +1091,8 @@ export function satukanNama(rows, maks = SATU_NAMA_MAKS, jendela = Infinity, ptL
 // Kode bank SWIFT ("BMRIIDJA", "D CENAIDJA") bukan nama orang: transfer ke bank lain yang namanya tidak terbaca.
 // Bukan nama orang: tanpa nama, kode transfer ATM ("ATMB CREDT"). Kode bank SWIFT ("BMRIIDJA", "D CENAIDJA") dan
 // rekening PT ("PTKRISMAMAKK") juga bukan nama, tetapi transfernya tidak digabung (penerima berbeda-beda).
-const semuNama = n => /^\(?\s*tanpa\s*nama/i.test(n) || /^ATM\w*\s+(CRE?DI?T|TRF|TRANSFER)\b/i.test(n)
+// "BSI 10 K" (Trf Bersama to BSI) juga bukan nama: hanya nama bank dan nomor.
+const semuNama = n => /^\(?\s*tanpa\s*nama/i.test(n) || /^ATM\w*\s+(CRE?DI?T|TRF|TRANSFER)\b/i.test(n) || /^(BSI|BCA|BRI|BNI|BTN|MANDIRI|MUAMALAT|BANK)(\s+\d+)?(\s+K)?$/i.test(n)
 const kodeLepas = n => /^PT[A-Z]{4}/i.test(n) || /^(D\s+)?[A-Z]{4}ID[A-Z0-9]{2}\b/.test(n)
 const tanpaNama = r => { const n = String(r.nama || '').trim(); return semuNama(n) || kodeLepas(n) }
 // Kelompok per nama (nama mirip digabung); tanpa nama digabung per bulan; kode bank, rekening PT, dan transfer dari
@@ -1221,7 +1224,7 @@ export function bukaSatuan(hasil) {
   return hasil
 }
 // Pendapatan satu nama dipakai utuh di satu keberangkatan (permintaan tim 17 Des 2026, contoh HERU SISWANTO 250 jt + 481 jt
-// terpecah dua warna): nama dengan paling banyak 6 pembayaran satu unit, lebih banyak per bulan; tanpa nama ("(tanpa
+// terpecah dua warna): nama dengan paling banyak 12 pembayaran satu unit, lebih banyak per bulan; tanpa nama ("(tanpa
 // nama)", "ATMB CREDT") per bulan. Transfer dari rekening PT sendiri dan kode bank tidak digabung. Id unit "p<n>".
 export function satukanPendapatan(P) {
   const { g, lepas } = kelompokHpp((P || []).filter(r => r.nominal > 0 && Number.isFinite(bulanKe(r.tgl))))
@@ -1229,7 +1232,7 @@ export function satukanPendapatan(P) {
   let n = 0
   const unit = isi => (isi.length < 2 ? isi[0] : { ...isi[isi.length - 1], nominal: isi.reduce((t, r) => t + r.nominal, 0), isi, id: `p${n++}` })
   for (const isi of g.values()) {
-    if (isi.length <= SATU_NAMA_MAKS) { hasil.push(unit(isi)); continue }
+    if (isi.length <= 12) { hasil.push(unit(isi)); continue }
     for (const b of [...new Set(isi.map(r => bulanKe(r.tgl)))]) hasil.push(unit(isi.filter(r => bulanKe(r.tgl) === b)))
   }
   return hasil
