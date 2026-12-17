@@ -818,9 +818,11 @@ export const namaBulan = i => `${BULAN[i % 12]} ${Math.floor(i / 12)}`
 // Supaya cepat untuk data besar (ratusan transaksi, miliaran rupiah): satuan dipilih sebesar mungkin dari `satuan`
 // selama masih mencakup >= 85% transaksi, dan hanya JANGKAU_MAKS transaksi terbesar yang dipakai.
 const JANGKAU_MAKS = 60
+// Tabel jangkauan yang baru dipakai (paling lama dibuang lebih dulu); ukurannya dibatasi supaya memori tetap kecil.
+const TABEL_JANGKAU = new Map(), TABEL_JANGKAU_MAKS = 200
 // luas: jumlah transaksi yang dipakai menyesuaikan ukuran tabel (paling banyak 400), untuk pencarian jumlah pas dari
 // banyak transaksi kecil.
-function jangkauan(semua, satuan, batas, urut = (a, b) => b.nominal - a.nominal, luas = false) {
+export function jangkauan(semua, satuan, batas, urut = (a, b) => b.nominal - a.nominal, luas = false) {
   const bulatRp = r => Math.round(r.nominal)
   const unit = satuan.find(u => semua.filter(r => bulatRp(r) % u === 0).length >= semua.length * 0.85) || satuan[satuan.length - 1]
   const maks = luas ? Math.max(JANGKAU_MAKS, Math.min(400, Math.floor(3e7 / Math.max(1, batas / unit)))) : JANGKAU_MAKS
@@ -828,11 +830,48 @@ function jangkauan(semua, satuan, batas, urut = (a, b) => b.nominal - a.nominal,
   const rows = pakai
   const w = rows.map(r => Math.round(r.nominal) / unit)
   const cap = Math.max(0, Math.min(w.reduce((s, x) => s + x, 0), Math.floor(batas / unit)))
-  const bisa = new Uint8Array(cap + 1), dari = new Int16Array(cap + 1).fill(-1)
-  bisa[0] = 1
-  w.forEach((x, i) => { for (let s = cap; s >= x; s--) if (!bisa[s] && bisa[s - x]) { bisa[s] = 1; dari[s] = i } })
+  // Tabel hanya bergantung pada urutan bobot dan batas, jadi tabel yang sama dipakai ulang (penyusunan dari HPP
+  // memanggil ini ratusan kali dengan kolam yang sama; PT Adam 2024 sebelumnya bermenit-menit).
+  const kunci = `${cap}|${w.join(',')}`
+  let tabel = TABEL_JANGKAU.get(kunci)
+  if (tabel) { TABEL_JANGKAU.delete(kunci); TABEL_JANGKAU.set(kunci, tabel) }
+  else {
+    // Bitset 32 jumlah per kata: bit s = jumlah s terjangkau. Tiap transaksi i: terjangkau |= terjangkau << x; bit yang
+    // baru menyala dicatat dari[s] = i (sama dengan isi satu per satu dari jumlah terbesar ke terkecil).
+    const W = (cap >> 5) + 1, bit = new Uint32Array(W), dari = new Int16Array(cap + 1).fill(-1)
+    bit[0] = 1
+    let tinggi = 0
+    w.forEach((x, i) => {
+      const q = x >> 5, r = x & 31, atas = Math.min(cap, tinggi + x) >> 5
+      for (let k = atas; k >= q; k--) {
+        const v = r ? ((bit[k - q] << r) | (k - q > 0 ? bit[k - q - 1] >>> (32 - r) : 0)) : bit[k - q]
+        let baru = (v & ~bit[k]) >>> 0
+        if (!baru) continue
+        if (k === W - 1 && (cap & 31) !== 31) baru &= (2 ** ((cap & 31) + 1) - 1)
+        bit[k] |= baru
+        while (baru) { const t = 31 - Math.clz32(baru & -baru); dari[k * 32 + t] = i; baru &= baru - 1 }
+      }
+      tinggi = Math.min(cap, tinggi + x)
+    })
+    tabel = { bit, dari }
+    TABEL_JANGKAU.set(kunci, tabel)
+    if (TABEL_JANGKAU.size > TABEL_JANGKAU_MAKS) TABEL_JANGKAU.delete(TABEL_JANGKAU.keys().next().value)
+  }
+  const { bit, dari } = tabel
+  const bisa = s => (bit[s >> 5] >>> (s & 31)) & 1
   return {
-    ada: n => { const s = n / unit; return Number.isInteger(s) && s > 0 && s <= cap && bisa[s] === 1 },
+    unit,
+    // Jumlah terjangkau terbesar yang <= n (rupiah), atau -1.
+    bawah: n => {
+      let s = Math.min(cap, Math.floor(n / unit))
+      if (s < 1) return -1
+      let k = s >> 5, m = (s & 31) === 31 ? bit[k] : (bit[k] & (2 ** ((s & 31) + 1) - 1)) >>> 0
+      while (!m && k > 0) m = bit[--k]
+      if (!m) return -1
+      s = k * 32 + 31 - Math.clz32(m)
+      return s < 1 ? -1 : s * unit
+    },
+    ada: n => { const s = n / unit; return Number.isInteger(s) && s > 0 && s <= cap && bisa(s) === 1 },
     ambil: n => { const hasil = []; let s = n / unit; while (s > 0) { const i = dari[s]; hasil.push(pakai[i]); s -= w[i] } return hasil },
   }
 }
@@ -853,7 +892,18 @@ const RX_UMROH = /\b(umr[ao]h?|haji|travel|tour|wisata|tours)\b/i
 // Jenis "hotel" mencakup land arrangement (LA): hotel, visa, bus, katering, sering dibayar lewat money changer.
 const RX_HOTEL = /\b(valuta|valas|money ?changer|land ?arrangement|la umroh|visa|hotel|hotels|resort|penginapan|akomodasi|rooms?|hilton|marriott|movenpick|swissotel|pullman|novotel|sheraton|hyatt|fairmont|anjum|zamzam|elaf)\b/i
 export const jenisSimpan = v => v === 'tikethotel' ? 'umroh' : v // pilihan lama "Tiket & Hotel" (sudah dihapus)
-const kunciNamaPax = r => String(r?.nama || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\b(pt|cv)\b/g, ' ').replace(/\s+/g, ' ').trim() || '(tanpa nama)'
+// Kunci nama dipakai ribuan kali per penyusunan; hasil per teks nama disimpan.
+const KUNCI_NAMA = new Map()
+const kunciNamaPax = r => {
+  const n = String(r?.nama || '')
+  let k = KUNCI_NAMA.get(n)
+  if (k === undefined) {
+    k = n.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\b(pt|cv)\b/g, ' ').replace(/\s+/g, ' ').trim() || '(tanpa nama)'
+    if (KUNCI_NAMA.size > 20000) KUNCI_NAMA.clear()
+    KUNCI_NAMA.set(n, k)
+  }
+  return k
+}
 export function tebakJenis(r) {
   const t = `${r?.kategori || ''} ${r?.nama || ''} ${r?.ket || ''}`
   const tk = RX_TIKET.test(t), ht = RX_HOTEL.test(t)
@@ -1645,7 +1695,15 @@ export function pasangPendapatan(berangkat, P, opsi = {}) {
         for (const n of d.daftarN) {
           const hMin = Math.max(a.hargaMin, Math.ceil((d.totalHpp / n + a.selisih) / a.kelipatanHarga) * a.kelipatanHarga)
           for (let h = hMin; h <= Math.min(a.hargaMaks, Math.ceil((d.totalHpp / n + (a.selisihMaks || Infinity)) / a.kelipatanHarga) * a.kelipatanHarga) && !c; h += a.kelipatanHarga)
-            for (let dk = Math.max(1_000, Math.ceil((n * h - d.totalHpp - (a.selisihMaks || Infinity) * n) / 1_000) * 1_000); dk <= Math.min(dMaks, n * h - d.totalHpp - a.selisih * n); dk += 1_000) if (j.ada(n * h - dk)) { c = { n, h, diskon: dk, pilih: j.ambil(n * h - dk) }; break }
+            {
+              // Diskon terkecil (kelipatan Rp1.000) yang membuat n × h − diskon terjangkau: jumlah terjangkau terbesar di
+              // bawah n × h − diskon terkecil. Sama dengan mencoba diskon satu per satu dari yang terkecil.
+              const dkMin = Math.max(1_000, Math.ceil((n * h - d.totalHpp - (a.selisihMaks || Infinity) * n) / 1_000) * 1_000)
+              const dkMaks = Math.min(dMaks, n * h - d.totalHpp - a.selisih * n)
+              const jml = dkMin <= dkMaks ? j.bawah(n * h - dkMin) : -1
+              const dk = n * h - jml
+              if (jml > 0 && dk <= dkMaks && dk % 1_000 === 0) c = { n, h, diskon: dk, pilih: j.ambil(jml) }
+            }
           if (c) break
         }
       }
