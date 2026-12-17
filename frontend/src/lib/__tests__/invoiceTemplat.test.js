@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { jsPDF } from 'jspdf'
-import { susunRun, petaTemplat, isiTemplat, tanggalSeperti, tanggalDariTeks, blokBawah, areaMutasi, tglAwalBayar, tepiKanan } from '../invoiceTemplat.js'
+import { susunRun, petaTemplat, isiTemplat, namaPemesan, tanggalSeperti, tanggalDariTeks, blokBawah, areaMutasi, tglAwalBayar, tepiKanan } from '../invoiceTemplat.js'
 import { invoicePdf } from '../invoicePdf.js'
 
 // Potongan teks contoh invoice fiktif (pt, garis dasar dari atas), dipecah seperti keluaran pdf.js.
@@ -169,5 +169,30 @@ describe('tema unggahan bergaya label di atas isian dan baris DP', () => {
     expect(tulis('bayarKet').length).toBe(2)
     const satu = peta.filter(f => f.kunci === 'bayarKet').map(f => isiTemplat(f, { ...inv, bayar: inv.bayar.slice(0, 1), total: 30_000_000 }))
     expect(satu).toEqual(['DP-1/MANDIRI-IDR 05FEB/30.000.000', ''])
+  })
+
+  it('Nama di DATA PEMESAN diisi nama grup keberangkatan', () => {
+    const f = { kunci: 'kepada', pemesan: true, str: '', x0: 0, x1: 10, y: 10, size: 6 }
+    expect(isiTemplat(f, { kepada: 'Grup Safar 2', uraian: 'Paket Umrah 22 Agustus 2025' })).toBe('Grup Safar 2')
+    // Nama pembayar diganti nama grup dari bulan Hijriah keberangkatan (20 Januari 2025 = Rajab 1446).
+    expect(namaPemesan({ kepada: 'SITI AMINAH', uraian: 'Paket Umrah 20 Januari 2025' })).toBe('Grup Rajab')
+    expect(namaPemesan({ kepada: 'SITI AMINAH', uraian: 'Umroh', tgl: '20/01/2025' })).toBe('Grup Rajab')
+    expect(namaPemesan({ kepada: 'SITI AMINAH', uraian: '' })).toBe('SITI AMINAH')
+    // Daftar NAMA CUSTOMER tetap nama Tagihan ke.
+    expect(isiTemplat({ ...f, pemesan: undefined, daftar: true }, { kepada: 'SITI AMINAH', uraian: 'Paket Umrah 20 Januari 2025' })).toBe('SITI AMINAH')
+  })
+
+  it('tema bawaan PT Adam: kertas mengikuti contoh (612 x 866 pt), tema lain A4', async () => {
+    const { readFileSync } = await import('node:fs')
+    const adam = JSON.parse(readFileSync(new URL('../../../public/tema/pt-adam.json', import.meta.url), 'utf8'))
+    expect(adam.halaman).toBe('contoh')
+    expect(adam.bidang.filter(f => f.pemesan).map(f => f.kunci)).toEqual(['kepada'])
+    const ukuran = d => { const p = d.internal.pageSize; return [Math.round(p.getWidth() * 72 / 25.4), Math.round(p.getHeight() * 72 / 25.4)] }
+    expect(ukuran(invoicePdf([INV, INV], { isian: { templat: adam } }, jsPDF))).toEqual([612, 866])
+    // Isian angka contoh yang dikosongkan tetap terisi.
+    const isi = k => isiTemplat(adam.bidang.find(f => f.kunci === k), INV)
+    expect([isi('harga'), isi('subtotal'), isi('total')]).toEqual(['32.000.000', '960.000.000', '957.840.000'])
+    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+    expect(ukuran(invoicePdf([INV], { isian: { templat: { data: png, w: 612, h: 792, bidang: petaTemplat(ITEMS) } } }, jsPDF))).toEqual([595, 842])
   })
 })

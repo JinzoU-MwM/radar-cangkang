@@ -207,10 +207,14 @@ export function gabungNote(bayar) {
 // isian: { judul, hormat, ruangAtas, tema, tata, kop: { data (data URL PNG/JPEG), w, h (piksel), mode ('pita' atau
 // 'halaman'), bawah (mm, kop halaman) } | null }.
 export function invoicePdf(daftar, { isian = {} } = {}, jsPDF) {
-  const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' })
-  // Tema unggahan: contoh invoice jadi latar satu halaman A4, isian per invoice ditulis di tempat isian contoh.
-  if (isian.templat) {
-    daftar.forEach((inv, i) => { if (i) doc.addPage(); halamanTemplat(doc, inv, isian.templat, isian.maksHuruf, isian.tambahan) })
+  // Tema unggahan: contoh invoice jadi latar satu halaman A4, isian per invoice ditulis di tempat isian contoh. Tema
+  // bertanda halaman: 'contoh' (tema bawaan PT Adam, 612 x 866 pt) memakai ukuran kertas contohnya, bukan A4.
+  const t = isian.templat
+  const kertas = t?.halaman === 'contoh' && t.w > 0 && t.h > 0 ? [t.w * 25.4 / 72, t.h * 25.4 / 72] : 'a4'
+  const doc = new jsPDF({ unit: 'mm', format: kertas, orientation: 'portrait' })
+  if (t) {
+    const [pw, ph] = kertas === 'a4' ? [W, H] : kertas
+    daftar.forEach((inv, i) => { if (i) doc.addPage(); halamanTemplat(doc, inv, t, isian.maksHuruf, isian.tambahan, pw, ph) })
     return doc
   }
   // Ukuran huruf note pembayaran disamakan di semua halaman: susun sekali tanpa disimpan untuk mencatat huruf
@@ -236,11 +240,11 @@ export function invoicePdf(daftar, { isian = {} } = {}, jsPDF) {
 
 // templat: { data (gambar contoh yang isiannya sudah dihapus), w, h (ukuran halaman contoh, pt), bidang (petaTemplat,
 // boleh berisi tebal dan warna [r,g,b] hasil membaca gambar), mutasi (areaMutasi, pt) }. Halaman contoh yang bukan A4
-// direntangkan ke A4. Note pembayaran ditulis sebagai "Rekap Pembayaran" di ruang mutasi.
-function halamanTemplat(doc, inv, t, maksHuruf, tambahan) {
+// direntangkan ke halaman pw x ph mm (bawaan A4). Note pembayaran ditulis sebagai "Rekap Pembayaran" di ruang mutasi.
+function halamanTemplat(doc, inv, t, maksHuruf, tambahan, pw = W, ph = H) {
   HURUF = 'helvetica'
-  doc.addImage(t.data, /^data:image\/png/.test(t.data) ? 'PNG' : 'JPEG', 0, 0, W, H)
-  const sx = W / t.w, sy = H / t.h
+  doc.addImage(t.data, /^data:image\/png/.test(t.data) ? 'PNG' : 'JPEG', 0, 0, pw, ph)
+  const sx = pw / t.w, sy = ph / t.h
   for (const f of t.bidang || []) {
     const teks = isiTemplat(f, inv, tambahan)
     if (!teks) continue

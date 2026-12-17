@@ -497,7 +497,7 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
         <div class="baris">
           <b>{{ daftar.length }} invoice, total {{ rupiah(total) }}</b>
           <span class="aksi">
-            <button type="button" class="utama" :disabled="!total || sibuk" @click="unduh">{{ sibuk ? 'Membuat PDF…' : 'Unduh PDF (A4)' }}</button>
+            <button type="button" class="utama" :disabled="!total || sibuk" @click="unduh">{{ sibuk ? 'Membuat PDF…' : templatDipilih?.halaman === 'contoh' ? 'Unduh PDF (ukuran contoh)' : 'Unduh PDF (A4)' }}</button>
             <button type="button" class="kedua" :disabled="!daftar.length || sibuk" @click="emit('lanjut')">Unduh semua dokumen →</button>
           </span>
         </div>
