@@ -295,8 +295,10 @@ const tglPendek = (t, indo) => { const m = String(t || '').match(/^(\d{1,2})\s+(
 export function ketBayar(contoh, s) {
   const awal = (String(contoh).match(/^[A-Za-z]+/) || ['DP'])[0].toUpperCase()
   const no = s.ke.length > 1 ? `${s.ke[0]}-${s.ke[1]}` : String(s.ke[0])
-  // Satu baris berisi total semua pembayaran: "PELUNASAN/..." tanpa nomor DP (permintaan tim 17 Des 2026).
-  const depan = s.lunas ? 'PELUNASAN' : `${awal}-${no}`
+  // Satu baris berisi total semua pembayaran: cukup "PELUNASAN", tanpa bank, tanggal, dan nominal (permintaan tim
+  // 17 Des 2026), supaya huruf tidak dikecilkan.
+  if (s.lunas) return 'PELUNASAN'
+  const depan = `${awal}-${no}`
   // Bank Mandiri ditulis "BM" seperti contoh PT Adam ("DP-1/BM-IDR 24OKT/10.000.000").
   const bank = String(s.bank || '').toUpperCase().split(/\s*,\s*/).map(b => b.replace(/\s*\d{3,}$/, '').replace(/^(BANK\s+)?MANDIRI$/, 'BM')).join(', ')
   const indo = /\d{2}(MEI|AGU|OKT|DES)\b/i.test(contoh)
