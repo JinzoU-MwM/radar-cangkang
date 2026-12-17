@@ -418,3 +418,19 @@ describe('paxCocok dan transfer rekening sendiri', () => {
     expect(keteranganStatus(dua)).toMatch(/Catatan: memakai 1 transfer dari rekening PT sendiri/)
   })
 })
+
+describe('rekapBulanan', () => {
+  it('dua per bulan berselang; awal tidak cukup jadi satu di akhir; bulan tanpa dana dilewati', async () => {
+    const { rekapBulanan } = await import('../penggabungan.js')
+    const o = { hargaAwal: 35e6, hargaMin: 35e6, hariSebelum: 5, diskonPax: 0, satuNama: 1, batasNama: 0 }
+    const trx = [
+      { id: 1, tgl: '01/01/2025', nominal: 35e6, nama: 'A' }, { id: 2, tgl: '20/01/2025', nominal: 70e6, nama: 'B' },
+      { id: 3, tgl: '05/03/2025', nominal: 35e6, nama: 'C' }, { id: 4, tgl: '20/03/2025', nominal: 35e6, nama: 'D' },
+    ]
+    // Jan: awal 06/01 (dana A) + akhir 31/01 (B). Feb: tanpa dana, dilewati. Mar: pola pertengahan 17/03 (C) + akhir 31/03 (D).
+    expect(rekapBulanan(trx, o)).toEqual([
+      { tgl: '06/01/2025', pax: 1, pakai: true }, { tgl: '31/01/2025', pax: 2, pakai: true },
+      { tgl: '17/03/2025', pax: 1, pakai: true }, { tgl: '31/03/2025', pax: 1, pakai: true },
+    ])
+  })
+})
