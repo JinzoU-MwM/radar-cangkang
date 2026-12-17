@@ -7,7 +7,7 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { namaUnduhan } from '../lib/daftarBerkas.js'
 import { AKSEN_TERIMA, bacaSheetExcel } from '../lib/bacaBerkas.js'
 import { rupiah, xlsxDariLembar, WARNA_XL, bacaCsv, parseAngka, SAMPLING, POLA_BULAT } from '../lib/rekeningKoran.js'
-import { ringkasKeberangkatan, GABUNG, invoiceGabung, namaGrup, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, bacaRekap, totalRekap, teksDariTabel, teksDariPdf, trxDariExcel, trxDariHasil, JENIS, PAX, PAX_JENIS, JENIS_PAX, namaHpp, susunPax, lembarPax, invoicePax, lapkeuDariExcel, daftarBank, gabungKeberangkatan, cocokkanHpp, keteranganHpp, lembarGabung, warnaKeberangkatan, keteranganStatus, tanggalNama, STATUS, kelompokKurang, cobaPilih, cekTransferSendiri } from '../lib/penggabungan.js'
+import { ringkasKeberangkatan, saranJamaah, GABUNG, invoiceGabung, namaGrup, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, bacaRekap, totalRekap, teksDariTabel, teksDariPdf, trxDariExcel, trxDariHasil, JENIS, PAX, PAX_JENIS, JENIS_PAX, namaHpp, susunPax, lembarPax, invoicePax, lapkeuDariExcel, daftarBank, gabungKeberangkatan, cocokkanHpp, keteranganHpp, lembarGabung, warnaKeberangkatan, keteranganStatus, tanggalNama, STATUS, kelompokKurang, cobaPilih, cekTransferSendiri } from '../lib/penggabungan.js'
 
 // nama: nama tab (Pendapatan atau HPP), dipakai untuk nama berkas unduhan.
 const props = defineProps({ hasil: { type: Object, default: null }, nama: { type: String, default: 'Pendapatan' }, namaPt: { type: String, default: '' } })
@@ -148,6 +148,9 @@ async function unggahRekap(e) {
     bacaTeks()
   } catch (x) { errRekap.value = x.message || String(x) } finally { prosesRekap.value = '' }
 }
+// Saran jamaah minimal–maksimal per periode dari dana pendapatan di periode itu (harga tertinggi dan terendah per pax).
+const saran = computed(() => saranJamaah(trxPakai.value, rekap.value, aturan))
+const luarSaran = i => { const s = saran.value[i], p = Number(rekap.value[i]?.pax) || 0; return !!s && p > 0 && (p < s.min || p > s.maks) }
 const totalPax = computed(() => rekap.value.filter(k => k.pakai).reduce((s, k) => s + (Number(k.pax) || 0), 0))
 const totalSemua = computed(() => rekap.value.reduce((s, k) => s + (Number(k.pax) || 0), 0))
 const totalTertulis = computed(() => totalRekap(teksRekap.value))
@@ -486,12 +489,15 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
       </label>
       <div v-if="rekap.length" class="tbl pendek">
         <table>
-          <thead><tr><th>Pakai</th><th>Keberangkatan</th><th>Jamaah</th></tr></thead>
+          <thead><tr><th>Pakai</th><th>Keberangkatan</th><th>Jamaah</th><th>Saran jamaah</th></tr></thead>
           <tbody>
             <tr v-for="(k, i) in rekap" :key="i" :class="{ mati: !k.pakai, ragu: !(Number(k.pax) > 0) }">
               <td><input v-model="k.pakai" type="checkbox" aria-label="Pakai keberangkatan ini"></td>
               <td><input v-model="k.tgl" placeholder="dd/mm/yyyy" class="sedang" aria-label="Tanggal keberangkatan"></td>
-              <td><input v-model.number="k.pax" type="number" min="1" class="kecil" aria-label="Jumlah jamaah"></td>
+              <td><input v-model.number="k.pax" type="number" min="1" class="kecil" :class="{ luar: luarSaran(i) }" aria-label="Jumlah jamaah"></td>
+              <td class="small" :class="luarSaran(i) ? 'err' : 'muted'">
+                <template v-if="saran[i]">{{ saran[i].maks ? `${saran[i].min}–${saran[i].maks}` : '0' }} jamaah · dana {{ rupiah(saran[i].dana) }} ({{ saran[i].dari }}–{{ saran[i].sampai }})</template>
+              </td>
             </tr>
           </tbody>
         </table>
@@ -499,6 +505,9 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
       <div class="baris">
         <button type="button" class="link" @click="tambahBaris">+ baris keberangkatan</button>
         <span v-if="rekap.length" class="small muted">{{ rekap.length }} keberangkatan, {{ totalPax }} jamaah dipakai. Hapus centang untuk keberangkatan yang tidak dimasukkan (mis. dua tanggal berdekatan).</span>
+      </div>
+      <p v-if="rekap.length" class="small muted">Saran jamaah: dana {{ J.kecil }} di periode itu (sesudah batas keberangkatan sebelumnya sampai {{ aturan.hariSebelum }} hari sebelum berangkat) dibagi harga tertinggi (minimal) dan harga terendah (maksimal). Angka di luar saran ditandai merah.</p>
+      <div>
       </div>
     </div>
 
@@ -641,6 +650,7 @@ input.sedang{width:120px}
 input.kecil{width:80px}
 tr.mati{opacity:.45}
 tr.ragu input.kecil{border-color:var(--strong)}
+input.kecil.luar{border-color:var(--strong);color:var(--strong)}
 .ok{color:var(--good)}
 input.angka{text-align:right;font-family:var(--f-data)}
 .isian{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;border:1px solid var(--rule);border-radius:8px;padding:10px 12px;margin:0}
