@@ -473,3 +473,65 @@ describe('susunNamaSama', () => {
     expect(k.catatan).toMatch(/1 transfer dari rekening PT sendiri.*nama lain di periode yang sama.*HPP 3 dari 10 mutasi/)
   })
 })
+
+describe('HPP satu nama dipakai utuh (17 Des 2026)', () => {
+  const o = { hargaMin: 29e6, hargaMaks: 35e6, kelipatanHarga: 500_000, hppMin: 27e6, hppMaks: 33e6, selisih: 2e6, selisihMaks: 3e6, paxMin: 1 }
+  it('satukanHpp: 2–9 mutasi satu unit, tanpa nama per bulan, kode bank tidak disatukan, bukaSatuan mengembalikan barisnya', async () => {
+    const { satukanHpp, bukaSatuan } = await import('../penggabungan.js')
+    const H = [
+      { id: 1, tgl: '02/01/2025', nominal: 10e6, nama: 'BUDI SANTOSO' }, { id: 2, tgl: '20/01/2025', nominal: 18e6, nama: 'BUDI SANTOSO' },
+      { id: 3, tgl: '05/01/2025', nominal: 9e6, nama: '(tanpa nama)' }, { id: 4, tgl: '06/01/2025', nominal: 9e6, nama: '(tanpa nama)' },
+      { id: 5, tgl: '07/01/2025', nominal: 9e6, nama: 'D BMRIIDJA' }, { id: 6, tgl: '08/01/2025', nominal: 9e6, nama: 'BMRIIDJA' },
+    ]
+    const u = satukanHpp(H)
+    const budi = u.find(r => r.isi && r.isi[0].id === 1)
+    expect(budi).toMatchObject({ nominal: 28e6, tgl: '20/01/2025' })
+    expect(budi.isi.map(r => r.id)).toEqual([1, 2])
+    // Tanpa nama di bulan yang sama satu unit; kode bank tidak digabung.
+    expect(u.find(r => r.isi && r.isi[0].id === 3).isi.map(r => r.id)).toEqual([3, 4])
+    expect(u.filter(r => !r.isi).map(r => r.id).sort()).toEqual([5, 6])
+    expect(bukaSatuan({ keberangkatan: [{ hpp: [budi] }] }).keberangkatan[0].hpp.map(r => r.id)).toEqual([1, 2])
+  })
+  it('susunBlokNama: nama dengan banyak mutasi jadi blok berurutan yang masing-masing dapat pendapatan pas', async () => {
+    const { susunBlokNama } = await import('../penggabungan.js')
+    // 12 mutasi Jan–Des @28 jt; pendapatan 4 x 30 jt tiap akhir kuartal.
+    const H = Array.from({ length: 12 }, (_, i) => ({ id: i, tgl: `10/${String(i + 1).padStart(2, '0')}/2024`, nominal: 28e6, nama: 'AGEN CONTOH' }))
+    const P = [1, 2, 3].flatMap(q => Array.from({ length: 4 }, (_, j) => ({ id: q * 10 + j, tgl: `20/${String(q * 4).padStart(2, '0')}/2024`, nominal: 30e6, nama: `JAMAAH ${q}${j}` })))
+    const b = susunBlokNama(P, H, o)
+    expect(b.blokNama).toHaveLength(1)
+    expect(b).toHaveLength(3)
+    // Berurutan dan tidak tumpang tindih: blok berikutnya mulai sesudah blok sebelumnya.
+    const ids = b.map(k => k.hpp.map(r => r.id))
+    expect(ids.flat()).toEqual(H.map(r => r.id))
+    for (const k of b) expect(k.totalPendapatan).toBe(k.pendapatan.reduce((t, r) => t + r.nominal, 0))
+    expect(b.map(k => k.pax)).toEqual([4, 4, 4])
+  })
+  it('susunSisaUtuh: HPP sisa dicarikan pendapatan sisa sampai bulannya, utuh', async () => {
+    const { susunSisaUtuh } = await import('../penggabungan.js')
+    const H = [{ id: 1, tgl: '15/03/2024', nominal: 56e6, nama: 'ANTON' }, { id: 2, tgl: '15/03/2024', nominal: 500e6, nama: 'BESAR' }]
+    const P = [{ id: 1, tgl: '01/02/2024', nominal: 30e6, nama: 'X' }, { id: 2, tgl: '02/03/2024', nominal: 30e6, nama: 'Y' }, { id: 3, tgl: '02/05/2024', nominal: 30e6, nama: 'Z' }]
+    const s = susunSisaUtuh(P, H, o)
+    expect(s).toHaveLength(1)
+    expect(s[0]).toMatchObject({ pax: 2, harga: 30e6, totalHpp: 56e6, nama: 'April 2024' })
+    expect(s[0].pendapatan.map(r => r.id)).toEqual([1, 2])
+  })
+})
+
+describe('pendapatan satu nama dipakai utuh (17 Des 2026)', () => {
+  it('satukanPendapatan: nama sama satu unit, tanpa nama dan ATMB CREDT per bulan, transfer PT sendiri lepas', async () => {
+    const { satukanPendapatan, bukaSatuan } = await import('../penggabungan.js')
+    const P = [
+      { id: 1, tgl: '23/01/2024', nominal: 250e6, nama: 'HERU SISWANTO' }, { id: 2, tgl: '29/01/2024', nominal: 481e6, nama: 'HERU SISWANTO' },
+      { id: 3, tgl: '02/01/2024', nominal: 10e6, nama: '(tanpa nama)' }, { id: 4, tgl: '03/01/2024', nominal: 10e6, nama: 'ATMB CREDT' },
+      { id: 5, tgl: '06/02/2024', nominal: 10e6, nama: '(tanpa nama)' }, { id: 6, tgl: '07/02/2024', nominal: 9e6, nama: 'ADAM INTERNASIONAL', sendiri: true },
+      { id: 7, tgl: '08/02/2024', nominal: 9e6, nama: 'ADAM INTERNASIONAL', sendiri: true },
+    ]
+    const u = satukanPendapatan(P)
+    const isi = u.filter(r => r.isi).map(r => r.isi.map(x => x.id).sort())
+    expect(isi).toEqual(expect.arrayContaining([[1, 2], [3, 4]]))
+    expect(isi).toHaveLength(2)
+    expect(u.filter(r => !r.isi).map(r => r.id).sort()).toEqual([5, 6, 7])
+    const heru = u.find(r => r.isi && r.isi[0].id === 1)
+    expect(bukaSatuan([{ pendapatan: [heru], hpp: [] }])[0].pendapatan.map(r => r.id)).toEqual([1, 2])
+  })
+})

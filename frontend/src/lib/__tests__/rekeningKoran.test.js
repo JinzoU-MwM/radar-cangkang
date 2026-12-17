@@ -699,3 +699,20 @@ describe('alasanHaji', () => {
     expect(alasanHaji(9e9, 0, 3e9)).toBe('')       // target belum diisi
   })
 })
+
+describe('belanja toko bukan HPP', () => {
+  it('toko elektronik, ponsel, dan perabot masuk beban usaha', async () => {
+    const { bagianTrx } = await import('../rekeningKoran.js')
+    for (const ket of ['78364113 /0000738188/VAP- 4837968807820823 BEST ELECTRIC GIM JAKARTA', 'HCIR INFORMA A.YANI BEKASI', 'CELLINI ID BEKASI', 'SAMSUNG STORE BEKASI ID', 'VIVI CELLULAR JAKARTA', 'Millennium 99107 VE POS SA'])
+      expect(bagianTrx({ arah: 'D', ket })).toBe('beban')
+    expect(bagianTrx({ arah: 'D', ket: 'MCM InhouseTrf KE FANDI AHMAD Z.Z Transfer Fee' })).toBe('hpp')
+    expect(bagianTrx({ arah: 'D', ket: 'INHOUSETRF GARUDA INDONESIA' })).toBe('hpp')
+  })
+})
+
+describe('nama transfer masuk Mandiri', () => {
+  it('nama di depan "014 Trf Inw", bukan bank pengirimnya', async () => {
+    const { namaPihak } = await import('../rekeningKoran.js')
+    expect(namaPihak('HERU SISWANTO - 014 Trf Inw CN BANK CENTRAL ASIA PEMBAYARAN DP UMROH')).toBe('HERU SISWANTO')
+  })
+})
