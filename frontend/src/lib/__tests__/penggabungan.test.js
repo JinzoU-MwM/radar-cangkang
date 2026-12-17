@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import bacaSemua from 'read-excel-file/node'
-import { hijriah, namaGrup, namaGrupTanggal, urutanHarga, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, teksDariTabel, teksDariPdf, bacaRekap, totalRekap, trxDariExcel, trxDariHasil, gabungKeberangkatan, pilihMendekati, lembarGabung, warnaKeberangkatan, tanggalNama, invoiceGabung, invoiceDariExcel, invoiceDariExcelWarna, cekInvoiceRekening, kelompokKurang, cobaPilih, kunciKanon, GABUNG } from '../penggabungan.js'
+import { hijriah, namaGrup, namaGrupTanggal, pecahKeberangkatan, urutanHarga, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, teksDariTabel, teksDariPdf, bacaRekap, totalRekap, trxDariExcel, trxDariHasil, gabungKeberangkatan, pilihMendekati, lembarGabung, warnaKeberangkatan, tanggalNama, invoiceGabung, invoiceDariExcel, invoiceDariExcelWarna, cekInvoiceRekening, kelompokKurang, cobaPilih, kunciKanon, GABUNG } from '../penggabungan.js'
 import { bacaXlsxBerwarna } from '../excelWarna.js'
 import { xlsxDariLembar, GAYA_TANDA } from '../rekeningKoran.js'
 
@@ -207,6 +207,32 @@ TOTAL 963`
     expect(hijriah('x')).toBe(null)
     const h = ['20/01/2025', '22/02/2025', '23/02/2025', '04/08/2025', '05/08/2025', '24/08/2025'].map(tgl => ({ tgl, status: tgl === '22/02/2025' ? 'dilewati' : 'cocok' }))
     expect(Object.fromEntries(namaGrup(h))).toEqual({ '20/01/2025': 'Grup Rajab', '23/02/2025': "Grup Sya'ban", '04/08/2025': 'Grup Safar 1', '05/08/2025': 'Grup Safar 2', '24/08/2025': 'Grup Rabiul Awal' })
+  })
+
+  it('pecah 2: keberangkatan dibagi per nama, kedua bagian memenuhi aturan, tanggal sama', () => {
+    const r = (id, tgl, nama, nominal) => ({ id, tgl, nama, nominal })
+    const hpp = [r(1, '01/10/2024', 'AGEN ALFA', 150e6), r(2, '05/10/2024', 'AGEN BETA', 150e6), r(3, '10/10/2024', 'AGEN GAMA', 150e6), r(4, '15/10/2024', 'AGEN DELTA', 150e6)]
+    const pendapatan = [r(5, '02/10/2024', 'WATI', 162.5e6), r(6, '06/10/2024', 'XENA', 162.5e6), r(7, '11/10/2024', 'YANTI', 162.5e6), r(8, '16/10/2024', 'ZAHRA', 162.5e6)]
+    const k = { bulan: 24297, kunci: 'k0', tanggal: '29/11/2024', nama: '29 Nov 2024', pax: 20, harga: 32.5e6, diskon: 0, totalPendapatan: 650e6, totalHpp: 600e6, hppPax: 30e6, pendapatan, hpp }
+    const h = pecahKeberangkatan({ keberangkatan: [k], target: {} }, ['29/11/2024'])
+    expect(h.keberangkatan.map(x => [x.tanggal, x.pax, x.harga, x.totalHpp, x.totalPendapatan, x.pendapatan.map(p => p.id)])).toEqual([
+      ['29/11/2024', 10, 32.5e6, 300e6, 325e6, [5, 6]], ['29/11/2024', 10, 32.5e6, 300e6, 325e6, [7, 8]]])
+    expect(h.total).toEqual({ pendapatan: 650e6, hpp: 600e6 })
+    // HPP satu transfer saja (transfer tidak dipotong): tidak bisa dipecah, tetap utuh dengan catatan.
+    const satu = pecahKeberangkatan({ keberangkatan: [{ ...k, hpp: [r(1, '01/10/2024', 'AGEN ALFA', 600e6)] }], target: {} }, ['29/11/2024'])
+    expect(satu.keberangkatan).toHaveLength(1)
+    expect(satu.keberangkatan[0].catatan).toMatch(/Tidak bisa dipecah/)
+  })
+
+  it('pecah otomatis: di atas 100 pax atau Rp2 M dibagi sampai tiap bagian paling banyak 100 pax dan Rp2 M', () => {
+    const r = (id, tgl, nama, nominal) => ({ id, tgl, nama, nominal })
+    const nm = ['ALFA', 'BETA', 'GAMA', 'DELTA', 'EKO', 'FOXI']
+    const hpp = nm.map((n, i) => r(i, `0${i + 1}/10/2024`, 'AGEN ' + n, 600e6))
+    const pendapatan = nm.map((n, i) => r(10 + i, `1${i}/10/2024`, 'JAMAAH ' + n, 650e6))
+    const k = { bulan: 24297, kunci: 'k0', tanggal: '29/11/2024', nama: '29 Nov 2024', pax: 120, harga: 32.5e6, diskon: 0, totalPendapatan: 3.9e9, totalHpp: 3.6e9, hppPax: 30e6, pendapatan, hpp }
+    const h = pecahKeberangkatan({ keberangkatan: [k], target: {} }, [])
+    expect(h.keberangkatan.map(x => [x.pax, x.totalPendapatan, x.totalHpp])).toEqual([[60, 1.95e9, 1.8e9], [60, 1.95e9, 1.8e9]])
+    expect(pecahKeberangkatan({ keberangkatan: [k], target: {} }, [], { pecahOtomatis: false }).keberangkatan).toHaveLength(1)
   })
 
   it('nama grup invoice dari tanggal keberangkatan yang tertulis; tanggal sama tetap dua grup', () => {

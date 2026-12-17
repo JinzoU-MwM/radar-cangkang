@@ -1427,6 +1427,107 @@ export function gabungNamaSama(hasil, ns) {
   return { ...hasil, keberangkatan, total, capai: { pendapatan: t.pendapatan > 0 ? total.pendapatan >= t.pendapatan : null, hpp: t.hpp > 0 ? total.hpp >= t.hpp : null } }
 }
 
+// Pecah keberangkatan besar di tanggal yang sama (permintaan tim 17 Des 2026, PT Adam: 128 pax Rp4,29 M).
+// - Otomatis (opsi.pecahOtomatis, bawaan aktif): di atas batasPax (100) pax atau pendapatan/HPP di atas batasNominal
+//   (Rp2 M) dipecah jadi n bagian sehingga tiap bagian paling banyak 100 pax dan Rp2 M.
+// - daftar (tombol Pecah 2): tanggal (atau kunci) keberangkatan yang dipecah paling sedikit 2.
+// Pembayaran satu nama tetap utuh di satu bagian: HPP dan pendapatan dikelompokkan per nama, diurutkan menurut tanggal
+// pembayaran pertama, lalu dibagi di titik yang paling dekat ke rata dengan syarat tiap bagian memenuhi aturan (HPP per
+// pax, harga, margin, diskon) lewat hitungPax. Bila tidak ada pembagian yang memenuhi, keberangkatan tetap utuh dan
+// diberi catatan.
+export const idPecah = k => k.tanggal || k.kunci
+export const BATAS_PECAH = { pax: 100, nominal: 2_000_000_000 }
+export function pecahKeberangkatan(hasil, daftar, opsi = {}) {
+  const minta = new Set(daftar || [])
+  const otomatis = opsi.pecahOtomatis !== false
+  const bPax = Number(opsi.batasPax) || BATAS_PECAH.pax, bNom = Number(opsi.batasNominal) || BATAS_PECAH.nominal
+  if (!hasil?.keberangkatan || (!minta.size && !otomatis)) return hasil
+  const a = { ...PAX, ...opsi, paxMin: 1, paxMaks: otomatis ? bPax : 0 }
+  // Nama dengan total paling banyak 105 jt (3 pax x 35 jt, jamaah sendiri/keluarga) utuh satu bagian; di atas itu
+  // (agen, koperasi, rekening PT) tiap transaksinya unit sendiri, seperti batasNama di gabungKeberangkatan.
+  const satuan = rows => {
+    const per = new Map(), totalNama = new Map()
+    for (const r of rows) { const n = kunciNamaPax(r); totalNama.set(n, (totalNama.get(n) || 0) + r.nominal) }
+    rows.forEach((r, i) => { const n = kunciNamaPax(r), key = n === '(tanpa nama)' || totalNama.get(n) > 105_000_000 ? `#${i}` : n
+      if (!per.has(key)) per.set(key, []); per.get(key).push(r) })
+    return [...per.values()].map(rs => ({ rows: rs, total: rs.reduce((t, r) => t + r.nominal, 0), awal: Math.min(...rs.map(r => hariKe(r.tgl))) }))
+      .sort((x, y) => x.awal - y.awal)
+  }
+  const jml = us => us.reduce((t, u) => t + u.total, 0)
+  let batasi = otomatis
+  const aLonggar = { ...a, paxMaks: 0 }
+  const cocok = (p, h) => (batasi ? (p > bNom || h > bNom ? null : hitungPax(p, h, a)) : hitungPax(p, h, aLonggar))
+  // Bagi unit HPP uh dan pendapatan up jadi n bagian: bagian pertama dicari dari kombinasi unit (bukan hanya urutan
+  // tanggal) dengan HPP paling dekat ke 1/n, lalu sisanya dibagi n-1 lagi. Unit lebih dari 14 digabung dulu (yang kecil
+  // digabung per urutan tanggal) supaya kombinasinya tetap sedikit.
+  const ringkas = (us, maks = 14) => {
+    if (us.length <= maks) return us
+    const besar = [...us].sort((x, y) => y.total - x.total).slice(0, maks - 4), kecil = us.filter(u => !besar.includes(u))
+    const per = Math.ceil(kecil.length / 4), gab = []
+    for (let i = 0; i < kecil.length; i += per) { const g = kecil.slice(i, i + per); gab.push({ rows: g.flatMap(u => u.rows), total: jml(g), awal: g[0].awal }) }
+    return [...besar, ...gab].sort((x, y) => x.awal - y.awal)
+  }
+  const himpunan = us => {
+    const out = []
+    for (let m = 1; m < (1 << us.length) - 1; m++) { let t = 0; for (let b = 0; b < us.length; b++) if (m & (1 << b)) t += us[b].total; out.push({ m, t }) }
+    return out
+  }
+  const pilihMask = (us, m) => us.filter((_, b) => m & (1 << b))
+  const sisaMask = (us, m) => us.filter((_, b) => !(m & (1 << b)))
+  const bagi = (uh0, up0, n) => {
+    if (n === 1) { const c = cocok(jml(up0), jml(uh0)); return c ? [{ uh: uh0, up: up0, c }] : null }
+    const uh = ringkas(uh0), up = ringkas(up0), tH = jml(uh), tP = jml(up)
+    if (uh.length < 2 || up.length < 2) return null
+    const sH = himpunan(uh).sort((x, y) => Math.abs(x.t - tH / n) - Math.abs(y.t - tH / n))
+    const sP = himpunan(up).sort((x, y) => x.t - y.t)
+    const cariDari = v => { let lo = 0, hi = sP.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (sP[mid].t < v) lo = mid + 1; else hi = mid } return lo }
+    let coba = 0
+    for (const h of sH) {
+      // Pendapatan bagian ini kira-kira HPP + 2–3 jt per pax (pax = HPP / 27–33 jt), sisanya juga.
+      const lo = Math.max(h.t * 1.05, tP - (tH - h.t) * 1.12), hi = Math.min(h.t * 1.12, tP - (tH - h.t) * 1.05)
+      if (lo > hi) continue
+      for (let q = cariDari(lo); q < sP.length && sP[q].t <= hi; q++) {
+        const c = cocok(sP[q].t, h.t)
+        if (!c) continue
+        const sisa = bagi(sisaMask(uh, h.m), sisaMask(up, sP[q].m), n - 1)
+        if (sisa) return [{ uh: pilihMask(uh, h.m), up: pilihMask(up, sP[q].m), c }, ...sisa]
+        if (++coba > 200) return null
+      }
+    }
+    return null
+  }
+  const urut = (x, y) => hariKe(x.tgl) - hariKe(y.tgl)
+  const keberangkatan = []
+  for (const k of hasil.keberangkatan) {
+    if (k.tanpaPendapatan || k.pecahDari) { keberangkatan.push(k); continue }
+    const perlu = otomatis ? Math.max(1, Math.ceil(k.pax / bPax), Math.ceil(k.totalPendapatan / bNom), Math.ceil(k.totalHpp / bNom)) : 1
+    const nMin = Math.max(perlu, minta.has(idPecah(k)) ? 2 : 1)
+    if (nMin < 2) { keberangkatan.push(k); continue }
+    const uh = satuan(k.hpp), up = satuan(k.pendapatan)
+    let bag = null, catatan = ''
+    batasi = otomatis
+    for (let n = nMin; n <= nMin + 2 && !bag; n++) bag = bagi(uh, up, n)
+    // Batas 100 pax/Rp2 M tidak tercapai (mis. satu transfer saja sudah di atas Rp2 M, transfer tidak dipotong): pecah
+    // 2 seimbang mungkin tanpa batas itu, supaya tidak satu keberangkatan menumpuk.
+    if (!bag && otomatis) {
+      batasi = false
+      bag = bagi(uh, up, 2)
+      const besar = [...k.pendapatan, ...k.hpp].reduce((m, r) => Math.max(m, r.nominal), 0)
+      if (bag) catatan = `Dipecah 2 tetapi belum di bawah ${bPax} pax/${rupiah(bNom)}${besar > bNom ? `: ada satu transfer ${rupiah(besar)} yang tidak bisa dipotong` : ''}.`
+    }
+    if (!bag) { keberangkatan.push({ ...k, catatan: `Tidak bisa dipecah: tidak ada pembagian transaksi yang tiap bagiannya memenuhi aturan HPP per pax, harga, dan diskon${otomatis ? ` (paling banyak ${bPax} pax dan ${rupiah(bNom)})` : ''}.` }); continue }
+    bag.forEach(({ uh: h, up: pd, c }, b) => {
+      const hpp = h.flatMap(u => u.rows).sort(urut), pendapatan = pd.flatMap(u => u.rows).sort(urut)
+      const totalHpp = hpp.reduce((t, r) => t + r.nominal, 0)
+      keberangkatan.push({ ...k, kunci: `${k.kunci}-p${b + 1}`, pecahDari: idPecah(k), nama: `${k.nama} (${b + 1})`, catatan,
+        pax: c.n, harga: c.h, diskon: c.dk, hppPax: Math.round(totalHpp / c.n), totalPendapatan: c.n * c.h - c.dk, totalHpp, pendapatan, hpp })
+    })
+  }
+  const total = { pendapatan: keberangkatan.reduce((t, x) => t + x.totalPendapatan, 0), hpp: keberangkatan.reduce((t, x) => t + x.totalHpp, 0) }
+  const t = hasil.target || {}
+  return { ...hasil, keberangkatan, total, capai: { pendapatan: t.pendapatan > 0 ? total.pendapatan >= t.pendapatan : null, hpp: t.hpp > 0 ? total.hpp >= t.hpp : null } }
+}
+
 export function susunPax(pendapatan, hpp, opsi = {}) {
   const o = Object.fromEntries(Object.keys(PAX).map(k => [k, opsi[k] === '' || opsi[k] == null || Number.isNaN(Number(opsi[k])) ? PAX[k] : Number(opsi[k])]))
   // hanyaHpp: keberangkatan disusun dari HPP saja (pax x HPP per pax); pendapatan dicocokkan belakangan.
