@@ -370,6 +370,45 @@ export function paxCocok(trx, rekap, opsi, i, saran) {
   }
   return hasil
 }
+// Susun rekap otomatis dua keberangkatan per bulan (permintaan tim 17 Des 2026): pola berselang awal+akhir lalu
+// pertengahan+akhir (awal = hari kerja pertama mulai tgl 5, pertengahan = mulai tgl 15, akhir = hari kerja terakhir,
+// Desember paling lambat tgl 20). Bila keberangkatan pertama tidak cocok, bulan itu hanya satu di akhir. Jamaah tiap
+// keberangkatan = jumlah terbanyak yang cocok (pencocokan gabungKeberangkatan, paling banyak 120). Pola berganti
+// sesudah bulan yang berisi dua keberangkatan. lapor(n, total) dipanggil tiap bulan selesai.
+export function rekapBulanan(trx, opsi = {}, lapor = () => {}) {
+  const hs = Number(opsi.hariSebelum ?? GABUNG.hariSebelum) || 0, rentang = Number(opsi.rentangHari ?? GABUNG.rentangHari) || 365
+  const hargaMin = Number(opsi.hargaMin) || GABUNG.hargaMin
+  const hari = (trx || []).map(r => hariKe(r.tgl)).filter(n => !Number.isNaN(n))
+  if (!hari.length) return []
+  const kerja = n => { const w = new Date(n * 864e5).getUTCDay(); return w !== 0 && w !== 6 }
+  const d0 = new Date(Math.min(...hari) * 864e5), d1 = new Date((Math.max(...hari) + hs) * 864e5)
+  const bulan = []
+  for (let y = d0.getUTCFullYear(), m = d0.getUTCMonth(); y < d1.getUTCFullYear() || (y === d1.getUTCFullYear() && m <= d1.getUTCMonth()); m === 11 ? (y++, m = 0) : m++) bulan.push([y, m])
+  const tglAkhir = (y, m) => { let n = Date.UTC(y, m, m === 11 ? 20 : new Date(Date.UTC(y, m + 1, 0)).getUTCDate()) / 864e5; while (!kerja(n)) n--; return n }
+  const tglMulai = (y, m, d) => { let n = Date.UTC(y, m, d) / 864e5; while (!kerja(n)) n++; return n }
+  // Penanda akhir (tidak dihitung, berhentiSetelah) supaya batas akhir pencocokan sama dengan daftar lengkap.
+  const [yz, mz] = bulan[bulan.length - 1], ujung = { tgl: dariHari(tglAkhir(yz, mz)), pax: 1, pakai: true }
+  const rekap = []
+  const coba = n => {
+    const tgl = dariHari(n)
+    const dana = (trx || []).filter(r => { const t = hariKe(r.tgl); return t > n - rentang && t <= n - hs }).reduce((s, r) => s + r.nominal, 0)
+    for (let p = Math.min(120, Math.floor(dana / hargaMin)); p >= 1; p--) {
+      const h = gabungKeberangkatan(trx, [...rekap, { tgl, pax: p, pakai: true }, ujung], { ...opsi, berhentiSetelah: tgl }).find(x => x.tgl === tgl && x.pax === p)
+      if (h?.status === 'cocok') return { tgl, pax: p, pakai: true }
+    }
+    return null
+  }
+  let pola = 'awal'
+  bulan.forEach(([y, m], i) => {
+    const pertama = coba(tglMulai(y, m, pola === 'awal' ? 5 : 15))
+    if (pertama) rekap.push(pertama)
+    const akhir = coba(tglAkhir(y, m))
+    if (akhir) rekap.push(akhir)
+    if (pertama) pola = pola === 'awal' ? 'tengah' : 'awal'
+    lapor(i + 1, bulan.length)
+  })
+  return rekap
+}
 // [3, 4, 5, 9] → "3–5, 9".
 export const teksRentang = ns => {
   const out = []

@@ -71,6 +71,28 @@ function rekapDariMutasi() {
     namaRekap.value = 'Disusun dari mutasi'
   })
 }
+// Susun otomatis 2 keberangkatan per bulan (lib/penggabungan.js rekapBulanan), di Web Worker karena tiap tanggal
+// dicoba banyak jumlah jamaah. Hasilnya mengisi tabel rekap supaya bisa dicek dan diubah.
+const prosesBulanan = ref('')
+let pekerjaBulanan = null
+onBeforeUnmount(() => pekerjaBulanan?.terminate())
+function rekapDuaSebulan() {
+  pekerjaBulanan?.terminate()
+  const w = new Worker(new URL('../lib/paxCocok.worker.js', import.meta.url), { type: 'module' })
+  pekerjaBulanan = w
+  prosesBulanan.value = 'Menyusun…'
+  w.onmessage = e => {
+    if (!e.data.selesai) { prosesBulanan.value = `Menyusun bulan ${e.data.n} dari ${e.data.total}…`; return }
+    w.terminate(); pekerjaBulanan = null; prosesBulanan.value = ''
+    if (e.data.pesan) { errRekap.value = e.data.pesan; return }
+    if (!e.data.rekap.length) { errRekap.value = 'Tidak ada keberangkatan yang cocok dari mutasi ini.'; return }
+    errRekap.value = ''
+    rekap.value = e.data.rekap
+    teksRekap.value = rekap.value.map((k, i) => `${i + 1}  ${k.tgl}  ${k.pax}`).join('\n')
+    namaRekap.value = 'Disusun 2 keberangkatan per bulan'
+  }
+  w.postMessage(JSON.parse(JSON.stringify({ bulanan: true, trx: trxPakai.value, opsi: aturanPakai.value })))
+}
 // Unggah rekap (PDF, gambar, Excel, CSV, TXT): isinya diubah jadi teks di kotak tempel, lalu tabel terisi otomatis
 // (tanggal keberangkatan dan jumlah jamaah). Gambar dan PDF tanpa teks (hasil scan / tangkapan layar) dibaca dengan
 // OCR di browser (lib/ocr.js: tesseract.js, berkasnya dari server sendiri); gambarnya tidak dikirim ke mana pun.
@@ -504,6 +526,8 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
           <input type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.xlsx,.csv,.txt,application/pdf,image/*,text/csv,text/plain" @change="unggahRekap">
         </label>
         <button type="button" :disabled="!trx.length || !!prosesPax" title="Tanpa dokumen rekap: tanggal dan jamaah disusun dari mutasi pendapatan dan HPP" @click="rekapDariMutasi">Buat dari mutasi</button>
+        <button type="button" :disabled="!trxPakai.length || !!prosesBulanan" title="Dua keberangkatan per bulan, berselang awal+akhir dan pertengahan+akhir. Bila keberangkatan pertama tidak cukup, bulan itu hanya satu di akhir; bila keduanya tidak cukup, bulan itu dilewati dan dananya terbawa ke bulan berikutnya." @click="rekapDuaSebulan">Buat 2 per bulan</button>
+        <span v-if="prosesBulanan" class="small muted">{{ prosesBulanan }}</span>
         <span v-if="prosesPax" class="small muted">{{ prosesPax }} <button type="button" class="link" @click="batalProses">Batal</button></span>
         <span v-if="prosesRekap" class="small muted">{{ prosesRekap }}</span>
         <span v-else-if="namaRekap" class="small muted">{{ namaRekap }}: {{ rekap.length }} keberangkatan terbaca</span>
