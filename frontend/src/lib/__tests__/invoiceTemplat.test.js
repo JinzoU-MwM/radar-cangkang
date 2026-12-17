@@ -197,10 +197,11 @@ describe('tema unggahan bergaya label di atas isian dan baris DP', () => {
     const lunas = { ...INV, bayar: [{ tanggal: '17 Feb 2025', nominal: 957_840_000 }] }
     expect(adam.bidang.filter(f => f.kunci === 'subtotal').map(f => isiTemplat(f, lunas))).toEqual(['960.000.000', '960.000.000'])
     expect(isiTemplat(adam.bidang.find(f => f.kunci === 'sisa'), lunas)).toBe('-')
-    // Tiga baris contoh: bank keempat dan seterusnya dijumlahkan di baris terakhir.
+    // Dua baris pembayaran seperti contoh (baris kosong sebelum SISA OUTSTANDING); bank ketiga dan seterusnya
+    // dijumlahkan di baris kedua.
     const empat = { ...INV, bayar: [{ tanggal: '6 Feb 2024', bank: 'BSI', nominal: 500 }, { tanggal: '7 Feb 2024', bank: 'Mandiri', nominal: 300 }, { tanggal: '8 Feb 2024', bank: 'BRI', nominal: 100 },
       { tanggal: '9 Mar 2024', bank: 'BNI', nominal: 50 }, { tanggal: '15 Sep 2024', bank: 'BSI', nominal: 200 }] }
-    expect(adam.bidang.filter(f => f.kunci === 'bayarKet').map(f => isiTemplat(f, empat))).toEqual(['BSI-IDR 06FEB-15SEP/700', 'BM-IDR 07FEB/300', 'BRI, BNI-IDR 08FEB-09MAR/150'])
+    expect(adam.bidang.filter(f => f.kunci === 'bayarKet').map(f => isiTemplat(f, empat))).toEqual(['BSI-IDR 06FEB-15SEP/700', 'BM, BRI, BNI-IDR 07FEB-09MAR/450'])
     expect(isiTemplat(adam.bidang.find(f => f.kunci === 'bayarKet'), { ...INV, bayar: [{ tanggal: '24 Okt 2024', bank: 'Mandiri', nominal: 63_000_000 }] })).toBe('BM-IDR 24OKT/63.000.000')
     expect(isiTemplat(adam.bidang.find(f => f.kunci === 'berangkat'), { ...INV, uraian: 'Paket Umrah 04 November 2024' })).toBe('04 NOVEMBER 2024')
     // Isian angka contoh yang dikosongkan tetap terisi.
