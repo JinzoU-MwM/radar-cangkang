@@ -1101,13 +1101,15 @@ const semuNama = (n, hpp = false) => /^\(?\s*tanpa\s*nama/i.test(n) || /^ATM\w*\
   || ((hpp || globalThis.__SEMU === 'on') && !n.toUpperCase().split(/[^A-Z0-9]+/).some(w => w.length >= 3 && !/\d/.test(w) && !KATA_SEMU.has(w)))
 const kodeLepas = n => /^PT[A-Z]{4}/i.test(n) || /^(D\s+)?[A-Z]{4}ID[A-Z0-9]{2}\b/.test(n)
 const tanpaNama = r => { const n = String(r.nama || '').trim(); return semuNama(n, true) || kodeLepas(n) }
-// Kelompok per nama (nama mirip digabung); tanpa nama digabung per bulan; kode bank, rekening PT, dan transfer dari
-// rekening PT sendiri (r.sendiri) tidak digabung (lepas).
+// Kelompok per nama (nama mirip digabung); tanpa nama dan transfer dari rekening PT sendiri (r.sendiri) digabung per
+// bulan; kode bank dan rekening PT tidak digabung (lepas).
 function kelompokHpp(rows, hpp = true) {
   const kunciDari = kelompokNamaMirip(rows), g = new Map(), lepas = []
   for (const r of rows) {
     const n = String(r.nama || '').trim(), k = kunciDari(r)
-    if (kodeLepas(n) || r.sendiri) lepas.push(r)
+    if (kodeLepas(n)) lepas.push(r)
+    // Transfer dari rekening PT sendiri digabung per bulan (17 Des 2026); satu unit untuk setahun terlalu besar.
+    else if (r.sendiri) g.set(`#sendiri ${bulanKe(r.tgl)}`, [...(g.get(`#sendiri ${bulanKe(r.tgl)}`) || []), r])
     else if (k === '(tanpa nama)' || semuNama(n, hpp)) g.set(`#tanpa nama ${bulanKe(r.tgl)}`, [...(g.get(`#tanpa nama ${bulanKe(r.tgl)}`) || []), r])
     else g.set(k, [...(g.get(k) || []), r])
   }
@@ -1182,7 +1184,7 @@ export function susunSisaUtuh(pendapatan, hpp, opsi = {}) {
 // Jan–Mar kuning, Apr–Sep oranye, Okt–Nov biru): mutasi diurutkan tanggal dan dipotong di batas bulan, tiap blok
 // dipakai utuh. Pendapatan tiap blok pas pax x harga dari pembayaran sampai bulan terakhir blok (nama itu dulu, lalu
 // nama lain), yang terpakai blok sebelumnya tidak dipakai lagi. Pembagian yang dipilih: semua bloknya dapat pendapatan,
-// tiga blok dulu lalu dua lalu satu, blok awal sebesar mungkin. Keluaran seperti susunNamaSama, ditambah blokNama
+// tiga blok dulu lalu dua lalu satu, serata mungkin. Keluaran seperti susunNamaSama, ditambah blokNama
 // (nama yang semua mutasinya sudah dipakai).
 export function susunBlokNama(pendapatan, hpp, opsi = {}) {
   const o = Object.fromEntries(Object.keys(PAX).map(k => [k, opsi[k] === '' || opsi[k] == null || Number.isNaN(Number(opsi[k])) ? PAX[k] : Number(opsi[k])]))
@@ -1194,21 +1196,25 @@ export function susunBlokNama(pendapatan, hpp, opsi = {}) {
   const cari = (T, akhir, nama, terpakai) => pendapatanPas(P, T, akhir, o, terpakai, r => kunciP(r) === nama)
   for (const [nama, isi] of [...g].filter(([k, x]) => x.length >= 10 && !k.startsWith('#')).sort((x, y) => jumlah(y[1]) - jumlah(x[1]))) {
     const perBulan = [...new Set(isi.map(r => bulanKe(r.tgl)))].map(b => isi.filter(r => bulanKe(r.tgl) === b))
-    const m = perBulan.length, calon = [[]]
-    for (let i = 1; i < m; i++) { calon.push([i]); for (let j = i + 1; j < m; j++) calon.push([i, j]) }
-    const blok = cut => [...cut, m].map((e, x) => perBulan.slice(x ? cut[x - 1] : 0, e).flat())
-    const urut = calon.map(blok).sort((x, y) => y.length - x.length || (() => { for (let i = 0; i < x.length; i++) { const d = jumlah(y[i]) - jumlah(x[i]); if (d) return d } return 0 })())
-    let pilih = null
-    for (const bs of urut) {
-      const terpakai = new Set(pakai), dapat = []
-      for (const rs of bs) {
-        const c = cari(jumlah(rs), bulanKe(rs[rs.length - 1].tgl), nama, terpakai)
-        if (!c) break
-        c.rows.forEach(r => terpakai.add(r)); dapat.push({ ...c, hpp: rs })
-      }
-      if (dapat.length === bs.length) { pilih = dapat; break }
+    // Blok diisi berurutan bulan demi bulan sampai paling banyak maksKeberangkatan (bawaan Rp1 M, permintaan tim 17 Des
+    // 2026: FANDI Jan–Jun 105 pax terlalu besar), lalu blok berikutnya. Bulan yang sendirian sudah di atas batas jadi
+    // satu blok. Blok yang tidak dapat pendapatan digabung ke blok berikutnya; sisa yang tetap tidak dapat dilewati.
+    const maksK = Number(opsi.maksKeberangkatan) || 1e9
+    const kasar = []
+    for (const rb of perBulan) {
+      const akhir = kasar[kasar.length - 1]
+      if (akhir && jumlah(akhir) + jumlah(rb) <= maksK) akhir.push(...rb)
+      else kasar.push([...rb])
     }
-    if (!pilih) continue
+    const terpakai = new Set(pakai), pilih = []
+    let tunda = []
+    for (const rs0 of kasar) {
+      const rs = [...tunda, ...rs0]
+      const c = cari(jumlah(rs), bulanKe(rs[rs.length - 1].tgl), nama, terpakai)
+      if (!c) { tunda = rs; continue }
+      c.rows.forEach(r => terpakai.add(r)); pilih.push({ ...c, hpp: rs }); tunda = []
+    }
+    if (!pilih.length) continue
     blokNama.push(nama)
     for (const d of pilih) {
       d.rows.forEach(r => pakai.add(r))
@@ -1240,7 +1246,7 @@ export function bukaSatuan(hasil) {
 }
 // Pendapatan satu nama dipakai utuh di satu keberangkatan (permintaan tim 17 Des 2026, contoh HERU SISWANTO 250 jt + 481 jt
 // terpecah dua warna): nama dengan paling banyak 12 pembayaran satu unit, lebih banyak per bulan; tanpa nama ("(tanpa
-// nama)", "ATMB CREDT") per bulan. Transfer dari rekening PT sendiri dan kode bank tidak digabung. Id unit "p<n>".
+// nama)", "ATMB CREDT") per bulan. Transfer dari rekening PT sendiri per bulan; kode bank tidak digabung. Id unit "p<n>".
 export function satukanPendapatan(P) {
   const { g, lepas } = kelompokHpp((P || []).filter(r => r.nominal > 0 && Number.isFinite(bulanKe(r.tgl))), false)
   const hasil = [...lepas]
