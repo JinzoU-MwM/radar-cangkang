@@ -259,19 +259,21 @@ function halamanTemplat(doc, inv, t, maksHuruf, tambahan, pw = W, ph = H, huruf 
     doc.setTextColor(...(f.warna || [0, 0, 0]))
     let pt = f.size * sy * 72 / 25.4
     doc.setFontSize(pt)
-    // Huruf contoh (mis. Calibri) lebih ramping dari Helvetica: ukuran disesuaikan supaya teks contoh selebar aslinya.
-    const lebar = (f.x1 - f.x0) * sx, asli = doc.getTextWidth(f.str)
-    // Isian satu-dua huruf (mis. nomor baris "1") tidak dikecilkan: lebar contohnya terlalu sempit untuk dibandingkan.
-    if (asli > lebar && asli > 0 && f.str.length > 2) { pt *= lebar / asli; doc.setFontSize(pt) }
-    // Teks yang jauh lebih panjang dari isian contoh dikecilkan supaya tidak menabrak kolom sebelahnya.
-    // Isian rata kiri yang sel-nya diketahui (f.kanan, lihat tepiKanan) tidak boleh melewati garis sel: dikecilkan sampai
-    // setengahnya, sisanya dipotong dengan "…".
-    const ruang = f.kanan ? (f.kanan - f.x0) * sx - 1.2 : Infinity
-    // Keterangan pembayaran (satu baris berisi total) boleh memakai lebar selnya penuh.
-    const maks = Math.min(ruang, f.kunci === 'kepada' ? lebar * 3 : f.kunci === 'uraian' ? lebar * 1.3 : f.kunci === 'bayarKet' && ruang < Infinity ? ruang : lebar * 1.2)
     let isi = teks, w = doc.getTextWidth(isi)
-    if (w > maks && w > 0) { pt = Math.max(pt * (ruang < Infinity ? 0.5 : 0.6), pt * maks * 0.99 / w); doc.setFontSize(pt); w = doc.getTextWidth(isi) }
-    if (ruang < Infinity) while (w > ruang + 0.05 && isi.length > 1) { isi = isi.slice(0, -2) + '…'; w = doc.getTextWidth(isi) }
+    // Batas sel diketahui (f.kanan untuk rata kiri, lihat tepiKanan; f.kiri untuk rata kanan, tema bawaan PT Adam): ukuran
+    // huruf tetap seperti contoh, dan baru dikecilkan bila teks melewati garis sel (paling kecil setengahnya, sisanya
+    // dipotong dengan "…"); isian satu-dua huruf (tanda "-", nomor baris) tidak pernah dikecilkan. Tema lain (tanpa t.sel): ukuran mengikuti lebar teks contoh seperti sebelumnya.
+    const sel = f.rata === 'kanan' ? (f.kiri != null ? (f.x1 - f.kiri) * sx - 1.2 : null) : f.kanan ? (f.kanan - f.x0) * sx - 1.2 : null
+    if (sel == null || !t.sel) {
+      // Huruf contoh (mis. Calibri) lebih ramping dari Helvetica: ukuran disesuaikan supaya teks contoh selebar aslinya.
+      const lebar = (f.x1 - f.x0) * sx, asli = doc.getTextWidth(f.str)
+      // Isian satu-dua huruf (mis. nomor baris "1") tidak dikecilkan: lebar contohnya terlalu sempit untuk dibandingkan.
+      if (asli > lebar && asli > 0 && f.str.length > 2) { pt *= lebar / asli; doc.setFontSize(pt); w = doc.getTextWidth(isi) }
+      // Teks yang jauh lebih panjang dari isian contoh dikecilkan supaya tidak menabrak kolom sebelahnya.
+      const maks = Math.min(sel ?? Infinity, f.kunci === 'kepada' ? lebar * 3 : f.kunci === 'uraian' ? lebar * 1.3 : f.kunci === 'bayarKet' && sel != null ? sel : lebar * 1.2)
+      if (w > maks && w > 0) { pt = Math.max(pt * (sel != null ? 0.5 : 0.6), pt * maks * 0.99 / w); doc.setFontSize(pt); w = doc.getTextWidth(isi) }
+    } else if (w > sel && w > 0 && isi.length > 2) { pt = Math.max(pt * 0.5, pt * sel * 0.99 / w); doc.setFontSize(pt); w = doc.getTextWidth(isi) }
+    if (sel != null && isi.length > 2) while (w > sel + 0.05 && isi.length > 1) { isi = isi.slice(0, -2) + '…'; w = doc.getTextWidth(isi) }
     const y = f.y * sy
     if (f.rata === 'kanan') doc.text(isi, f.x1 * sx, y, { align: 'right' })
     else if (f.rata === 'tengah') doc.text(isi, (f.x0 + f.x1) / 2 * sx, y, { align: 'center' })

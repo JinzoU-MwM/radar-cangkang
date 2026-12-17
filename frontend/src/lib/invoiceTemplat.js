@@ -298,8 +298,9 @@ export function ketBayar(contoh, s) {
   // Satu baris berisi total semua pembayaran: tanpa awalan DP/PELUNASAN, langsung bank, tanggal, dan nominal
   // ("BM, BSI-IDR 22JAN-26JUL/2.040.000.000"; permintaan tim 17 Des 2026).
   const depan = s.lunas ? '' : `${awal}-${no}/`
-  // Bank Mandiri ditulis "BM" seperti contoh PT Adam ("DP-1/BM-IDR 24OKT/10.000.000").
-  const bank = String(s.bank || '').toUpperCase().split(/\s*,\s*/).map(b => b.replace(/\s*\d{3,}$/, '').replace(/^(BANK\s+)?MANDIRI$/, 'BM')).join(', ')
+  // Bank Mandiri ditulis "BM" seperti contoh PT Adam ("DP-1/BM-IDR 24OKT/10.000.000"), Muamalat "BMI", supaya
+  // keterangan muat di selnya tanpa dikecilkan.
+  const bank = String(s.bank || '').toUpperCase().split(/\s*,\s*/).map(b => b.replace(/\s*\d{3,}$/, '').replace(/^(BANK\s+)?MANDIRI$/, 'BM').replace(/^(BANK\s+)?MUAMALAT$/, 'BMI')).join(', ')
   const indo = /\d{2}(MEI|AGU|OKT|DES)\b/i.test(contoh)
   const tgl = s.sampai && s.sampai !== s.tanggal ? `${tglPendek(s.tanggal, indo)}-${tglPendek(s.sampai, indo)}` : tglPendek(s.tanggal, indo)
   return `${depan}${bank ? bank + '-' : ''}IDR ${tgl}/${Math.round(Number(s.nominal) || 0).toLocaleString('id-ID')}`
