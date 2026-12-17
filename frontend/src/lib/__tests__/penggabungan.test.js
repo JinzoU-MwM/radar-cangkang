@@ -224,6 +224,17 @@ TOTAL 963`
     expect(satu.keberangkatan[0].catatan).toMatch(/Tidak bisa dipecah/)
   })
 
+  it('total pendapatan per keberangkatan harus kelipatan Rp100 ribu (bawaan)', () => {
+    const r = (id, tgl, nama, nominal) => ({ id, tgl, nama, nominal })
+    const hpp = [r(1, '01/10/2024', 'AGEN ALFA', 150e6), r(2, '05/10/2024', 'AGEN BETA', 150e6), r(3, '10/10/2024', 'AGEN GAMA', 150e6), r(4, '15/10/2024', 'AGEN DELTA', 150e6)]
+    const bulat = [r(5, '02/10/2024', 'WATI', 162.5e6), r(6, '06/10/2024', 'XENA', 162.5e6), r(7, '11/10/2024', 'YANTI', 162.5e6), r(8, '16/10/2024', 'ZAHRA', 162.5e6)]
+    const k = { bulan: 24297, kunci: 'k0', tanggal: '29/11/2024', nama: '29 Nov 2024', pax: 20, harga: 32.5e6, diskon: 0, totalPendapatan: 650e6, totalHpp: 600e6, hppPax: 30e6, hpp }
+    // Bagian 324.937.000 tidak bulat: tidak dipecah. Dengan kelipatanTotal 0 boleh (diskon 63 ribu).
+    const ganjil = [...bulat.slice(0, 3), r(8, '16/10/2024', 'ZAHRA', 162_437_000)]
+    expect(pecahKeberangkatan({ keberangkatan: [{ ...k, pendapatan: ganjil, totalPendapatan: 649_937_000 }], target: {} }, ['29/11/2024']).keberangkatan).toHaveLength(1)
+    expect(pecahKeberangkatan({ keberangkatan: [{ ...k, pendapatan: ganjil, totalPendapatan: 649_937_000 }], target: {} }, ['29/11/2024'], { kelipatanTotal: 0 }).keberangkatan).toHaveLength(2)
+  })
+
   it('pecah otomatis: di atas 100 pax atau Rp2 M dibagi sampai tiap bagian paling banyak 100 pax dan Rp2 M', () => {
     const r = (id, tgl, nama, nominal) => ({ id, tgl, nama, nominal })
     const nm = ['ALFA', 'BETA', 'GAMA', 'DELTA', 'EKO', 'FOXI']
