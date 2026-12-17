@@ -365,7 +365,7 @@ export function paxCocok(trx, rekap, opsi, i, saran) {
   const hasil = []
   for (let p = 1; p <= atas; p++) {
     const coba = rekap.map((x, j) => (j === i ? { ...x, pax: p } : x))
-    const h = gabungKeberangkatan(trx, coba, opsi).find(x => x.tgl === tglBaku(String(k.tgl || '').trim()) && x.pax === p)
+    const h = gabungKeberangkatan(trx, coba, { ...opsi, berhentiSetelah: k.tgl }).find(x => x.tgl === tglBaku(String(k.tgl || '').trim()) && x.pax === p)
     if (h?.status === 'cocok') hasil.push(p)
   }
   return hasil
@@ -393,7 +393,11 @@ export function gabungKeberangkatan(trx, rekapMentah, opsi = {}) {
   // Transaksi keberangkatan berikutnya tidak lebih awal dari transaksi terakhir keberangkatan sebelumnya (warna di
   // sheet bank tidak saling menyusul; permintaan tim 16 Des 2026).
   let lantai = -Infinity
+  // opsi.berhentiSetelah (dd/mm/yyyy): keberangkatan sesudah tanggal itu tidak dihitung (hasil sebelumnya tetap sama;
+  // dipakai paxCocok supaya tiap percobaan tidak menghitung seluruh daftar).
+  const berhenti = opsi.berhentiSetelah ? hariKe(tglBaku(String(opsi.berhentiSetelah))) : Infinity
   for (const k of [...(rekap || [])].sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl))) {
+    if (hariKe(k.tgl) > berhenti) break
     const hari = hariKe(k.tgl), pax = Math.max(0, Math.round(Number(k.pax) || 0))
     const dari = dariHari(hari - o.rentangHari), sampai = dariHari(hari - o.hariSebelum)
     const dasar = { tgl: k.tgl, pax, dari, sampai, harga: 0, target: 0, terkumpul: 0, diskon: 0, perBank: {}, rows: [], tersedia: 0, rataPax: 0 }
