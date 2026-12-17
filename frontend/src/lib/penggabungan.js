@@ -176,7 +176,7 @@ function trxDariHasilMentah(hasil, jenis = 'pendapatan') {
   return beriId((hasil?.[J.rows]?.rows || []).map(r => {
     const bank = [r.bank, r.rekening ? String(r.rekening).replace(/\D/g, '').slice(-4) : ''].filter(Boolean).join(' ') || 'Bank'
     return { tgl: tglBaku(r.tgl), nominal: r.nominal, ket: remarkSingkat(r.ket), bank, judulBank: labelAkun(r), sheet: `${J.nama} ${bank}`,
-      kategori: r.kategori || '', nama: r.kelompok ?? namaPihak(r.ket) }
+      kategori: r.kategori || '', nama: r.kelompok ?? namaPihak(r.ket), ...(r.sendiri ? { sendiri: true } : {}) }
   }).sort((a, b) => a.bank.localeCompare(b.bank) || hariKe(a.tgl) - hariKe(b.tgl)))
 }
 const beriId = rows => rows.map((r, i) => ({ ...r, id: i }))
@@ -347,8 +347,10 @@ export function saranJamaah(trx, rekap, opsi = {}) {
   let batasSebelum = null
   for (const [h, i] of urut) {
     const akhir = h - o.hariSebelum, awal = batasSebelum ?? h - o.rentangHari
-    const dana = (trx || []).filter(r => { const t = hariKe(r.tgl); return t > awal && t <= akhir }).reduce((s, r) => s + r.nominal, 0)
-    hasil[i] = { dana, dari: dariHari(awal + 1), sampai: dariHari(akhir), min: Math.floor(dana / o.hargaAwal), maks: Math.floor(dana / o.hargaMin) }
+    const masuk = (trx || []).filter(r => { const t = hariKe(r.tgl); return t > awal && t <= akhir })
+    // Transfer dari rekening PT sendiri (cadangan) dicatat terpisah, tidak ikut dana.
+    const dana = masuk.filter(r => !r.sendiri).reduce((s, r) => s + r.nominal, 0), sendiri = masuk.filter(r => r.sendiri).reduce((s, r) => s + r.nominal, 0)
+    hasil[i] = { dana, sendiri, dari: dariHari(awal + 1), sampai: dariHari(akhir), min: Math.floor(dana / o.hargaAwal), maks: Math.floor((dana + sendiri) / o.hargaMin) }
     batasSebelum = Math.max(batasSebelum ?? -Infinity, akhir)
   }
   return hasil
@@ -396,57 +398,65 @@ export function gabungKeberangkatan(trx, rekapMentah, opsi = {}) {
     const dari = dariHari(hari - o.rentangHari), sampai = dariHari(hari - o.hariSebelum)
     const dasar = { tgl: k.tgl, pax, dari, sampai, harga: 0, target: 0, terkumpul: 0, diskon: 0, perBank: {}, rows: [], tersedia: 0, rataPax: 0 }
     if (k.pakai === false || !pax || Number.isNaN(hari)) { hasil.push({ ...dasar, status: 'dilewati' }); continue }
-    const pool = (trx || []).filter(r => !terpakai.has(r.id) && hariKe(r.tgl) > lantai && hariKe(r.tgl) >= hari - o.rentangHari && hariKe(r.tgl) <= hari - o.hariSebelum)
-    const tersedia = pool.reduce((s, r) => s + r.nominal, 0)
-    let cocok = null
+    const poolSemua = (trx || []).filter(r => !terpakai.has(r.id) && hariKe(r.tgl) > lantai && hariKe(r.tgl) >= hari - o.rentangHari && hariKe(r.tgl) <= hari - o.hariSebelum)
+    let cocok = null, pakaiSendiri = false
     const bulan = String(k.tgl).slice(3)
     const hindari = [...(hargaBulan.get(bulan) || []), ...(hargaSebelum ? [hargaSebelum] : [])]
-    // Satu nama satu keberangkatan: transaksi bernama sama dipilih sebagai satu unit. (1) Utamakan nama yang semua
-    // transaksinya sudah masuk periode ini; nama yang masih punya transaksi untuk keberangkatan berikutnya disimpan.
-    // (2) Bila tidak cukup, nama itu boleh dipakai di sini dan sisa transaksinya tidak dihitung untuk keberangkatan lain.
-    const unit = unitNama(pool, kunci)
-    const lanjut = new Set((trx || []).filter(r => !terpakai.has(r.id) && hariKe(r.tgl) > hari - o.hariSebelum && hariKe(r.tgl) <= batasAkhir).map(kunci))
-    const utuh = unit.filter(u => !lanjut.has(u.id))
-    // satuNama 0: nama boleh terpecah ke beberapa keberangkatan (terakhir dipilih per transaksi).
-    const satu = o.satuNama !== 0
-    const cara = satu ? (utuh.length < unit.length ? [utuh, unit] : [unit]) : [utuh, unit, pool.map(r => ({ ...r, rows: [r] }))]
-    // Urutan pilih: nama berulang yang utuh, nama satu transaksi, lalu nama yang masih berlanjut (dipakai sebagian),
-    // yang paling banyak transaksinya sudah masuk periode ini lebih dulu.
-    const banyak = new Map()
-    for (const r of trx || []) if (!terpakai.has(r.id)) { const x = kunci(r); banyak.set(x, (banyak.get(x) || 0) + 1) }
-    const tingkat = u => lanjut.has(u.id) ? 3 - u.rows.length / (banyak.get(u.id) || 1) : u.rows.length >= 2 ? 0 : 1
-    // Pilihan urut nama berulang dicoba di semua harga dulu; bila tidak ada yang pas, baru pilihan mendekati biasa.
-    for (const satukan of cara) for (const berulang of [true, false]) {
-      for (const harga of urutanHarga(o, { tgl: k.tgl, hindari })) {
-        // Diskon dasar pax x diskon per pax; sisa yang tidak tertutup transaksi (paling banyak sebesar diskon dasar,
-        // atau 0,5% target bila diskon per pax 0) ikut jadi diskon.
-        const target = pax * harga, dasarDiskon = pax * Math.max(0, Number(o.diskonPax) || 0)
-        // Diskon per pax 0: tanpa diskon sama sekali, transaksi harus berjumlah pas pax x harga (subset sum per nama;
-        // permintaan tim 16 Des 2026). Selain itu sisa yang tidak tertutup boleh jadi diskon seperti biasa.
-        const pas = dasarDiskon === 0
-        const sasaran = target - dasarDiskon, toleransi = pas ? 0 : dasarDiskon || target * 0.005
-        if (tersedia < sasaran - toleransi) continue
-        let rows
-        if (pas) {
-          if (!berulang) continue
-          // Per transaksi (bukan per nama) supaya jumlah pas lebih mudah ditemukan; sisa transaksi nama itu tidak dipakai.
-          // Dicoba dari nama berulang yang utuh saja, lalu ditambah nama satu transaksi, lalu semua.
-          for (const lv of [0, 1, Infinity]) {
-            const kumpul = satukan.filter(u => tingkat(u) <= lv).flatMap(u => u.rows)
-            if (kumpul.reduce((x, r) => x + r.nominal, 0) < sasaran) continue
-            const j = jangkauan(kumpul, [1_000_000, 500_000, 100_000, 50_000, 10_000, 1_000], sasaran, (a, b) => b.nominal - a.nominal || hariKe(a.tgl) - hariKe(b.tgl), true)
-            if (j.ada(sasaran)) { rows = j.ambil(sasaran); break }
-          }
-          if (!rows) continue
-        } else rows = (berulang ? pilihBerulangDulu(satukan, sasaran, tingkat) : pilihMendekati(satukan, sasaran)).flatMap(u => u.rows)
-        const terkumpul = rows.reduce((s, r) => s + r.nominal, 0)
-        if (sasaran - terkumpul <= toleransi) { cocok = { harga, target, terkumpul, rows }; break }
+    let pool, tersedia, unit, lanjut, utuh, satu, cara, banyak, tingkat
+    // Transfer dari rekening PT sendiri (r.sendiri) hanya cadangan: dicoba bila tanpa itu tidak cocok, dan keberangkatan
+    // yang memakainya diberi catatan (permintaan tim 17 Des 2026).
+    for (const sendiriBoleh of poolSemua.some(r => r.sendiri) ? [false, true] : [false]) {
+      pool = poolSemua.filter(r => sendiriBoleh || !r.sendiri)
+      tersedia = pool.reduce((s, r) => s + r.nominal, 0)
+      // Satu nama satu keberangkatan: transaksi bernama sama dipilih sebagai satu unit. (1) Utamakan nama yang semua
+      // transaksinya sudah masuk periode ini; nama yang masih punya transaksi untuk keberangkatan berikutnya disimpan.
+      // (2) Bila tidak cukup, nama itu boleh dipakai di sini dan sisa transaksinya tidak dihitung untuk keberangkatan lain.
+      unit = unitNama(pool, kunci)
+      lanjut = new Set((trx || []).filter(r => !terpakai.has(r.id) && hariKe(r.tgl) > hari - o.hariSebelum && hariKe(r.tgl) <= batasAkhir).map(kunci))
+      utuh = unit.filter(u => !lanjut.has(u.id))
+      // satuNama 0: nama boleh terpecah ke beberapa keberangkatan (terakhir dipilih per transaksi).
+      satu = o.satuNama !== 0
+      cara = satu ? (utuh.length < unit.length ? [utuh, unit] : [unit]) : [utuh, unit, pool.map(r => ({ ...r, rows: [r] }))]
+      // Urutan pilih: nama berulang yang utuh, nama satu transaksi, lalu nama yang masih berlanjut (dipakai sebagian),
+      // yang paling banyak transaksinya sudah masuk periode ini lebih dulu.
+      banyak = new Map()
+      for (const r of trx || []) if (!terpakai.has(r.id)) { const x = kunci(r); banyak.set(x, (banyak.get(x) || 0) + 1) }
+      tingkat = u => lanjut.has(u.id) ? 3 - u.rows.length / (banyak.get(u.id) || 1) : u.rows.length >= 2 ? 0 : 1
+      // Pilihan urut nama berulang dicoba di semua harga dulu; bila tidak ada yang pas, baru pilihan mendekati biasa.
+      for (const satukan of cara) for (const berulang of [true, false]) {
+        for (const harga of urutanHarga(o, { tgl: k.tgl, hindari })) {
+          // Diskon dasar pax x diskon per pax; sisa yang tidak tertutup transaksi (paling banyak sebesar diskon dasar,
+          // atau 0,5% target bila diskon per pax 0) ikut jadi diskon.
+          const target = pax * harga, dasarDiskon = pax * Math.max(0, Number(o.diskonPax) || 0)
+          // Diskon per pax 0: tanpa diskon sama sekali, transaksi harus berjumlah pas pax x harga (subset sum per nama;
+          // permintaan tim 16 Des 2026). Selain itu sisa yang tidak tertutup boleh jadi diskon seperti biasa.
+          const pas = dasarDiskon === 0
+          const sasaran = target - dasarDiskon, toleransi = pas ? 0 : dasarDiskon || target * 0.005
+          if (tersedia < sasaran - toleransi) continue
+          let rows
+          if (pas) {
+            if (!berulang) continue
+            // Per transaksi (bukan per nama) supaya jumlah pas lebih mudah ditemukan; sisa transaksi nama itu tidak dipakai.
+            // Dicoba dari nama berulang yang utuh saja, lalu ditambah nama satu transaksi, lalu semua.
+            for (const lv of [0, 1, Infinity]) {
+              const kumpul = satukan.filter(u => tingkat(u) <= lv).flatMap(u => u.rows)
+              if (kumpul.reduce((x, r) => x + r.nominal, 0) < sasaran) continue
+              const j = jangkauan(kumpul, [1_000_000, 500_000, 100_000, 50_000, 10_000, 1_000], sasaran, (a, b) => b.nominal - a.nominal || hariKe(a.tgl) - hariKe(b.tgl), true)
+              if (j.ada(sasaran)) { rows = j.ambil(sasaran); break }
+            }
+            if (!rows) continue
+          } else rows = (berulang ? pilihBerulangDulu(satukan, sasaran, tingkat) : pilihMendekati(satukan, sasaran)).flatMap(u => u.rows)
+          const terkumpul = rows.reduce((s, r) => s + r.nominal, 0)
+          if (sasaran - terkumpul <= toleransi) { cocok = { harga, target, terkumpul, rows }; break }
+        }
+        if (cocok) break
       }
-      if (cocok) break
+      if (cocok) { pakaiSendiri = sendiriBoleh; break }
     }
     // Tidak cukup: tetap dicatat dan transaksi nama yang utuh di periode ini dipakai (ditandai), supaya tidak terhitung
     // lagi untuk keberangkatan berikutnya; nama yang berlanjut tetap untuk keberangkatan berikutnya.
-    const rows = urutPerNama(cocok ? cocok.rows : satu ? utuh.flatMap(u => u.rows) : pool, kunciNamaR)
+    // Tidak cocok: transfer rekening PT sendiri (cadangan) tidak ikut ditandai terpakai.
+    const rows = urutPerNama(cocok ? cocok.rows : (satu ? utuh.flatMap(u => u.rows) : pool).filter(r => !r.sendiri), kunciNamaR)
     for (const r of rows) terpakai.add(r.id)
     // Nama yang dipakai di sini: transaksinya yang lain tidak dipakai keberangkatan lain (satu nama satu keberangkatan).
     const namaDipakai = new Set(rows.map(kunci).filter(k => k.startsWith('n:')))
@@ -474,7 +484,9 @@ export function gabungKeberangkatan(trx, rekapMentah, opsi = {}) {
     hargaSebelum = cocok.harga
     lantai = Math.max(lantai, ...rows.map(r => hariKe(r.tgl)))
     hargaBulan.set(bulan, [...(hargaBulan.get(bulan) || []), cocok.harga])
-    hasil.push({ ...dasar, ...cocok, rows, status: 'cocok', diskon: cocok.target - cocok.terkumpul, perBank, tersedia, rataPax: cocok.terkumpul / pax })
+    const sendiriRows = rows.filter(r => r.sendiri)
+    const catatan = pakaiSendiri && sendiriRows.length ? `memakai ${sendiriRows.length} transfer dari rekening PT sendiri (${rupiah(sendiriRows.reduce((t, r) => t + r.nominal, 0))}); pertimbangkan sebelum dipakai` : ''
+    hasil.push({ ...dasar, ...cocok, rows, status: 'cocok', diskon: cocok.target - cocok.terkumpul, perBank, tersedia, rataPax: cocok.terkumpul / pax, catatan })
   }
   return hasil
 }
@@ -603,7 +615,7 @@ const saranTeks = x => {
   return `. Bisa pas dengan ${a.join(' atau ')}`
 }
 export function keteranganStatus(h, hargaMin = GABUNG.hargaMin) {
-  if (h.status === 'cocok') return `${rupiah(h.harga)}/pax, diskon ${rupiah(h.diskon)}`
+  if (h.status === 'cocok') return `${rupiah(h.harga)}/pax, diskon ${rupiah(h.diskon)}${h.catatan ? `. Catatan: ${h.catatan}` : ''}`
   if (h.status === 'kurang') return h.rataPax < hargaMin
     ? `dana ${rupiah(h.tersedia)} (rata-rata ${rupiah(h.rataPax)}/pax) di bawah ${rupiah(hargaMin)}/pax, tidak dilanjutkan${saranTeks(h.saran)}`
     : `dana ${rupiah(h.tersedia)} cukup, tetapi tidak ada kombinasi transaksi yang pas dengan pax x harga, tidak dilanjutkan${saranTeks(h.saran)}`
