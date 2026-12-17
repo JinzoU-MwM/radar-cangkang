@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import bacaSemua from 'read-excel-file/node'
-import { hijriah, namaGrup, namaGrupTanggal, pecahKeberangkatan, satukanHpp, urutanHarga, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, teksDariTabel, teksDariPdf, bacaRekap, totalRekap, trxDariExcel, trxDariHasil, gabungKeberangkatan, pilihMendekati, lembarGabung, warnaKeberangkatan, tanggalNama, invoiceGabung, invoiceDariExcel, invoiceDariExcelWarna, cekInvoiceRekening, kelompokKurang, cobaPilih, kunciKanon, GABUNG } from '../penggabungan.js'
+import { hijriah, namaGrup, namaGrupTanggal, pecahKeberangkatan, satukanHpp, tanggalUnik, urutanHarga, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, teksDariTabel, teksDariPdf, bacaRekap, totalRekap, trxDariExcel, trxDariHasil, gabungKeberangkatan, pilihMendekati, lembarGabung, warnaKeberangkatan, tanggalNama, invoiceGabung, invoiceDariExcel, invoiceDariExcelWarna, cekInvoiceRekening, kelompokKurang, cobaPilih, kunciKanon, GABUNG } from '../penggabungan.js'
 import { bacaXlsxBerwarna } from '../excelWarna.js'
 import { xlsxDariLembar, GAYA_TANDA } from '../rekeningKoran.js'
 
@@ -222,6 +222,14 @@ TOTAL 963`
     const satu = pecahKeberangkatan({ keberangkatan: [{ ...k, hpp: [r(1, '01/10/2024', 'AGEN ALFA', 600e6)] }], target: {} }, ['29/11/2024'])
     expect(satu.keberangkatan).toHaveLength(1)
     expect(satu.keberangkatan[0].catatan).toMatch(/Tidak bisa dipecah/)
+  })
+
+  it('dua keberangkatan sebulan tidak di tanggal yang sama', () => {
+    const k = (kunci, tanggal, bayar) => ({ kunci, bulan: 24295, tanggal, pax: 10, hpp: [{ tgl: bayar, nominal: 1 }], pendapatan: [{ tgl: bayar, nominal: 1 }] })
+    const h = tanggalUnik({ keberangkatan: [k('a', '30/08/2024', '30/07/2024'), k('b', '30/08/2024', '28/07/2024'), k('c', '30/09/2024', '01/09/2024')] })
+    // Yang pembayaran terakhirnya lebih awal (b) ke awal bulan: Kamis 01/08/2024 (awal dan akhir bulan).
+    expect(h.keberangkatan.map(x => x.tanggal)).toEqual(['30/08/2024', '01/08/2024', '30/09/2024'])
+    expect(h.keberangkatan[1].nama).toBe('01 Agustus 2024')
   })
 
   it('total pendapatan per keberangkatan harus kelipatan Rp100 ribu (bawaan)', () => {

@@ -1444,13 +1444,16 @@ export function gabungNamaSama(hasil, ns) {
 // pembayaran pertama, lalu dibagi di titik yang paling dekat ke rata dengan syarat tiap bagian memenuhi aturan (HPP per
 // pax, harga, margin, diskon) lewat hitungPax. Bila tidak ada pembagian yang memenuhi, keberangkatan tetap utuh dan
 // diberi catatan.
-export const idPecah = k => k.tanggal || k.kunci
+// idAsal: identitas sebelum tanggalUnik menggeser tanggal, supaya tombol Pecah 2 tetap menunjuk keberangkatan yang sama.
+export const idPecah = k => k.idAsal || k.tanggal || k.kunci
 export const BATAS_PECAH = { pax: 100, nominal: 2_000_000_000 }
 export function pecahKeberangkatan(hasil, daftar, opsi = {}) {
   const minta = new Set(daftar || [])
   const otomatis = opsi.pecahOtomatis !== false
   const bPax = Number(opsi.batasPax) || BATAS_PECAH.pax, bNom = Number(opsi.batasNominal) || BATAS_PECAH.nominal
-  if (!hasil?.keberangkatan || (!minta.size && !otomatis)) return hasil
+  if (!hasil?.keberangkatan) return hasil
+  hasil = { ...hasil, keberangkatan: hasil.keberangkatan.map(k => ({ ...k, idAsal: idPecah(k) })) }
+  if (!minta.size && !otomatis) return hasil
   const a = { ...PAX, ...opsi, paxMin: 1, paxMaks: otomatis ? bPax : 0 }
   // Nama dengan total paling banyak 105 jt (3 pax x 35 jt, jamaah sendiri/keluarga) utuh satu bagian; di atas itu
   // (agen, koperasi, rekening PT) tiap transaksinya unit sendiri, seperti batasNama di gabungKeberangkatan.
@@ -2299,6 +2302,37 @@ export function pasangPendapatan(berangkat, P, opsi = {}) {
   const total = { pendapatan: keberangkatan.reduce((s, x) => s + x.totalPendapatan, 0), hpp: keberangkatan.reduce((s, x) => s + x.totalHpp, 0) }
   return { keberangkatan, target, total, dariHpp: true,
     capai: { pendapatan: target.pendapatan > 0 ? total.pendapatan >= target.pendapatan : null, hpp: target.hpp > 0 ? total.hpp >= target.hpp : null } }
+}
+
+// Tanggal keberangkatan pasti dan tidak kembar (keputusan tim 17 Des 2026: dua keberangkatan sebulan tidak boleh di
+// tanggal yang sama, mis. dua-duanya 30/08/2024). Keberangkatan tanpa tanggal diberi tanggal pasti bulannya; bila
+// tanggalnya sudah dipakai, yang pembayaran terakhirnya lebih awal dipindah ke hari kerja paling awal bulan itu yang
+// sesudah pembayaran terakhirnya (awal dan akhir bulan), atau dimajukan bila tidak bisa.
+export function tanggalUnik(hasil) {
+  if (!hasil?.keberangkatan?.length) return hasil
+  const kerja = n => { const w = new Date(n * 864e5).getUTCDay(); return w !== 0 && w !== 6 }
+  const batas = k => Math.max(...[...(k.hpp || []), ...(k.pendapatan || [])].map(r => hariKe(r.tgl)).filter(Number.isFinite), -Infinity)
+  const ks = hasil.keberangkatan.map(k => (k.tanpaPendapatan || k.tanggal ? k : { ...k, tanggal: tanggalPasti(k.bulan, terakhir(k.pendapatan || [])) }))
+  const dipakai = new Set()
+  // Yang pembayaran terakhirnya paling akhir memilih tanggal lebih dulu (tetap di tanggalnya).
+  const urut = ks.map((k, i) => i).filter(i => ks[i].tanggal && !ks[i].tanpaPendapatan).sort((a, b) => batas(ks[b]) - batas(ks[a]))
+  for (const i of urut) {
+    const k = ks[i]
+    if (!dipakai.has(k.tanggal)) { dipakai.add(k.tanggal); continue }
+    const [, mm, yy] = k.tanggal.split('/').map(Number), awalB = hariKe(`01/${String(mm).padStart(2, '0')}/${yy}`)
+    const akhirB = hariKe(dariHari(Date.UTC(yy, mm, 0) / 864e5))
+    const asal = hariKe(k.tanggal), b = batas(k)
+    let n = null
+    // Berjauhan seperti keputusan tim 15 Des 2026 (awal dan akhir bulan): hari kerja paling awal bulan itu yang sesudah
+    // pembayaran terakhirnya.
+    for (let x = Math.max(awalB, b + 1); x < asal && n == null; x++) if (kerja(x) && !dipakai.has(dariHari(x))) n = x
+    for (let x = asal + 1; x <= akhirB && n == null; x++) if (kerja(x) && !dipakai.has(dariHari(x))) n = x
+    if (n == null) continue
+    const t = dariHari(n), [dd, m2, y2] = t.split('/').map(Number)
+    ks[i] = { ...k, tanggal: t, nama: `${String(dd).padStart(2, '0')} ${BULAN[m2 - 1]} ${y2}` }
+    dipakai.add(t)
+  }
+  return { ...hasil, keberangkatan: ks }
 }
 
 export function invoicePax(hasil) {
