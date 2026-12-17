@@ -1134,7 +1134,7 @@ export function saranPaxSusun(pendapatan, hpp, keberangkatan, opsi = {}) {
 
 // Keberangkatan dari nama yang sama di pendapatan dan HPP (permintaan tim 17 Des 2026): satu mutasi HPP nama itu =
 // pax x HPP per pax (rentang dan kelipatan aturan), lalu pendapatan nama itu yang masuk pada/sesudah tanggal HPP
-// (setelah kelompok per 6 bulan untuk nama dengan banyak mutasi HPP, lihat (1) di bawah)
+// (setelah periode bulan untuk nama dengan banyak mutasi HPP, lihat (1) di bawah)
 // berjumlah pas pax x harga (selisih dalam aturan). HPP dulu, pendapatan sesudahnya; bulan keberangkatan = bulan
 // sesudah pendapatan terakhir. Nama dibandingkan dari dua kata pertamanya (>= 3 huruf). Tiap transaksi sekali pakai.
 export function susunNamaSama(pendapatan, hpp, opsi = {}) {
@@ -1143,59 +1143,52 @@ export function susunNamaSama(pendapatan, hpp, opsi = {}) {
   const kelompok = rows => { const m = new Map(); for (const r of rows || []) { const k = r.nominal > 0 && !Number.isNaN(hariKe(r.tgl)) ? kunci(r) : ''; if (k) m.set(k, [...(m.get(k) || []), r]) } return m }
   const gp = kelompok(pendapatan), gh = kelompok(hpp)
   const hasil = [], pakai = new Set(), pakaiH = new Set()
-  const catatanDari = (rows, nama, n) => [
+  const catatanDari = (rows, nama, n, periode) => [
     rows.some(r => r.sendiri) ? `memakai ${rows.filter(r => r.sendiri).length} transfer dari rekening PT sendiri (${rupiah(rows.filter(r => r.sendiri).reduce((t, r) => t + r.nominal, 0))})` : '',
-    rows.some(r => kunci(r) !== nama) ? 'pendapatan dari nama lain di tanggal yang sama' : '',
+    rows.some(r => kunci(r) !== nama) ? `pendapatan dari nama lain di ${periode ? 'periode' : 'tanggal'} yang sama` : '',
     n > (o.paxMaks || 45) ? `${n} pax, di atas maks. ${o.paxMaks || 45} pax` : '',
   ].filter(Boolean).join('; ')
-  // (1) Nama dengan banyak mutasi HPP (>= 10): HPP dikelompokkan per 6 bulan (Jan-Jun, Jul-Des) jadi satu keberangkatan
-  // (HPP per pax = total / pax, tidak dicek kelipatannya). Pendapatan dari mutasi pada tanggal yang sama dengan mutasi HPP
-  // itu: nama yang sama dulu, bila tidak pas boleh nama lain (diberi catatan). Paling banyak 120 pax.
+  // (1) Nama dengan banyak mutasi HPP (>= 10), per periode bulan (alur tim 17 Des 2026): HPP nama itu diurutkan tanggal;
+  // periode mulai dari bulan mutasi HPP pertama yang belum terpakai. Di periode itu dicari pendapatan (nama itu dulu,
+  // lalu nama lain) pas pax x harga, dan HPP nama itu dikurangi/ditambah mutasinya (masih di periode itu) supaya HPP per
+  // pax dalam rentang dan selisihnya dengan harga dalam aturan (HPP per pax = total / pax). Bila tidak bisa, periode
+  // diperpanjang ke bulan berikutnya sampai bisa. Sesudah ketemu, periode berikutnya mulai bulan sesudahnya. Maks. 120 pax.
+  const bulanAkhir = Math.max(...[...(pendapatan || []), ...(hpp || [])].map(r => bulanKe(r.tgl)).filter(Number.isFinite))
   for (const [nama, hs] of gh) {
     if (hs.length < 10) continue
-    for (const paruh of [0, 1]) {
-      const g = hs.filter(r => (Number(String(r.tgl).slice(3, 5)) > 6) === !!paruh && !pakaiH.has(r))
-      if (!g.length) continue
-      const T = g.reduce((t, r) => t + r.nominal, 0), tg = new Set(g.map(r => r.tgl))
-      const semua = (pendapatan || []).filter(r => r.nominal > 0 && tg.has(r.tgl) && !pakai.has(r))
+    let mulai = Math.min(...hs.map(r => bulanKe(r.tgl)))
+    while (mulai <= bulanAkhir) {
       let dapat = null
-      for (const kolam of [semua.filter(r => kunci(r) === nama), semua]) {
-        if (!kolam.length || dapat) continue
-        const j = jangkauan(kolam, [1000], 120 * o.hargaMaks, undefined, true)
-        for (let n = 1; n <= 120 && !dapat; n++) {
-          const k = T / n
-          if (k < o.hppMin || k > o.hppMaks) continue
-          for (let h = Math.ceil(o.hargaMin / o.kelipatanHarga) * o.kelipatanHarga; h <= o.hargaMaks && !dapat; h += o.kelipatanHarga)
-            if (h - k >= o.selisih && h - k <= (o.selisihMaks || Infinity) && j.ada(n * h)) dapat = { n, h, k, rows: j.ambil(n * h) }
-        }
-      }
-      // Pendapatan tidak cukup untuk seluruh HPP: HPP dikecilkan (sebagian mutasi HPP kelompok itu), sebesar mungkin,
-      // supaya HPP per pax tetap dalam rentang dan selisihnya dengan harga dalam aturan (permintaan tim 17 Des 2026).
-      let hppPakai = g
-      if (!dapat) {
+      for (let akhir = mulai; akhir <= bulanAkhir && !dapat; akhir++) {
+        const diPeriode = r => { const b = bulanKe(r.tgl); return b >= mulai && b <= akhir }
+        const g = hs.filter(r => !pakaiH.has(r) && diPeriode(r))
+        if (!g.length) continue
+        const T = g.reduce((t, r) => t + r.nominal, 0)
         const jh = jangkauan(g, [1000], T, undefined, true)
+        const semua = (pendapatan || []).filter(r => r.nominal > 0 && !pakai.has(r) && diPeriode(r))
         for (const kolam of [semua.filter(r => kunci(r) === nama), semua]) {
           if (!kolam.length || dapat) continue
-          const j = jangkauan(kolam, [1000], 120 * o.hargaMaks, undefined, true)
-          for (let n = 120; n >= 1 && !dapat; n--) {
+          const j = jangkauan(kolam, [1000], Math.min(120 * o.hargaMaks, kolam.reduce((t, r) => t + r.nominal, 0)), undefined, true)
+          for (let n = Math.min(120, Math.floor(T / o.hppMin)); n >= Math.max(1, o.paxMin) && !dapat; n--) {
             for (let h = Math.floor(o.hargaMaks / o.kelipatanHarga) * o.kelipatanHarga; h >= o.hargaMin && !dapat; h -= o.kelipatanHarga) {
               if (!j.ada(n * h)) continue
               const lo = Math.max(n * o.hppMin, n * (h - (o.selisihMaks || Infinity))), hi = Math.min(n * o.hppMaks, n * (h - o.selisih), T)
               const sh = hi >= lo ? jh.bawah(hi) : -1
-              if (sh >= lo) { dapat = { n, h, k: sh / n, rows: j.ambil(n * h) }; hppPakai = jh.ambil(sh) }
+              if (sh >= lo) dapat = { n, h, rows: j.ambil(n * h), hpp: jh.ambil(sh), g, mulai, akhir }
             }
           }
         }
       }
-      if (!dapat) continue
+      if (!dapat) break
       for (const r of dapat.rows) pakai.add(r)
-      for (const r of hppPakai) pakaiH.add(r)
-      const rows = [...dapat.rows].sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl)), hppUrut = [...hppPakai].sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl))
-      const T2 = hppUrut.reduce((t, r) => t + r.nominal, 0)
-      const bulan = Math.max(...[...rows, ...hppUrut].map(r => bulanKe(r.tgl))) + 1
-      hasil.push({ bulan, kunci: `nama-${hasil.length}`, nama: namaBulan(bulan), jenis: 'umroh', agen: `${nama} (HPP ${paruh ? 'Jul–Des' : 'Jan–Jun'})`, namaSama: true,
-        pax: dapat.n, harga: dapat.h, hppPax: Math.round(dapat.k), totalPendapatan: dapat.n * dapat.h, totalHpp: T2, pendapatan: rows, hpp: hppUrut,
-        catatan: [catatanDari(rows, nama, dapat.n), hppUrut.length < g.length ? `HPP dikecilkan: ${hppUrut.length} dari ${g.length} mutasi (${rupiah(T2)} dari ${rupiah(T)}) karena pendapatan tidak cukup` : ''].filter(Boolean).join('; ') })
+      for (const r of dapat.hpp) pakaiH.add(r)
+      const rows = [...dapat.rows].sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl)), hppUrut = [...dapat.hpp].sort((a, b) => hariKe(a.tgl) - hariKe(b.tgl))
+      const T2 = hppUrut.reduce((t, r) => t + r.nominal, 0), bulan = dapat.akhir + 1
+      const periode = dapat.mulai === dapat.akhir ? namaBulan(dapat.mulai) : `${namaBulan(dapat.mulai)}–${namaBulan(dapat.akhir)}`
+      hasil.push({ bulan, kunci: `nama-${hasil.length}`, nama: namaBulan(bulan), jenis: 'umroh', agen: `${nama} (periode ${periode})`, namaSama: true,
+        pax: dapat.n, harga: dapat.h, hppPax: Math.round(T2 / dapat.n), totalPendapatan: dapat.n * dapat.h, totalHpp: T2, pendapatan: rows, hpp: hppUrut,
+        catatan: [catatanDari(rows, nama, dapat.n, true), hppUrut.length < dapat.g.length ? `HPP ${hppUrut.length} dari ${dapat.g.length} mutasi periode itu (${rupiah(T2)} dari ${rupiah(dapat.g.reduce((t, r) => t + r.nominal, 0))})` : ''].filter(Boolean).join('; ') })
+      mulai = dapat.akhir + 1
     }
   }
   // (2) Satu mutasi HPP nama itu, pendapatan nama itu pada/sesudah tanggal HPP.

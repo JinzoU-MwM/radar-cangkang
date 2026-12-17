@@ -459,23 +459,17 @@ describe('susunNamaSama', () => {
     expect(k).toMatchObject({ pax: 2, harga: 30e6, hppPax: 28e6, nama: 'Februari 2025', catatan: '' })
     expect(k.pendapatan.map(r => r.id)).toEqual([2, 3])
   })
-  it('banyak mutasi HPP: per 6 bulan, pendapatan di tanggal yang sama (nama lain dan PT sendiri diberi catatan)', async () => {
+  it('banyak mutasi HPP: per periode bulan, HPP dikurangi dan periode diperpanjang bila pendapatan belum cukup', async () => {
     const { susunNamaSama } = await import('../penggabungan.js')
-    const tgl = Array.from({ length: 10 }, (_, i) => `${String(i + 1).padStart(2, '0')}/02/2025`)
-    const H = tgl.map((t, i) => ({ id: i, tgl: t, nominal: 28e6, nama: 'FANDI AHMAD Z.Z' }))
-    const P = [{ id: 1, tgl: '01/02/2025', nominal: 150e6, nama: 'FANDI AHMAD Z Z' }, { id: 2, tgl: '03/02/2025', nominal: 150e6, nama: 'PT CONTOH', sendiri: true }, { id: 3, tgl: '15/02/2025', nominal: 1e9, nama: 'LAIN' }]
-    const [k] = susunNamaSama(P, H, o)
-    expect(k).toMatchObject({ pax: 10, harga: 30e6, totalHpp: 280e6, nama: 'Maret 2025' })
-    expect(k.pendapatan.map(r => r.id)).toEqual([1, 2])
-    expect(k.catatan).toMatch(/1 transfer dari rekening PT sendiri.*nama lain di tanggal yang sama/)
-  })
-  it('pendapatan tidak cukup untuk seluruh HPP: HPP dikecilkan, dengan catatan', async () => {
-    const { susunNamaSama } = await import('../penggabungan.js')
-    const H = Array.from({ length: 10 }, (_, i) => ({ id: i, tgl: `${String(i + 1).padStart(2, '0')}/08/2025`, nominal: 28e6, nama: 'FANDI AHMAD Z.Z' }))
-    const P = [{ id: 1, tgl: '02/08/2025', nominal: 90e6, nama: 'FANDI AHMAD Z Z' }]
-    const [k] = susunNamaSama(P, H, o)
-    expect(k).toMatchObject({ pax: 3, harga: 30e6, hppPax: 28e6, totalHpp: 84e6 })
+    const o10 = { ...o, paxMin: 2 }
+    // HPP Januari 10 x 28 jt; pendapatan Januari hanya 30 jt (1 pax < paxMin 2), Februari 60 jt nama lain + PT sendiri.
+    const H = Array.from({ length: 10 }, (_, i) => ({ id: i, tgl: `${String(i + 1).padStart(2, '0')}/01/2025`, nominal: 28e6, nama: 'FANDI AHMAD Z.Z' }))
+    const P = [{ id: 1, tgl: '05/01/2025', nominal: 30e6, nama: 'FANDI AHMAD Z Z' }, { id: 2, tgl: '03/02/2025', nominal: 60e6, nama: 'PT CONTOH', sendiri: true }]
+    const [k] = susunNamaSama(P, H, o10)
+    // Januari saja tidak cukup (1 pax); periode Januari-Februari: pendapatan 90 jt = 3 pax, HPP dikurangi jadi 3 mutasi.
+    expect(k).toMatchObject({ pax: 3, harga: 30e6, hppPax: 28e6, totalHpp: 84e6, nama: 'Maret 2025' })
+    expect(k.agen).toMatch(/periode Januari 2025–Februari 2025/)
     expect(k.hpp).toHaveLength(3)
-    expect(k.catatan).toMatch(/HPP dikecilkan: 3 dari 10 mutasi/)
+    expect(k.catatan).toMatch(/1 transfer dari rekening PT sendiri.*nama lain di periode yang sama.*HPP 3 dari 10 mutasi/)
   })
 })
