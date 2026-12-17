@@ -163,12 +163,12 @@ describe('tema unggahan bergaya label di atas isian dan baris DP', () => {
     expect(tulis('isian')).toEqual(['', '', 'SAUDIA'])
     expect(tulis('kosong')).toEqual([''])
     expect(tulis('sisa')).toEqual(['-'])
-    // Bawaan satu baris berisi totalnya sebagai PELUNASAN (17 Des 2026); baris contoh lain kosong.
-    expect(tulis('bayarKet')).toEqual(['PELUNASAN', ''])
+    // Bawaan satu baris berisi totalnya tanpa awalan DP (17 Des 2026); baris contoh lain kosong.
+    expect(tulis('bayarKet')).toEqual(['BM, BSI-IDR 05FEB-01MAR/93.000.000', ''])
     expect(tulis('bayar')).toEqual(['93.000.000', ''])
     expect(tulis('bayarTanda')).toEqual(['-', ''])
     const satu = peta.filter(f => f.kunci === 'bayarKet').map(f => isiTemplat(f, { ...inv, bayar: inv.bayar.slice(0, 1), total: 30_000_000 }))
-    expect(satu).toEqual(['PELUNASAN', ''])
+    expect(satu).toEqual(['BM-IDR 05FEB/30.000.000', ''])
     // Pilihan per mutasi rekening: DP-1, DP-2, ...; mutasi lebih banyak dari baris contoh dijumlahkan di baris terakhir.
     const rinci = kunci => peta.filter(f => f.kunci === kunci).map(f => isiTemplat(f, inv, {}, { rinci: true }))
     expect(rinci('bayarKet')).toEqual(['DP-1/BM-IDR 05FEB/30.000.000', 'DP-2-3/BSI-IDR 20FEB-01MAR/63.000.000'])
@@ -197,7 +197,7 @@ describe('tema unggahan bergaya label di atas isian dan baris DP', () => {
     const lunas = { ...INV, bayar: [{ tanggal: '17 Feb 2025', nominal: 957_840_000 }] }
     expect(adam.bidang.filter(f => f.kunci === 'subtotal').map(f => isiTemplat(f, lunas))).toEqual(['960.000.000', '960.000.000'])
     expect(isiTemplat(adam.bidang.find(f => f.kunci === 'sisa'), lunas)).toBe('-')
-    expect(isiTemplat(adam.bidang.find(f => f.kunci === 'bayarKet'), { ...INV, bayar: [{ tanggal: '24 Okt 2024', bank: 'Mandiri', nominal: 63_000_000 }] })).toBe('PELUNASAN')
+    expect(isiTemplat(adam.bidang.find(f => f.kunci === 'bayarKet'), { ...INV, bayar: [{ tanggal: '24 Okt 2024', bank: 'Mandiri', nominal: 63_000_000 }] })).toBe('BM-IDR 24OKT/63.000.000')
     expect(isiTemplat(adam.bidang.find(f => f.kunci === 'berangkat'), { ...INV, uraian: 'Paket Umrah 04 November 2024' })).toBe('04 NOVEMBER 2024')
     // Isian angka contoh yang dikosongkan tetap terisi.
     const isi = k => isiTemplat(adam.bidang.find(f => f.kunci === k), INV)
