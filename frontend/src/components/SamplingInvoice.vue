@@ -490,7 +490,7 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
             <span v-if="templatDipilih" class="small muted">Mengikuti tema {{ templatDipilih.nama }}</span>
             <span v-if="perluHuruf" class="small"><button type="button" @click="ambilHuruf(true)">Pakai huruf {{ templatDipilih.huruf }} dari komputer ini</button> supaya teks sama dengan contoh</span>
             <span v-if="hurufErr" class="small err">{{ hurufErr }}</span>
-            <select v-else v-model="isian.tata">
+            <select v-if="!templatDipilih" v-model="isian.tata">
               <option v-for="t in TATA" :key="t.k" :value="t.k">{{ t.nama }}{{ ptLain(t.k).length ? ' · dipakai ' + ptLain(t.k).join(', ') : '' }}</option>
               <option value="acak">berbeda tiap invoice</option>
             </select>
