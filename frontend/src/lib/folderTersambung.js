@@ -84,4 +84,4 @@ async function jalankan(mode, f) {
 }
 export const ambilPt = kunci => (kunci ? jalankan('readonly', s => s.get(kunci)).catch(() => null) : Promise.resolve(null))
 export const simpanPt = data => jalankan('readwrite', s => s.put(data))
-export const daftarPt = () => jalankan('readonly', s => s.getAll()).then(a => a.map(x => ({ kunci: x.kunci, nama: x.nama, folder: x.folder?.length || 0, berkas: x.berkas?.length || 0 }))).catch(() => [])
+export const daftarPt = () => jalankan('readonly', s => s.getAll()).then(a => a.map(x => ({ kunci: x.kunci, nama: x.nama, folder: x.folder?.length || 0, namaFolder: (x.folder || []).map(f => f.nama), berkas: x.berkas?.length || 0 }))).catch(() => [])
