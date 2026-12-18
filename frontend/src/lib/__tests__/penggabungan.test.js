@@ -699,3 +699,12 @@ describe('nama tanpa spasi awalan (17 Des 2026)', () => {
     expect(u).toHaveLength(1)
   })
 })
+
+describe('nomor urut di depan nama (18 Des 2026)', () => {
+  it('"45 SAGITA" = "SAGITA", ekor Transfer Fee dibuang', async () => {
+    const { samaNama } = await import('../penggabungan.js')
+    expect(samaNama({ nama: '45 SAGITA' }, { nama: 'SAGITA' })).toBe(true)
+    expect(samaNama({ nama: '51 AHMAD Z.Z Transfer Fee top up nusuk' }, { nama: 'AHMAD Z.Z' })).toBe(true)
+    expect(samaNama({ nama: '7 ELEVEN' }, { nama: 'ELEVEN' })).toBe(true)
+  })
+})

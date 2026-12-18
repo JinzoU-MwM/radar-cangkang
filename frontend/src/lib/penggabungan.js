@@ -1014,7 +1014,10 @@ const kunciNamaPax = r => {
   const n = String(r?.nama || '')
   let k = KUNCI_NAMA.get(n)
   if (k === undefined) {
-    k = n.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\b(pt|cv)\b/g, ' ').replace(/\s+/g, ' ').trim() || '(tanpa nama)'
+    // Nomor urut di depan ("45 SAGITA", "09 AHMAD Z.Z") dan ekor template bank ("... Transfer Fee top up ...") dibuang
+    // supaya nama yang sama tergabung (PT Adam 2025, 18 Des 2026).
+    const bersih = n.replace(/^\s*\d{1,3}\s+(?=[A-Za-z])/, '').replace(/\s+Transfer\s+Fee\b.*$/i, '')
+    k = bersih.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\b(pt|cv)\b/g, ' ').replace(/\s+/g, ' ').trim() || '(tanpa nama)'
     if (KUNCI_NAMA.size > 20000) KUNCI_NAMA.clear()
     KUNCI_NAMA.set(n, k)
   }
