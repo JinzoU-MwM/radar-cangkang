@@ -259,9 +259,9 @@ const pesanFolder = ref('')
 const memeriksa = ref(false)
 const ptTersimpan = ref([])
 let ptDimuat = '', adaSimpanan = false, memulihkan = false
-// PT terakhir yang punya simpanan diisi lagi setelah halaman dimuat ulang (bila Nama PT belum diisi dari tab lain).
+// Halaman selalu dibuka kosong; PT yang punya simpanan ditampilkan sebagai daftar (dengan foldernya) untuk dipilih
+// (permintaan tim 18 Des 2026). Kunci PT_TERAKHIR hanya dibersihkan, tidak lagi dipakai untuk mengisi otomatis.
 const PT_TERAKHIR = 'radar-rekening-pt-terakhir'
-try { if (!namaPt.value) namaPt.value = localStorage.getItem(PT_TERAKHIR) || '' } catch {}
 daftarPt().then(a => { ptTersimpan.value = a })
 async function berkasDariFolder(b) {
   const f = folder.value.find(x => x.id === b.folder)
@@ -437,7 +437,14 @@ async function salin() {
         <button type="button" class="btn" @click="lepasSemuaFolder()">Lepas semua</button>
       </template>
       <span v-if="pesanFolder" class="muted">{{ pesanFolder }}</span>
-      <span v-if="folder.length" class="muted">Hasil baca disimpan di browser ini untuk {{ namaPt }}; setelah halaman dimuat ulang daftar langsung tampil lagi.</span>
+      <span v-if="folder.length" class="muted">Hasil baca disimpan di browser ini untuk {{ namaPt }}; pilih lagi dari daftar PT tersimpan setelah halaman dimuat ulang.</span>
+    </div>
+    <div v-if="!namaPt.trim() && ptTersimpan.length" class="alat folder small">
+      <b>PT tersimpan:</b>
+      <span v-for="p in ptTersimpan" :key="p.kunci" class="chip">
+        {{ p.nama }}<span class="muted"> · {{ p.namaFolder?.length ? p.namaFolder.join(', ') : 'tanpa folder' }} · {{ p.berkas }} berkas</span>
+        <button type="button" class="btn kecil" :aria-label="`Buka ${p.nama}`" @click="pilihPt(p.nama)">Buka</button>
+      </span>
     </div>
     <div v-if="adaTerkunci" class="alat">
       <label for="smpsandi" class="small">Kata sandi PDF</label>
