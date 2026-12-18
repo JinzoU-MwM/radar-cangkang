@@ -323,6 +323,12 @@ async function tambahFolder() {
   folder.value.push(f)
   await periksaPembaruan([f])
 }
+// Ganti PT dan folder (permintaan tim 18 Des 2026): pilih PT tersimpan dari daftar, mulai PT baru (daftar kosong,
+// simpanan PT lain tetap), atau lepas semua folder lalu pilih folder lain.
+function pilihPt(nama) { if (nama) namaPt.value = nama }
+function ptBaru() { namaPt.value = ''; try { localStorage.removeItem(PT_TERAKHIR) } catch {} }
+function lepasSemuaFolder() { for (const f of [...folder.value]) lepasFolder(f); pesanFolder.value = 'Semua folder dilepas.' }
+async function gantiFolder() { lepasSemuaFolder(); await tambahFolder() }
 function lepasFolder(f) {
   folder.value = folder.value.filter(x => x.id !== f.id)
   berkas.value = berkas.value.filter(b => b.folder !== f.id)
@@ -407,6 +413,12 @@ async function salin() {
       </label>
       <button v-if="bisaFolder" type="button" class="btn" @click="tambahFolder">Tambah folder tersambung</button>
       <label class="cek small">Nama PT <input v-model="namaPt" class="field" list="smp-pt-tersimpan" placeholder="PT ... (untuk nama berkas unduhan)" aria-label="Nama PT untuk nama berkas unduhan"></label>
+      <label v-if="ptTersimpan.length" class="cek small">Ganti PT
+        <select class="field" :value="''" aria-label="Pilih PT tersimpan" @change="pilihPt($event.target.value); $event.target.value = ''">
+          <option value="">pilih PT tersimpan…</option>
+          <option v-for="p in ptTersimpan" :key="p.kunci" :value="p.nama">{{ p.nama }} ({{ p.berkas }} berkas)</option>
+        </select></label>
+      <button type="button" class="btn" title="Kosongkan Nama PT dan daftar berkas untuk PT lain; simpanan PT ini tetap" @click="ptBaru">PT baru</button>
       <datalist id="smp-pt-tersimpan"><option v-for="p in ptTersimpan" :key="p.kunci" :value="p.nama">{{ p.berkas }} berkas tersimpan</option></datalist>
       <div v-if="memuat && kemajuan.total" class="small kemajuan">
         <progress :value="kemajuan.selesai" :max="kemajuan.total" />
@@ -419,6 +431,8 @@ async function salin() {
         <b>Folder tersambung:</b>
         <span v-for="f in folder" :key="f.id" class="chip">{{ f.nama }} <button type="button" class="btn kecil" :aria-label="`Lepas folder ${f.nama}`" @click="lepasFolder(f)">Lepas</button></span>
         <button type="button" class="btn" :disabled="memeriksa" @click="periksaPembaruan()">{{ memeriksa ? 'Memeriksa…' : 'Periksa pembaruan' }}</button>
+        <button v-if="bisaFolder" type="button" class="btn" title="Lepas semua folder lalu pilih folder lain (mis. tahun lain)" @click="gantiFolder">Ganti folder</button>
+        <button type="button" class="btn" @click="lepasSemuaFolder">Lepas semua</button>
       </template>
       <span v-if="pesanFolder" class="muted">{{ pesanFolder }}</span>
       <span v-if="folder.length" class="muted">Hasil baca disimpan di browser ini untuk {{ namaPt }}; setelah halaman dimuat ulang daftar langsung tampil lagi.</span>
