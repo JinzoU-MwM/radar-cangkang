@@ -327,8 +327,10 @@ async function tambahFolder() {
 // simpanan PT lain tetap), atau lepas semua folder lalu pilih folder lain.
 function pilihPt(nama) { if (nama) namaPt.value = nama }
 function ptBaru() { namaPt.value = ''; try { localStorage.removeItem(PT_TERAKHIR) } catch {} }
-function lepasSemuaFolder() { for (const f of [...folder.value]) lepasFolder(f); pesanFolder.value = 'Semua folder dilepas.' }
-async function gantiFolder() { lepasSemuaFolder(); await tambahFolder() }
+// Melepas folder ikut menghapusnya dari simpanan PT (berkas di disk tidak tersentuh), jadi ditanya dulu.
+const tanyaLepas = () => confirm(`Lepas semua folder ${namaPt.value || ''}? Folder dan berkasnya ikut dihapus dari simpanan PT ini di browser (berkas asli tidak terhapus). Untuk memakainya lagi, tambahkan lewat "Tambah folder tersambung".`)
+function lepasSemuaFolder(tanya = true) { if (tanya && !tanyaLepas()) return false; for (const f of [...folder.value]) lepasFolder(f); pesanFolder.value = 'Semua folder dilepas. Tambahkan lagi lewat "Tambah folder tersambung".'; return true }
+async function gantiFolder() { if (lepasSemuaFolder()) await tambahFolder() }
 function lepasFolder(f) {
   folder.value = folder.value.filter(x => x.id !== f.id)
   berkas.value = berkas.value.filter(b => b.folder !== f.id)
@@ -432,7 +434,7 @@ async function salin() {
         <span v-for="f in folder" :key="f.id" class="chip">{{ f.nama }} <button type="button" class="btn kecil" :aria-label="`Lepas folder ${f.nama}`" @click="lepasFolder(f)">Lepas</button></span>
         <button type="button" class="btn" :disabled="memeriksa" @click="periksaPembaruan()">{{ memeriksa ? 'Memeriksa…' : 'Periksa pembaruan' }}</button>
         <button v-if="bisaFolder" type="button" class="btn" title="Lepas semua folder lalu pilih folder lain (mis. tahun lain)" @click="gantiFolder">Ganti folder</button>
-        <button type="button" class="btn" @click="lepasSemuaFolder">Lepas semua</button>
+        <button type="button" class="btn" @click="lepasSemuaFolder()">Lepas semua</button>
       </template>
       <span v-if="pesanFolder" class="muted">{{ pesanFolder }}</span>
       <span v-if="folder.length" class="muted">Hasil baca disimpan di browser ini untuk {{ namaPt }}; setelah halaman dimuat ulang daftar langsung tampil lagi.</span>
