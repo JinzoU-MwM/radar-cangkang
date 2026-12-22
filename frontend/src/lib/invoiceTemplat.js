@@ -51,8 +51,8 @@ const LABEL = [
   // (kolom input bernama label contoh, mis. "Airlines").
   { kunci: 'isian', re: /^(p\.?\s*o\.?\s*number|airlines?|maskapai|type|tipe(\s*kamar)?|email|no\.?\s*kontak)$/i, letak: 'kanan' },
   { kunci: 'total', re: /^total\s*(pembayaran|tagihan|bayar)\b/i, letak: 'kanan', angka: true },
-  { kunci: 'diskon', re: /^(diskon|potongan)\b/i, letak: 'kanan', angka: true },
-  { kunci: 'total', re: /^(jumlah\s*terbayar|jumlah\s*dibayar|grand\s*total|total\s*akhir)\b/i, letak: 'kanan', angka: true },
+  { kunci: 'diskon', re: /^(diskon|discount|potongan)\b/i, letak: 'kanan', angka: true },
+  { kunci: 'total', re: /^(jumlah\s*(terbayar|dibayar|tagihan|pembayaran)|grand\s*total|total\s*akhir)\b/i, letak: 'kanan', angka: true },
   { kunci: 'kepada', re: /^(kepada|tagihan\s*ke|ditagihkan\s*kepada|bill\s*to)\b/i, letak: 'bawah' },
 ]
 // Kolom tabel rincian menurut teks kepala kolom.
@@ -62,7 +62,7 @@ const KOLOM = [
   { kunci: 'uraian', re: /^(deskripsi|keterangan|uraian|item|paket)/i },
   { kunci: 'pax', re: /^(pax|jamaah|jumlah\s*jamaah|qty|jml)/i },
   { kunci: 'harga', re: /^harga/i, angka: true },
-  { kunci: 'subtotal', re: /^(total|jumlah|sub\s*total)(\s*\(?(idr|rp)\)?)?$/i, angka: true },
+  { kunci: 'subtotal', re: /^(total(\s*harga)?|jumlah|sub\s*total)(\s*\(?(idr|rp)\)?)?$/i, angka: true },
 ]
 
 // Nama pemesan di kotak DATA PEMESAN ("Nama : ..."): nama grup keberangkatan, bukan nama pembayar (permintaan tim
@@ -152,10 +152,41 @@ export function petaTemplat(items) {
       if (k) ambil(k.k.kunci, run, k.k.angka || k.k.kunci === 'no' || k.k.kunci === 'pax')
     }
   }
+  // Tabel riwayat pembayaran (mis. contoh PT Delta Cipta: Pembayaran | Metode Pembayaran | Tgl | Rupiah | Saldo Pembayaran).
+  const KOLOM_BAYAR = [
+    { kunci: 'bayarNo', re: /^(no\.?|pembayaran|#)$/i },
+    { kunci: 'bayarMetode', re: /^metode(\s*pembayaran)?$/i },
+    { kunci: 'bayarTgl', re: /^(tgl\.?|tanggal)$/i },
+    { kunci: 'bayar', re: /^(rupiah|nominal|jumlah|rp)$/i, angka: true },
+    { kunci: 'bayarSaldo', re: /^saldo(\s*pembayaran)?$/i, angka: true },
+  ]
+  let ke = 0
+  const iBayar = baris.findIndex(b => b.runs.some(r => /^metode(\s*pembayaran)?$/i.test(r.str)) && b.runs.some(r => /^(rupiah|nominal|saldo)/i.test(r.str)))
+  if (iBayar >= 0) {
+    const kolB = baris[iBayar].runs.map(r => ({ r, k: KOLOM_BAYAR.find(k => k.re.test(r.str)) })).filter(x => x.k)
+    let yLalu = baris[iBayar].y
+    for (const b of baris.slice(iBayar + 1)) {
+      if (b.y - yLalu > baris[iBayar].runs[0].size * 3.5) break
+      if (b.runs.some(r => /^(jumlah\s*terbayar|jumlah\s*dibayar|total|catatan|rek\b)/i.test(r.str))) break
+      if (!b.runs.some(adaAngka)) continue
+      for (const run of b.runs) {
+        if (hanyaRp(run)) { ambil('bayarRp', run); isian[isian.length - 1].ke = ke; continue }
+        const tengah = (run.x0 + run.x1) / 2
+        const k = kolB.reduce((a, c) => (Math.abs((c.r.x0 + c.r.x1) / 2 - tengah) < Math.abs((a.r.x0 + a.r.x1) / 2 - tengah) ? c : a), kolB[0])
+        if (k) {
+          ambil(k.k.kunci, run, k.k.angka || k.k.kunci === 'bayarNo')
+          const f = isian[isian.length - 1]
+          f.ke = ke
+          if (k.k.kunci === 'bayarNo' || k.k.kunci === 'bayarTgl') f.rata = 'tengah'
+        }
+      }
+      ke++
+      yLalu = b.y
+    }
+  }
   // Baris pembayaran di ringkasan ("DP-1/BM-IDR 09AUG/10.000.000   -   10.000.000"): keterangan, tanda minus, dan
   // nominal ditulis ulang dari mutasi rekening (urut), baris yang tidak terpakai dikosongkan.
-  let ke = 0
-  for (const b of baris) {
+  if (!ke) for (const b of baris) {
     const r0 = b.runs[0]
     if (!/^(dp|pelunasan|cicilan|angsuran|pembayaran)[\s\-]*\d*\b/i.test(r0.str) || !b.runs.slice(1).some(adaAngka)) continue
     const nilai = b.runs.slice(1).filter(adaAngka).pop()
@@ -371,6 +402,23 @@ function isiDasar(f, inv, tambahan, opsi) {
       const slot = (opsi.rinci && !opsi.rekap ? slotBayar(inv.bayar, f.slot || 1) : slotPerBank(inv.bayar, f.slot || 1))[f.ke]
       if (!slot) return ''
       return f.kunci === 'bayarTanda' ? f.str || '-' : f.kunci === 'bayar' ? angkaSeperti(f.str, slot.nominal) : ketBayar(f.str, slot)
+    }
+    case 'bayarNo': case 'bayarMetode': case 'bayarTgl': case 'bayarSaldo': case 'bayarRp': {
+      const slot = (opsi.rinci && !opsi.rekap ? slotBayar(inv.bayar, f.slot || 1) : slotPerBank(inv.bayar, f.slot || 1))[f.ke]
+      if (!slot) return ''
+      if (f.kunci === 'bayarNo') return String(f.ke + 1)
+      if (f.kunci === 'bayarRp') return f.str || 'Rp'
+      if (f.kunci === 'bayarSaldo') return angkaSeperti(f.str, slot.nominal)
+      if (f.kunci === 'bayarMetode') {
+        const bank = singkatBank(slot.bank)
+        return /^transfer\b/i.test(f.str) ? (bank ? `Transfer ${bank}` : 'Transfer') : (bank || f.str)
+      }
+      const keTgl = t => {
+        const m = String(t || '').match(/^(\d{1,2})\s+([A-Za-z]{3})[A-Za-z]*\.?\s+(\d{4})$/)
+        const bl = m && BLN[m[2].toLowerCase()]
+        return bl ? `${m[1].padStart(2, '0')}/${String(bl).padStart(2, '0')}/${m[3]}` : t
+      }
+      return tanggalSeperti(f.str, keTgl(slot.tanggal))
     }
     default: return f.str
   }

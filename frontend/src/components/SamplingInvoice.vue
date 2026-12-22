@@ -294,7 +294,7 @@ async function unggahTemplat(e) {
     const mutasi = areaMutasi(bidang, { atasFooter, kiriKotak })
     tepiKanan(bidang, c.width, k, y => g.getImageData(0, y, c.width, 1).data)
     const t = { id: Date.now().toString(36), nama: file.name.replace(/\.pdf$/i, ''), data: c.toDataURL('image/jpeg', 0.9), w: c.width / k, h: c.height / k, bidang, mutasi, tepi: true }
-    templatList.value = [...templatList.value, t]
+    templatList.value = [...templatList.value.filter(x => x.nama !== t.nama), t]
     simpanTemplat()
     isian.tema = 'u:' + t.id
   } catch (x) { templatErr.value = pesanUnggah(x) } finally { templatProses.value = false }

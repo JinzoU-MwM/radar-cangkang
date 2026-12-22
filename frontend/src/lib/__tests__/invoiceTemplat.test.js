@@ -260,4 +260,43 @@ describe('tema unggahan bergaya label di atas isian dan baris DP', () => {
     const dengan = invoicePdf([INV], { isian: { templat: adam, huruf: { nama: 'Bahnschrift', data: readFileSync(berkas).toString('base64') } } }, jsPDF).output()
     expect(dengan).toContain('/FontFile2')
   })
+
+  it('contoh PT Delta Cipta: Total Harga, Discount, Jumlah Tagihan/Pembayaran, dan tabel Metode Pembayaran dikenali penuh', () => {
+    const t = (str, x, y, w = 50, size = 10) => ({ str, x, y, w, size })
+    const delta = [
+      t('Kepada :', 70, 120), t('Grup Elaf', 70, 134),
+      t('No. Invoice', 290, 120), t('INV266XIIDCG2025', 420, 120),
+      t('Tanggal Invoice', 290, 134), t('01-Des-25', 420, 134),
+      t('Rencana Keberangkatan', 290, 148), t('20-Jan-26', 420, 148),
+      t('Total Pembayaran', 290, 162), t('Rp', 410, 162, 14), t('672.700.000', 450, 162),
+      t('Deskripsi', 70, 200), t('Qty', 260, 200, 30), t('Harga', 310, 200, 60), t('Total Harga', 430, 200, 70),
+      t('Umrah Januari 2026', 70, 214), t('20', 265, 214, 20), t('Rp', 310, 214, 14), t('34.000.000', 330, 214), t('Rp', 410, 214, 14), t('680.000.000', 450, 214),
+      t('Discount', 330, 228), t('Rp', 410, 228, 14), t('7.300.000', 450, 228),
+      t('Jumlah Tagihan', 310, 242), t('Rp', 410, 242, 14), t('672.700.000', 450, 242),
+      t('Jumlah Pembayaran', 300, 256), t('Rp', 410, 256, 14), t('672.700.000', 450, 256),
+      t('Sisa Tagihan', 330, 270), t('Rp', 410, 270, 14), t('-', 490, 270, 10),
+      t('Pembayaran', 70, 310, 45), t('Metode Pembayaran', 130, 310, 110), t('Tgl', 260, 310, 45), t('Rupiah', 330, 310, 60), t('Saldo Pembayaran', 430, 310, 80),
+      t('1', 85, 324, 10), t('Transfer BRI', 130, 324, 70), t('01-Des-25', 260, 324, 45), t('Rp', 315, 324, 14), t('202.300.000', 340, 324, 55), t('Rp', 415, 324, 14), t('202.300.000', 450, 324, 55),
+      t('2', 85, 338, 10), t('Transfer BRI', 130, 338, 70), t('04-Des-25', 260, 338, 45), t('Rp', 315, 338, 14), t('17.000.000', 340, 338, 55), t('Rp', 415, 338, 14), t('17.000.000', 450, 338, 55),
+      t('Jumlah Terbayar', 310, 360), t('Rp', 415, 360, 14), t('672.700.000', 450, 360, 55),
+    ]
+    const bidang = petaTemplat(delta)
+    const kunci = bidang.map(f => f.kunci)
+    expect(kunci).toContain('subtotal')
+    expect(kunci).toContain('diskon')
+    expect(bidang.filter(f => f.kunci === 'total')).toHaveLength(4)
+    expect(bidang.filter(f => f.kunci === 'bayar')).toHaveLength(2)
+    expect(bidang.filter(f => f.kunci === 'bayarMetode')).toHaveLength(2)
+    expect(bidang.filter(f => f.kunci === 'bayarTgl')).toHaveLength(2)
+    expect(bidang.filter(f => f.kunci === 'bayarSaldo')).toHaveLength(2)
+    const inv = { ...INV, diskon: 0, total: 960_000_000, bayar: [{ tanggal: '2 Jan 2025', bank: 'BRI', nominal: 960_000_000 }] }
+    expect(isiTemplat(bidang.find(f => f.kunci === 'diskon'), inv)).toBe('-')
+    expect(isiTemplat(bidang.find(f => f.kunci === 'bayarMetode' && f.ke === 0), inv)).toBe('Transfer BRI')
+    expect(isiTemplat(bidang.find(f => f.kunci === 'bayarTgl' && f.ke === 0), inv)).toBe('02-Jan-25')
+    expect(isiTemplat(bidang.find(f => f.kunci === 'bayar' && f.ke === 0), inv)).toBe('960.000.000')
+    expect(isiTemplat(bidang.find(f => f.kunci === 'bayarSaldo' && f.ke === 0), inv)).toBe('960.000.000')
+    // Baris pembayaran kedua kosong karena hanya 1 bank.
+    expect(isiTemplat(bidang.find(f => f.kunci === 'bayarMetode' && f.ke === 1), inv)).toBe('')
+    expect(isiTemplat(bidang.find(f => f.kunci === 'bayar' && f.ke === 1), inv)).toBe('')
+  })
 })
