@@ -392,6 +392,31 @@ export function paxCocok(trx, rekap, opsi, i, saran) {
   }
   return hasil
 }
+// Nominal per pax yang benar-benar cocok untuk keberangkatan ke-i (dengan jumlah jamaah terisi saat ini):
+// dicoba tiap kelipatan `langkah` di rentang hargaMin–hargaAwal (termasuk nominal yang diketik bila di luar rentang).
+// Bila tidak ada yang cocok di rentang itu, dicoba turun sampai 10 juta di bawah hargaMin agar tetap memberi acuan.
+export function hargaCocok(trx, rekap, opsi, i) {
+  const k = rekap?.[i]
+  const pax = Math.max(0, Math.round(Number(k?.pax) || 0))
+  const tgl = tglBaku(String(k?.tgl || '').trim())
+  if (!k || k.pakai === false || !pax || !tgl) return null
+  const o = { ...GABUNG, ...Object.fromEntries(Object.entries(opsi || {}).filter(([, v]) => v !== '' && v != null && !Number.isNaN(Number(v))).map(([x, v]) => [x, Number(v)])) }
+  const langkah = Math.max(1, Number(o.langkah) || GABUNG.langkah)
+  const tetap = hargaBaris(k)
+  const bawah = Math.min(o.hargaMin, tetap || o.hargaMin), atas = Math.max(o.hargaAwal, tetap || o.hargaAwal)
+  const uji = h => {
+    const coba = rekap.map((x, j) => (j === i ? { ...x, harga: h } : x))
+    return gabungKeberangkatan(trx, coba, { ...opsi, berhentiSetelah: k.tgl }).find(x => x.tgl === tgl && x.pax === pax)?.status === 'cocok'
+  }
+  const calon = new Set()
+  for (let h = bawah; h <= atas + 0.5; h += langkah) calon.add(Math.round(h))
+  if (tetap > 0) calon.add(tetap)
+  const hasil = [...calon].filter(uji)
+  if (!hasil.length) {
+    for (let h = bawah - langkah; h >= Math.max(langkah, bawah - 10_000_000); h -= langkah) if (uji(Math.round(h))) hasil.push(Math.round(h))
+  }
+  return hasil.sort((a, b) => a - b)
+}
 // Susun rekap otomatis dua keberangkatan per bulan (permintaan tim 17 Des 2026): pola berselang awal+akhir lalu
 // pertengahan+akhir (awal = hari kerja pertama mulai tgl 5, pertengahan = mulai tgl 15, akhir = hari kerja terakhir,
 // Desember paling lambat tgl 20). Bila keberangkatan pertama tidak cocok, bulan itu hanya satu di akhir. Jamaah tiap

@@ -734,4 +734,23 @@ describe('nominal per pax per baris rekap', () => {
     expect(s[0]).toMatchObject({ min: 3, maks: 3 })
     expect(paxCocok(trx, rekap, o, 0, s[0])).toEqual([1, 2, 3])
   })
+
+  it('hargaCocok menghitung rentang minimal–maksimal nominal/pax yang cocok, termasuk fallback di bawah hargaMin', async () => {
+    const { hargaCocok } = await import('../penggabungan.js')
+    const jt = 1_000_000
+    const trx = [
+      { id: 1, tgl: '05/01/2025', bank: 'BRI', ket: 'A', nominal: 30 * jt },
+      { id: 2, tgl: '06/01/2025', bank: 'BRI', ket: 'B', nominal: 30 * jt },
+      { id: 3, tgl: '07/01/2025', bank: 'BRI', ket: 'C', nominal: 24 * jt },
+      { id: 4, tgl: '08/01/2025', bank: 'BRI', ket: 'D', nominal: 2 * jt },
+    ]
+    const o = { hargaAwal: 35 * jt, langkah: 1 * jt, hargaMin: 29 * jt, hariSebelum: 7, rentangHari: 365, diskonPax: 0 }
+    // Untuk 2 pax: 60 jt (30+30) dan 62 jt (30+30+2) cocok di rentang 29–35 jt → [30 jt, 31 jt].
+    expect(hargaCocok(trx, [{ tgl: '20/01/2025', pax: 2, pakai: true }], o, 0)).toEqual([30 * jt, 31 * jt])
+    // Untuk 3 pax dengan dana 86 jt: tidak ada di 29–35 jt (min 87 jt), fallback ke bawah menemukan 20 jt (60 jt) dan 28 jt (84 jt).
+    expect(hargaCocok(trx, [{ tgl: '20/01/2025', pax: 3, pakai: true }], o, 0)).toEqual([20 * jt, 28 * jt])
+    // Baris nonaktif atau tanpa pax → null.
+    expect(hargaCocok(trx, [{ tgl: '20/01/2025', pax: 2, pakai: false }], o, 0)).toBe(null)
+    expect(hargaCocok(trx, [{ tgl: '20/01/2025', pax: 0, pakai: true }], o, 0)).toBe(null)
+  })
 })

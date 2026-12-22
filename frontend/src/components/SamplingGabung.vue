@@ -177,10 +177,11 @@ async function unggahRekap(e) {
 }
 // Saran jamaah minimal–maksimal per periode dari dana pendapatan di periode itu (harga tertinggi dan terendah per pax).
 const saran = computed(() => saranJamaah(trxPakai.value, rekap.value, aturan))
-// Jamaah yang pasti cocok per baris: dicoba dengan pencocokan yang sama (paxCocok). Dihitung bertahap per baris sesudah
-// isian berhenti diubah, supaya halaman tidak membeku.
-const bisaPax = ref([])
+// Jamaah dan nominal/pax yang pasti cocok per baris: dicoba dengan pencocokan yang sama (paxCocok & hargaCocok).
+// Dihitung bertahap per baris sesudah isian berhenti diubah, supaya halaman tidak membeku.
+const bisaPax = ref([]), bisaHarga = ref([])
 const luarSaran = i => { const b = bisaPax.value[i], p = Number(rekap.value[i]?.pax) || 0; return Array.isArray(b) && p > 0 && !b.includes(p) }
+const luarHarga = i => { const b = bisaHarga.value[i], h = parseAngka(rekap.value[i]?.harga); return Array.isArray(b) && h > 0 && !b.includes(h) }
 const totalPax = computed(() => rekap.value.filter(k => k.pakai).reduce((s, k) => s + (Number(k.pax) || 0), 0))
 const totalSemua = computed(() => rekap.value.reduce((s, k) => s + (Number(k.pax) || 0), 0))
 const totalTertulis = computed(() => totalRekap(teksRekap.value))
@@ -211,7 +212,7 @@ const trxPakai = computed(() => saringTrx(trx.value, { minimal: pakaiMinimal.val
 // HPP versi 1: tiap keberangkatan yang pendapatannya cocok dicarikan HPP dengan aturan per pax versi 2 (cocokkanHpp).
 // Dihitung di Web Worker (paxCocok.worker.js); isian berubah = pekerja lama dihentikan dan dimulai ulang. Dipakai
 // tabel rekap (versi 1) dan tabel susun per pax (versi 2): daftar() = [{ tgl, pax, pakai }], hasil ke tujuan (ref).
-function pantauSaran(daftar, saranDaftar, tujuan) {
+function pantauSaran(daftar, saranDaftar, tujuan, tujuanHarga = null) {
   let pekerja = null, urutan = 0
   const hentikan = () => { pekerja?.terminate(); pekerja = null }
   onBeforeUnmount(hentikan)
@@ -219,6 +220,7 @@ function pantauSaran(daftar, saranDaftar, tujuan) {
     const nomor = ++urutan
     hentikan()
     tujuan.value = daftar().map(() => undefined)
+    if (tujuanHarga) tujuanHarga.value = daftar().map(() => undefined)
     setTimeout(() => {
       if (nomor !== urutan || !daftar().length || !trxPakai.value.length) return
       const w = new Worker(new URL('../lib/paxCocok.worker.js', import.meta.url), { type: 'module' })
@@ -227,12 +229,13 @@ function pantauSaran(daftar, saranDaftar, tujuan) {
         if (w !== pekerja) return
         if (e.data.selesai) { hentikan(); return }
         tujuan.value[e.data.i] = e.data.hasil
+        if (tujuanHarga) tujuanHarga.value[e.data.i] = e.data.harga
       }
       w.postMessage(JSON.parse(JSON.stringify({ trx: trxPakai.value, rekap: daftar(), opsi: aturanPakai.value, saran: saranDaftar() })))
     }, 400)
   }, { immediate: true })
 }
-pantauSaran(() => rekap.value, () => saran.value, bisaPax)
+pantauSaran(() => rekap.value, () => saran.value, bisaPax, bisaHarga)
 const hasilGabung = computed(() => trxPakai.value.length && rekap.value.length
   ? cocokkanHpp(gabungKeberangkatan(trxPakai.value, rekap.value.filter(k => k.tgl && Number(k.pax) > 0), aturanPakai.value), trxHpp.value, { ...PAX, rentangHari: aturanPakai.value.rentangHari, hariSebelum: aturanPakai.value.hariSebelum })
   : [])
@@ -576,13 +579,20 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
       </label>
       <div v-if="rekap.length" class="tbl pendek">
         <table>
-          <thead><tr><th>Pakai</th><th>Keberangkatan</th><th>Jamaah</th><th>Nominal/pax</th><th>Saran jamaah</th></tr></thead>
+          <thead><tr><th>Pakai</th><th>Keberangkatan</th><th>Jamaah</th><th>Nominal/pax</th><th>Min–maks nominal/pax</th><th>Saran jamaah</th></tr></thead>
           <tbody>
             <tr v-for="(k, i) in rekap" :key="i" :class="{ mati: !k.pakai, ragu: !(Number(k.pax) > 0) }">
               <td><input v-model="k.pakai" type="checkbox" aria-label="Pakai keberangkatan ini"></td>
               <td><input v-model="k.tgl" placeholder="dd/mm/yyyy" class="sedang" aria-label="Tanggal keberangkatan"></td>
               <td><input v-model.number="k.pax" type="number" min="1" class="kecil" :class="{ luar: luarSaran(i) }" aria-label="Jumlah jamaah"></td>
-              <td><input v-model="k.harga" inputmode="numeric" class="nominal angka" :placeholder="contohHarga(k)" aria-label="Nominal per pax" @blur="rapikanHarga(k)"></td>
+              <td><input v-model="k.harga" inputmode="numeric" class="nominal angka" :class="{ luar: luarHarga(i) }" :placeholder="contohHarga(k)" aria-label="Nominal per pax" @blur="rapikanHarga(k)"></td>
+              <td class="small nw" :class="luarHarga(i) ? 'err' : 'muted'">
+                <template v-if="saran[i] && Number(k.pax) > 0">
+                  <template v-if="bisaHarga[i] === undefined">menghitung…</template>
+                  <template v-else-if="bisaHarga[i]?.length">{{ bisaHarga[i][0] === bisaHarga[i].at(-1) ? rupiah(bisaHarga[i][0]) : `${rupiah(bisaHarga[i][0])} – ${rupiah(bisaHarga[i].at(-1))}` }}</template>
+                  <template v-else>tidak ada yang cocok</template>
+                </template>
+              </td>
               <td class="small" :class="luarSaran(i) ? 'err' : 'muted'">
                 <template v-if="saran[i]">
                   <template v-if="bisaPax[i] === undefined">menghitung…</template>
@@ -743,7 +753,7 @@ input.nominal{width:130px}
 input.kecil{width:80px}
 tr.mati{opacity:.45}
 tr.ragu input.kecil{border-color:var(--strong)}
-input.kecil.luar{border-color:var(--strong);color:var(--strong)}
+input.luar{border-color:var(--strong);color:var(--strong)}
 .ok{color:var(--good)}
 input.angka{text-align:right;font-family:var(--f-data)}
 .isian{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;border:1px solid var(--rule);border-radius:8px;padding:10px 12px;margin:0}
