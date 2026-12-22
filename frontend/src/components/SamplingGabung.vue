@@ -10,11 +10,11 @@ import { alasanHaji, cocokNamaPt, rupiah, xlsxDariLembar, WARNA_XL, bacaCsv, par
 import { ringkasKeberangkatan, saranPaxSusun, namaBulan, saranJamaah, paxCocok, teksRentang, GABUNG, invoiceGabung, namaGrup, saringTrx, satukanBacaan, cekPendapatan, pesanPendapatan, bacaRekap, totalRekap, teksDariTabel, teksDariPdf, trxDariExcel, trxDariHasil, JENIS, PAX, PAX_JENIS, JENIS_PAX, namaHpp, susunPax, lembarPax, invoicePax, idPecah, lapkeuDariExcel, daftarBank, gabungKeberangkatan, cocokkanHpp, keteranganHpp, lembarGabung, warnaKeberangkatan, keteranganStatus, tanggalNama, STATUS, kelompokKurang, cobaPilih, cekTransferSendiri } from '../lib/penggabungan.js'
 
 // nama: nama tab (Pendapatan atau HPP), dipakai untuk nama berkas unduhan.
-const props = defineProps({ hasil: { type: Object, default: null }, nama: { type: String, default: 'Pendapatan' }, namaPt: { type: String, default: '' } })
+const props = defineProps({ hasil: { type: Object, default: null }, nama: { type: String, default: 'Pendapatan' }, namaPt: { type: String, default: '' }, rekapSumber: { type: Array, default: () => [] } })
 // Tab HPP membaca sisi debit (sheet HPP, kolom Debit); tab Pendapatan sisi kredit.
 const jenis = computed(() => props.nama === 'HPP' ? 'hpp' : 'pendapatan')
 const J = computed(() => JENIS[jenis.value])
-const emit = defineEmits(['ke-invoice', 'invoice', 'mutasi', 'rekening-asli'])
+const emit = defineEmits(['ke-invoice', 'invoice', 'mutasi', 'rekening-asli', 'rekap', 'cocok'])
 
 // Mutasi: Excel hasil sampling yang diunggah, atau hasil tab Rekening Koran.
 const sumber = ref(''), namaBerkas = ref(''), err = ref(''), trxExcel = ref([]), trxExcelHpp = ref([]), lapkeuExcel = ref(null), memuat = ref('')
@@ -60,6 +60,14 @@ function bacaTeks() {
 }
 const tambahBaris = () => rekap.value.push({ tgl: '', pax: '', harga: '', pakai: true })
 function rapikanHarga(k) { const n = parseAngka(k.harga); k.harga = n > 0 ? n.toLocaleString('id-ID') : '' }
+function salinRekap() {
+  if (!props.rekapSumber?.length) return
+  errRekap.value = ''
+  rekap.value = props.rekapSumber.map(k => ({ tgl: k.tgl, pax: k.pax, harga: '', pakai: k.pakai !== false }))
+  teksRekap.value = rekap.value.map((k, i) => `${i + 1}  ${k.tgl}  ${k.pax}`).join('\n')
+  namaRekap.value = 'Disalin dari Pendapatan'
+}
+watch(rekap, v => emit('rekap', v.map(k => ({ tgl: k.tgl, pax: k.pax, pakai: k.pakai }))), { deep: true })
 // Tanpa dokumen rekap: keberangkatan disusun dari mutasi (cara versi 2), lalu tanggal dan jamaahnya mengisi tabel rekap
 // supaya bisa dicek dan diubah sebelum dihitung.
 function rekapDariMutasi() {
@@ -187,8 +195,8 @@ const totalSemua = computed(() => rekap.value.reduce((s, k) => s + (Number(k.pax
 const totalTertulis = computed(() => totalRekap(teksRekap.value))
 const belumPax = computed(() => rekap.value.filter(k => !(Number(k.pax) > 0)).length)
 
-// Aturan pencocokan.
-const aturan = reactive({ ...GABUNG })
+// Aturan pencocokan (HPP memakai rentang bawaan HPP).
+const aturan = reactive({ ...GABUNG, ...(props.nama === 'HPP' ? { hargaAwal: PAX.hppMaks, hargaMin: PAX.hppMin } : {}) })
 // Harga per pax acak per keberangkatan (bawaan aktif): berbeda antar keberangkatan dan dalam sebulan. Nomor acak
 // tetap selama tidak diacak ulang, jadi hasil tidak berubah saat isian lain diubah.
 const pakaiAcak = ref(true), nomorAcak = ref(1)
@@ -197,11 +205,11 @@ const aturanPakai = computed(() => ({ ...aturan, acak: pakaiAcak.value ? nomorAc
 const ATURAN = [['hargaAwal', 'Harga tertinggi per pax'], ['langkah', 'Turun harga per langkah'], ['hargaMin', 'Harga terendah per pax'],
   ['hariSebelum', 'Paling lambat (hari sebelum berangkat)'], ['rentangHari', 'Mundur paling jauh (hari)'], ['diskonPax', 'Diskon per pax (Rp)']]
 
-// Target sampel, sama seperti tab Rekening Koran: total pendapatan laporan keuangan, sampel persen (info: total invoice
-// dibanding target), nominal minimal, dan wajib bulat. Minimal dan bulat menyaring transaksi yang boleh dipakai.
+// Target sampel, sama seperti tab Rekening Koran: total laporan keuangan, sampel persen (info: total dibanding target),
+// nominal minimal, dan wajib bulat. Minimal dan bulat menyaring transaksi yang boleh dipakai (masing-masing untuk Pendapatan atau HPP).
 const totalPendapatan = ref(''), pakaiSampel = ref(true), persenSampel = ref(SAMPLING.persen)
 const pakaiMinimal = ref(true), minimalTeks = ref(SAMPLING.besar.toLocaleString('id-ID'))
-const pakaiBulat = ref(true), kelipatan = ref(SAMPLING.bulatK || 1_000), pendSatuNama = ref(true), hppSatuNama = ref(true)
+const pakaiBulat = ref(props.nama !== 'HPP'), kelipatan = ref(SAMPLING.bulatK || 1_000), pendSatuNama = ref(true), hppSatuNama = ref(true)
 // Aturan HPP, sama seperti tab Rekening Koran: total laporan keuangan, sampel persen, nominal minimal, dan bulat.
 // Minimal dan bulat menyaring transaksi HPP yang dipakai (versi 2 dan Buat dari mutasi); total mengisi target versi 2.
 const totalHppTeks = ref(''), pakaiSampelH = ref(true), persenSampelH = ref(SAMPLING.persen)
@@ -237,7 +245,7 @@ function pantauSaran(daftar, saranDaftar, tujuan, tujuanHarga = null) {
 }
 pantauSaran(() => rekap.value, () => saran.value, bisaPax, bisaHarga)
 const hasilGabung = computed(() => trxPakai.value.length && rekap.value.length
-  ? cocokkanHpp(gabungKeberangkatan(trxPakai.value, rekap.value.filter(k => k.tgl && Number(k.pax) > 0), aturanPakai.value), trxHpp.value, { ...PAX, rentangHari: aturanPakai.value.rentangHari, hariSebelum: aturanPakai.value.hariSebelum })
+  ? gabungKeberangkatan(trxPakai.value, rekap.value.filter(k => k.tgl && Number(k.pax) > 0), aturanPakai.value)
   : [])
 const hargaHasil = computed(() => new Map(hasilGabung.value.filter(h => h.harga > 0).map(h => [h.tgl, h.harga])))
 const contohHarga = k => {
@@ -245,10 +253,10 @@ const contohHarga = k => {
   const h = hargaHasil.value.get(t) || hargaHasil.value.get(String(k.tgl || '').trim())
   return h ? h.toLocaleString('id-ID') : 'otomatis'
 }
-const adaHppGabung = computed(() => hasilGabung.value.some(h => h.hpp))
 const warna = computed(() => warnaKeberangkatan(hasilGabung.value))
 const warnaCss = h => { const i = warna.value.get(h.tgl); return i == null ? null : { background: '#' + WARNA_XL[i % WARNA_XL.length].slice(2) } }
 const cocok = computed(() => hasilGabung.value.filter(h => h.status === 'cocok'))
+watch(cocok, v => emit('cocok', v.length), { immediate: true })
 // Keberangkatan berurutan yang semuanya TIDAK CUKUP: tawarkan pilih satu (yang lain dilewati) supaya bulan itu tetap
 // punya invoice. Tiap pilihan disimulasikan dulu (cocok atau tetap tidak cukup, harga per pax).
 const rekapDipakai = computed(() => rekap.value.filter(k => k.tgl && Number(k.pax) > 0))
@@ -371,8 +379,8 @@ function unduhPax() {
 }
 const warnaPax = i => ({ background: '#' + WARNA_XL[i % WARNA_XL.length].slice(2) })
 
-const isiExcel = () => xlsxDariLembar(lembarGabung(hasilGabung.value, trxPakai.value, { ...aturanPakai.value, hpp: trxHpp.value, jenis: jenis.value, totalPendapatan: parseAngka(totalPendapatan.value), persenSampel: pakaiSampel.value ? persenSampel.value : 0 }))
-// Untuk tab "Unduh semua dokumen": Excel hasil Pendapatan (null bila belum dihitung) dan Excel rekening koran yang
+const isiExcel = () => xlsxDariLembar(lembarGabung(hasilGabung.value, trxPakai.value, { ...aturanPakai.value, jenis: jenis.value, totalPendapatan: parseAngka(totalPendapatan.value), persenSampel: pakaiSampel.value ? persenSampel.value : 0 }))
+// Untuk tab "Unduh semua dokumen": Excel hasil Pendapatan/HPP (null bila belum dihitung) dan Excel rekening koran yang
 // diunggah di sini (dipakai bila tab Rekening Koran tidak punya hasil).
 // Tombol "Buat otomatis" di tab Rekening Koran: versi 2, sumber rekening koran, susun dari HPP urut tanggal, lalu
 // Excel Pendapatan & HPP per keberangkatan langsung diunduh.
@@ -387,22 +395,22 @@ function unduh() {
   const blob = new Blob([isiExcel()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
-  a.download = namaUnduhan(props.namaPt, 'Pendapatan & HPP', 'xlsx')
+  a.download = namaUnduhan(props.namaPt, J.value.nama, 'xlsx')
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
 // Invoice keberangkatan yang cocok (Tagihan ke = nama grup), selalu dikirim ke tab Invoice untuk sumber "Dari
-// penggabungan"; tombol Kirim juga langsung membuka tab Invoice.
-const daftarInvoice = computed(() => versi.value === 'pax' ? invoicePax(hasilPax.value) : invoiceGabung(hasilGabung.value))
-watch(daftarInvoice, v => emit('invoice', v), { immediate: true })
+// penggabungan"; tombol Kirim juga langsung membuka tab Invoice. Hanya untuk sub-tab Pendapatan.
+const daftarInvoice = computed(() => jenis.value === 'hpp' ? [] : versi.value === 'pax' ? invoicePax(hasilPax.value) : invoiceGabung(hasilGabung.value))
+watch(daftarInvoice, v => { if (jenis.value === 'pendapatan') emit('invoice', v) }, { immediate: true })
 // Mutasi yang dipakai (hasil tab Rekening Koran atau Excel unggahan), untuk kroscek pembayaran di tab Invoice.
-watch(trx, v => emit('mutasi', v), { immediate: true })
+watch(trx, v => { if (jenis.value === 'pendapatan') emit('mutasi', v) }, { immediate: true })
 function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
 </script>
 
 <template>
   <section class="sg">
-    <div class="sumber" role="tablist" aria-label="Versi">
+    <div v-if="jenis === 'pendapatan'" class="sumber" role="tablist" aria-label="Versi">
       <button type="button" role="tab" :aria-selected="String(versi === 'rekap')" :class="{ on: versi === 'rekap' }" @click="versi = 'rekap'">Versi 1: rekap keberangkatan</button>
       <button type="button" role="tab" :aria-selected="String(versi === 'pax')" :class="{ on: versi === 'pax' }" @click="versi = 'pax'">Versi 2: susun per pax</button>
     </div>
@@ -563,7 +571,8 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
         <label class="unggah">Unggah rekap keberangkatan (PDF, gambar, Excel, CSV, TXT)
           <input type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.xlsx,.csv,.txt,application/pdf,image/*,text/csv,text/plain" @change="unggahRekap">
         </label>
-        <button type="button" :disabled="!trx.length || !!prosesPax" title="Tanpa dokumen rekap: tanggal dan jamaah disusun dari mutasi pendapatan dan HPP" @click="rekapDariMutasi">Buat dari mutasi</button>
+        <button v-if="jenis === 'hpp' && rekapSumber.length" type="button" @click="salinRekap">Salin rekap dari Pendapatan</button>
+        <button v-if="jenis === 'pendapatan'" type="button" :disabled="!trx.length || !!prosesPax" title="Tanpa dokumen rekap: tanggal dan jamaah disusun dari mutasi pendapatan dan HPP" @click="rekapDariMutasi">Buat dari mutasi</button>
         <button type="button" :disabled="!trxPakai.length || !!prosesBulanan" title="Dua keberangkatan per bulan, berselang awal+akhir dan pertengahan+akhir. Bila keberangkatan pertama tidak cukup, bulan itu hanya satu di akhir; bila keduanya tidak cukup, bulan itu dilewati dan dananya terbawa ke bulan berikutnya." @click="rekapDuaSebulan">Buat 2 per bulan</button>
         <span v-if="prosesBulanan" class="small muted">{{ prosesBulanan }}</span>
         <span v-if="prosesPax" class="small muted">{{ prosesPax }} <button type="button" class="link" @click="batalProses">Batal</button></span>
@@ -614,9 +623,9 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
     </div>
 
     <div v-if="versi === 'rekap'" class="kartu">
-      <b>3. Aturan</b>
+      <b>3. Aturan {{ J.nama }}</b>
       <fieldset class="isian target">
-        <legend class="small">Target sampel</legend>
+        <legend class="small">Filter {{ J.nama }}</legend>
         <label class="cek small">Total {{ J.kecil }} <input v-model="totalPendapatan" class="field angka" :class="{ wajib: !(parseAngka(totalPendapatan) > 0) }" inputmode="numeric" :placeholder="jenis === 'hpp' ? 'mis. 9.000.000.000' : 'mis. 10.000.000.000'" :aria-label="`Total ${J.kecil} laporan keuangan`"></label>
         <label class="cek small"><input v-model="pakaiSampel" type="checkbox" :aria-label="`Pakai sampel persen ${J.kecil}`"> Sampel</label>
         <span class="cek small"><input v-model.number="persenSampel" type="number" min="1" max="100" class="field pct" :disabled="!pakaiSampel" :aria-label="`Persen sampel ${J.kecil}`"> %</span>
@@ -624,18 +633,9 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
         <input v-model="minimalTeks" class="field angka" :disabled="!pakaiMinimal" inputmode="numeric" placeholder="5.000.000" :aria-label="`Nominal minimal ${J.kecil}`">
         <label class="cek small"><input v-model="pakaiBulat" type="checkbox" :aria-label="`Wajib bulat ${J.kecil}`"> Bulat</label>
         <select v-model.number="kelipatan" class="field pilih" :disabled="!pakaiBulat" :aria-label="`Pola bulat ${J.kecil}`"><option v-for="[v, l] in POLA_WAJIB" :key="v" :value="v">{{ l }}</option></select>
-        <label class="cek small" title="Mutasi lain dari nama yang sudah lolos minimal ikut walau di bawah nominal minimal, paling kecil Rp5 juta"><input v-model="pendSatuNama" type="checkbox" :disabled="!pakaiMinimal" aria-label="Pendapatan nama sama ikut walau di bawah minimal"> Nama sama ikut</label>
-        <span class="pisah-baris" aria-hidden="true"></span>
-        <label class="cek small">Total HPP <input v-model="totalHppTeks" class="field angka" :class="{ wajib: !(parseAngka(totalHppTeks) > 0) }" inputmode="numeric" placeholder="mis. 9.000.000.000" aria-label="Total HPP laporan keuangan"></label>
-        <label class="cek small"><input v-model="pakaiSampelH" type="checkbox" aria-label="Pakai sampel persen HPP"> Sampel</label>
-        <span class="cek small"><input v-model.number="persenSampelH" type="number" min="1" max="100" class="field pct" :disabled="!pakaiSampelH" aria-label="Persen sampel HPP"> %</span>
-        <label class="cek small"><input v-model="pakaiMinimalH" type="checkbox" aria-label="Pakai nominal minimal HPP"> Minimal Rp</label>
-        <input v-model="minimalHTeks" class="field angka" :disabled="!pakaiMinimalH" inputmode="numeric" placeholder="5.000.000" aria-label="Nominal minimal HPP">
-        <label class="cek small"><input v-model="pakaiBulatH" type="checkbox" aria-label="Wajib bulat HPP"> Bulat</label>
-        <select v-model.number="kelipatanH" class="field pilih" :disabled="!pakaiBulatH" aria-label="Pola bulat HPP"><option v-for="[v, l] in POLA_WAJIB" :key="v" :value="v">{{ l }}</option></select>
-        <label class="cek small" title="Mutasi lain dari nama yang sudah lolos minimal ikut walau di bawah nominal minimal, paling kecil Rp5 juta"><input v-model="hppSatuNama" type="checkbox" :disabled="!pakaiMinimalH" aria-label="HPP nama sama ikut walau di bawah minimal"> Nama sama ikut</label>
+        <label class="cek small" title="Mutasi lain dari nama yang sudah lolos minimal ikut walau di bawah nominal minimal, paling kecil Rp5 juta"><input v-model="pendSatuNama" type="checkbox" :disabled="!pakaiMinimal" :aria-label="`${J.nama} nama sama ikut walau di bawah minimal`"> Nama sama ikut</label>
       </fieldset>
-      <p class="small muted">Total {{ J.kecil }} dan sampel hanya untuk info (hasil tetap tampil semua). Minimal dan bulat menyaring transaksi yang boleh dipakai: {{ J.kecil }} {{ trxPakai.length }} dari {{ trx.length }}, HPP {{ trxHpp.length }} dari {{ trxHppSemua.length }} transaksi.</p>
+      <p class="small muted">Total {{ J.kecil }} dan sampel hanya untuk info (hasil tetap tampil semua). Minimal dan bulat menyaring transaksi yang boleh dipakai: {{ J.kecil }} {{ trxPakai.length }} dari {{ trx.length }} transaksi.</p>
       <div class="grid">
         <label v-for="[k, nama] in ATURAN" :key="k">{{ nama }} <input v-model.number="aturan[k]" type="number" min="0" :step="1"></label>
       </div>
@@ -653,10 +653,10 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
 
     <div v-if="versi === 'rekap' && hasilGabung.length" class="kartu">
       <div class="baris">
-        <b>4. Hasil: {{ cocok.length }} cocok dari {{ hasilGabung.length }} keberangkatan</b>
+        <b>4. Hasil {{ J.nama }}: {{ cocok.length }} cocok dari {{ hasilGabung.length }} keberangkatan</b>
         <span class="aksi">
-          <button type="button" class="utama" :disabled="!cocok.length" @click="keInvoice">Kirim ke Invoice →</button>
-          <button type="button" class="kedua" @click="unduh">Unduh Excel</button>
+          <button v-if="jenis === 'pendapatan'" type="button" class="utama" :disabled="!cocok.length" @click="keInvoice">Kirim ke Invoice →</button>
+          <button type="button" class="kedua" @click="unduh">Unduh Excel {{ J.nama }}</button>
         </span>
       </div>
       <p v-if="cekTotal" :class="['info', cekTotal.lebih ? 'lebih' : 'ok']">{{ pesanPendapatan(cekTotal, jenis) }}</p>
@@ -672,8 +672,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
       <div class="tbl">
         <table>
           <thead><tr><th></th><th>Keberangkatan</th><th class="rp">Pax</th><th class="rp">Harga/pax</th><th class="rp">Target</th>
-            <th v-for="b in banks" :key="b" class="rp">{{ b }}</th><th class="rp">Terkumpul</th><th class="rp">Diskon</th><th>Status</th>
-            <template v-if="adaHppGabung"><th class="rp">HPP</th><th class="rp">HPP/pax</th><th class="rp">Selisih/pax</th></template></tr></thead>
+            <th v-for="b in banks" :key="b" class="rp">{{ b }}</th><th class="rp">Terkumpul</th><th class="rp">Diskon</th><th>Status</th></tr></thead>
           <tbody>
             <template v-for="h in hasilGabung" :key="h.tgl">
               <tr :class="{ mati: h.status === 'dilewati' }">
@@ -686,23 +685,13 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
                 <td class="rp">{{ h.terkumpul ? rupiah(h.terkumpul) : '' }}</td>
                 <td class="rp">{{ h.status === 'cocok' ? rupiah(h.diskon) : '' }}</td>
                 <td><span :class="['st', h.status]">{{ STATUS[h.status] }}</span> <span class="small" :class="h.catatan ? 'err' : 'muted'">{{ keteranganStatus(h, aturan.hargaMin) }}</span></td>
-                <template v-if="adaHppGabung">
-                  <template v-if="h.hpp?.status === 'cocok' || h.hpp?.status === 'longgar'">
-                    <td class="rp">{{ rupiah(h.hpp.total) }}<div v-if="h.hpp.status === 'longgar'" class="small muted">{{ keteranganHpp(h) }}</div></td><td class="rp">{{ rupiah(Math.round(h.hpp.perPax)) }}</td><td class="rp">{{ rupiah(Math.round((h.terkumpul - h.hpp.total) / h.pax)) }}</td>
-                  </template>
-                  <td v-else-if="h.hpp" colspan="3"><span class="st kurang">HPP TIDAK CUKUP</span> <span class="small muted">{{ keteranganHpp(h) }}</span></td>
-                  <td v-else colspan="3"></td>
-                </template>
               </tr>
               <tr v-if="buka === h.tgl" class="rinci">
                 <td></td>
-                <td :colspan="7 + banks.length + (adaHppGabung ? 3 : 0)">
+                <td :colspan="7 + banks.length">
                   <table>
                     <tbody>
-                      <tr v-if="h.hpp?.rows.length"><td colspan="4" class="small"><b>Pendapatan</b></td></tr>
                       <tr v-for="r in h.rows" :key="r.id"><td class="nw">{{ r.tgl }}</td><td class="nw">{{ r.bank }}</td><td class="small">{{ r.ket }}</td><td class="rp">{{ rupiah(r.nominal) }}</td></tr>
-                      <tr v-if="h.hpp?.rows.length"><td colspan="4" class="small"><b>HPP</b></td></tr>
-                      <tr v-for="(r, j) in h.hpp?.rows || []" :key="'h' + j"><td class="nw">{{ r.tgl }}</td><td class="nw">{{ r.bank }}</td><td class="small">{{ r.ket }}</td><td class="rp">{{ rupiah(r.nominal) }}</td></tr>
                     </tbody>
                   </table>
                 </td>
