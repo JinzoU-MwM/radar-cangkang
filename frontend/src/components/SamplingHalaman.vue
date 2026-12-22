@@ -11,7 +11,7 @@ const SamplingInvoice = defineAsyncComponent(() => import('./SamplingInvoice.vue
 const SamplingGabung = defineAsyncComponent(() => import('./SamplingGabung.vue'))
 
 const TAB = [{ k: 'rk', nama: 'Rekening Koran' }, { k: 'gabung', nama: 'Pendapatan & HPP' }, { k: 'invoice', nama: 'Invoice' }]
-const tab = ref('rk')
+const tab = ref('rk'), subGabung = ref('pendapatan')
 // Hasil sampling tab Rekening Koran, dipakai tab Invoice dan Pendapatan.
 const hasil = ref(null)
 // Invoice kiriman tab Pendapatan (tombol Kirim), dimuat ke sumber "Dari pendapatan" tab Invoice.
@@ -20,25 +20,27 @@ const kiriman = ref(null)
 const invoiceGabung = ref([])
 // Mutasi pendapatan yang dipakai tab Pendapatan, untuk kroscek pembayaran invoice ke rekening koran.
 const mutasi = ref([])
+// Rekap keberangkatan dari sub-tab Pendapatan, bisa disalin satu klik di sub-tab HPP.
+const rekapPendapatan = ref([]), hppCocok = ref(0)
 // Jumlah invoice yang siap diunduh di tab Invoice (sumber apa pun selain isian manual kosong).
 const nInvoice = ref(0)
-const rRk = ref(null), rGabung = ref(null), rInvoice = ref(null)
+const rRk = ref(null), rGabung = ref(null), rHpp = ref(null), rInvoice = ref(null)
 // Tombol "Buat otomatis" di tab Rekening Koran: pindah ke tab Pendapatan & HPP lalu jalankan versi 2 dari HPP.
 // Komponen tab itu dimuat async, jadi ditunggu sebentar sampai siap.
 async function buatOtomatis() {
-  tab.value = 'gabung'
+  tab.value = 'gabung'; subGabung.value = 'pendapatan'
   for (let i = 0; i < 50 && !rGabung.value?.otomatis; i++) await new Promise(r => setTimeout(r, 100))
   rGabung.value?.otomatis()
 }
-// Unduh semua dokumen: satu ZIP berisi Excel Rekening Koran, Excel Hasil Pendapatan, dan PDF Invoice. Tahap yang tidak
-// dihitung di halaman ini memakai Excel yang diunggah di tahap berikutnya (mis. Rekening Koran diunggah di tab Pendapatan).
+// Unduh semua dokumen: satu ZIP berisi Excel Rekening Koran, Excel Pendapatan, Excel HPP, dan PDF Invoice. Tahap yang
+// tidak dihitung di halaman ini memakai Excel yang diunggah di tahap berikutnya.
 const namaPt = ref(''), sibukZip = ref(false), errZip = ref(''), isiZip = ref([])
 const namaBerkas = j => `${namaPt.value.trim().replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Sampling'} - ${j}`
 async function kumpulkan() {
-  const g = rGabung.value?.dokumen?.() || {}, inv = (await rInvoice.value?.dokumen?.()) || {}
-  const rk = rRk.value?.dokumen?.() || (g.unggahan ? new Uint8Array(await g.unggahan.arrayBuffer()) : null)
+  const g = rGabung.value?.dokumen?.() || {}, h = rHpp.value?.dokumen?.() || {}, inv = (await rInvoice.value?.dokumen?.()) || {}
+  const rk = rRk.value?.dokumen?.() || (g.unggahan ? new Uint8Array(await g.unggahan.arrayBuffer()) : h.unggahan ? new Uint8Array(await h.unggahan.arrayBuffer()) : null)
   const pend = g.hasil || (inv.unggahan ? new Uint8Array(await inv.unggahan.arrayBuffer()) : null)
-  return [['Rekening Koran.xlsx', rk], ['Pendapatan & HPP.xlsx', pend], ['Invoice.pdf', inv.pdf]].map(([j, d]) => ({ nama: namaBerkas(j), data: d ? new Uint8Array(d) : null }))
+  return [['Rekening Koran.xlsx', rk], ['Pendapatan.xlsx', pend], ['HPP.xlsx', h.hasil || null], ['Invoice.pdf', inv.pdf]].map(([j, d]) => ({ nama: namaBerkas(j), data: d ? new Uint8Array(d) : null }))
 }
 async function periksaZip() { try { isiZip.value = await kumpulkan() } catch { isiZip.value = [] } }
 async function unduhSemua() {
@@ -85,14 +87,21 @@ const selesai = k => (k === 'rk' ? nHasil.value > 0 : k === 'gabung' ? invoiceGa
       </button>
     </div>
     <SamplingRekening ref="rRk" v-show="tab === 'rk'" :nama-pt="namaPt" @hasil="hasil = $event" @ringkas="ringkasRk = $event" @lanjut="tab = 'gabung'" @otomatis="buatOtomatis" @nama-pt="namaPt = $event" />
-    <SamplingGabung ref="rGabung" v-show="tab === 'gabung'" nama="Pendapatan" :nama-pt="namaPt" :hasil="hasil" @ke-invoice="keInvoice" @invoice="invoiceGabung = $event" @mutasi="mutasi = $event" @rekening-asli="keRekening" />
+    <div v-show="tab === 'gabung'" class="gabung-wrap">
+      <div class="subtabs" role="tablist" aria-label="Filter Pendapatan atau HPP">
+        <button type="button" role="tab" :aria-selected="String(subGabung === 'pendapatan')" :class="{ on: subGabung === 'pendapatan' }" @click="subGabung = 'pendapatan'">Pendapatan<span v-if="invoiceGabung.length" class="badge">{{ invoiceGabung.length }} cocok</span></button>
+        <button type="button" role="tab" :aria-selected="String(subGabung === 'hpp')" :class="{ on: subGabung === 'hpp' }" @click="subGabung = 'hpp'">HPP<span v-if="hppCocok" class="badge">{{ hppCocok }} cocok</span></button>
+      </div>
+      <SamplingGabung ref="rGabung" v-show="subGabung === 'pendapatan'" nama="Pendapatan" :nama-pt="namaPt" :hasil="hasil" @ke-invoice="keInvoice" @invoice="invoiceGabung = $event" @mutasi="mutasi = $event" @rekening-asli="keRekening" @rekap="rekapPendapatan = $event" />
+      <SamplingGabung ref="rHpp" v-show="subGabung === 'hpp'" nama="HPP" :nama-pt="namaPt" :hasil="hasil" :rekap-sumber="rekapPendapatan" @rekening-asli="keRekening" @cocok="hppCocok = $event" />
+    </div>
     <SamplingInvoice ref="rInvoice" v-show="tab === 'invoice'" :nama-pt="namaPt" :hasil="hasil" :kiriman="kiriman" :dari-gabung="invoiceGabung" :mutasi="mutasi" @jumlah="nInvoice = $event" @lanjut="bukaUnduh" />
     <section v-show="tab === 'unduh'" class="kartu-unduh">
       <b>Unduh semua dokumen</b>
-      <p class="small">Satu berkas ZIP berisi hasil ketiga tahap. Dibuat di browser ini, tidak dikirim ke server.</p>
+      <p class="small">Satu berkas ZIP berisi hasil tiap tahap. Dibuat di browser ini, tidak dikirim ke server.</p>
       <label class="nama">Nama perusahaan (untuk nama berkas) <input v-model="namaPt" placeholder="mis. PT Contoh Abadi" @change="periksaZip"></label>
       <ul>
-        <li v-for="(x, i) in isiZip" :key="i" :class="x.data ? 'ada' : 'belum'">{{ x.data ? '✓' : '–' }} {{ x.nama }}<span v-if="!x.data" class="small"> · belum ada (isi tahap {{ i + 1 }})</span></li>
+        <li v-for="(x, i) in isiZip" :key="i" :class="x.data ? 'ada' : 'belum'">{{ x.data ? '✓' : '–' }} {{ x.nama }}<span v-if="!x.data" class="small"> · belum ada</span></li>
       </ul>
       <div class="aksi">
         <button type="button" class="utama" :disabled="sibukZip || !isiZip.some(x => x.data)" @click="unduhSemua">{{ sibukZip ? 'Menyiapkan…' : 'Unduh semua (ZIP)' }}</button>
@@ -115,6 +124,11 @@ const selesai = k => (k === 'rk' ? nHasil.value > 0 : k === 'gabung' ? invoiceGa
 .tabs .panah{color:var(--ink-2)}
 .tabs button.unduh{border-style:dashed;border-color:var(--accent);color:var(--accent)}
 .tabs button.unduh.on{color:var(--accent-ink);border-style:solid}
+.gabung-wrap{display:grid;gap:12px}
+.subtabs{display:flex;gap:6px;align-items:center;border-bottom:1px solid var(--rule);padding-bottom:10px}
+.subtabs button{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--rule);background:var(--sheet);color:var(--ink-2);border-radius:8px;padding:6px 14px;cursor:pointer;font:600 13px var(--f-body)}
+.subtabs button.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.subtabs .badge{font:500 11px var(--f-body);opacity:.85}
 .kartu-unduh{display:grid;gap:10px;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:16px}
 .kartu-unduh p{margin:0}
 .kartu-unduh .nama{display:grid;gap:4px;max-width:420px;font-size:13px;font-weight:600}
