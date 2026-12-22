@@ -355,6 +355,8 @@ function urutPerNama(rows, kunci) {
   return [...rows].sort((a, b) => awal.get(kunci(a)) - awal.get(kunci(b)) || kunci(a).localeCompare(kunci(b)) || hariKe(a.tgl) - hariKe(b.tgl))
 }
 
+const hargaBaris = k => { const n = parseAngka(k?.harga); return n > 0 ? n : 0 }
+
 // Saran jamaah per keberangkatan rekap: dana periode = transaksi sesudah batas keberangkatan sebelumnya (yang pertama:
 // rentangHari ke belakang) sampai hariSebelum sebelum tanggal ini. Minimal = dana / harga tertinggi, maksimal =
 // dana / harga terendah (dibulatkan ke bawah). Urutan hasil sama dengan rekap; baris tanpa tanggal sah = null.
@@ -369,7 +371,8 @@ export function saranJamaah(trx, rekap, opsi = {}) {
     const masuk = (trx || []).filter(r => { const t = hariKe(r.tgl); return t > awal && t <= akhir })
     // Transfer dari rekening PT sendiri (cadangan) dicatat terpisah, tidak ikut dana.
     const dana = masuk.filter(r => !r.sendiri).reduce((s, r) => s + r.nominal, 0), sendiri = masuk.filter(r => r.sendiri).reduce((s, r) => s + r.nominal, 0)
-    hasil[i] = { dana, sendiri, dari: dariHari(awal + 1), sampai: dariHari(akhir), min: Math.floor(dana / o.hargaAwal), maks: Math.floor((dana + sendiri) / o.hargaMin) }
+    const hTetap = hargaBaris(rekap[i])
+    hasil[i] = { dana, sendiri, dari: dariHari(awal + 1), sampai: dariHari(akhir), min: Math.floor(dana / (hTetap || o.hargaAwal)), maks: Math.floor((dana + sendiri) / (hTetap || o.hargaMin)) }
     batasSebelum = Math.max(batasSebelum ?? -Infinity, akhir)
   }
   return hasil
@@ -464,6 +467,8 @@ export function gabungKeberangkatan(trx, rekapMentah, opsi = {}) {
     let cocok = null, pakaiSendiri = false
     const bulan = String(k.tgl).slice(3)
     const hindari = [...(hargaBulan.get(bulan) || []), ...(hargaSebelum ? [hargaSebelum] : [])]
+    const hargaTetap = hargaBaris(k)
+    const daftarHarga = hargaTetap ? [hargaTetap] : urutanHarga(o, { tgl: k.tgl, hindari })
     let pool, tersedia, unit, lanjut, utuh, satu, cara, banyak, tingkat
     // Transfer dari rekening PT sendiri (r.sendiri) hanya cadangan: dicoba bila tanpa itu tidak cocok, dan keberangkatan
     // yang memakainya diberi catatan (permintaan tim 17 Des 2026).
@@ -486,7 +491,7 @@ export function gabungKeberangkatan(trx, rekapMentah, opsi = {}) {
       tingkat = u => lanjut.has(u.id) ? 3 - u.rows.length / (banyak.get(u.id) || 1) : u.rows.length >= 2 ? 0 : 1
       // Pilihan urut nama berulang dicoba di semua harga dulu; bila tidak ada yang pas, baru pilihan mendekati biasa.
       for (const satukan of cara) for (const berulang of [true, false]) {
-        for (const harga of urutanHarga(o, { tgl: k.tgl, hindari })) {
+        for (const harga of daftarHarga) {
           // Diskon dasar pax x diskon per pax; sisa yang tidak tertutup transaksi (paling banyak sebesar diskon dasar,
           // atau 0,5% target bila diskon per pax 0) ikut jadi diskon.
           const target = pax * harga, dasarDiskon = pax * Math.max(0, Number(o.diskonPax) || 0)
@@ -531,13 +536,14 @@ export function gabungKeberangkatan(trx, rekapMentah, opsi = {}) {
       // jumlah pax terdekat di rentang harga yang berjumlah pas, dari transaksi yang sama.
       let saran = null
       if (!(Number(o.diskonPax) > 0)) {
+        const hAtas = hargaTetap || o.hargaAwal, hBawah = hargaTetap || o.hargaMin
         const kumpul = cara[cara.length - 1].flatMap(u => u.rows)
-        const j = jangkauan(kumpul, [1_000_000, 500_000, 100_000, 50_000, 10_000, 1_000], pax * o.hargaAwal, (a, b) => b.nominal - a.nominal || hariKe(a.tgl) - hariKe(b.tgl), true)
+        const j = jangkauan(kumpul, [1_000_000, 500_000, 100_000, 50_000, 10_000, 1_000], pax * hAtas, (a, b) => b.nominal - a.nominal || hariKe(a.tgl) - hariKe(b.tgl), true)
         const langkah = o.langkah || 500_000
         let harga = 0
-        for (let x = o.hargaMin - langkah; x >= Math.max(langkah, o.hargaMin - 10_000_000); x -= langkah) if (j.ada(pax * x)) { harga = x; break }
+        for (let x = hBawah - langkah; x >= Math.max(langkah, hBawah - 10_000_000); x -= langkah) if (j.ada(pax * x)) { harga = x; break }
         let paxSaran = 0, hargaPax = 0
-        for (let p = pax - 1; p >= 1 && !paxSaran; p--) for (let x = o.hargaAwal; x >= o.hargaMin; x -= langkah) if (j.ada(p * x)) { paxSaran = p; hargaPax = x; break }
+        for (let p = pax - 1; p >= 1 && !paxSaran; p--) for (let x = hAtas; x >= hBawah; x -= langkah) if (j.ada(p * x)) { paxSaran = p; hargaPax = x; break }
         if (harga || paxSaran) saran = { harga, pax: paxSaran, hargaPax }
       }
       hasil.push({ ...dasar, status: 'kurang', rows, perBank, terkumpul: ada, tersedia, rataPax: ada / pax, saran })
