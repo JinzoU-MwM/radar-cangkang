@@ -52,13 +52,14 @@ async function unggahExcel(e) {
   } catch (x) { err.value = x.message || String(x) } finally { memuat.value = '' }
 }
 
-// Rekap keberangkatan: tempel tabel, lalu bisa diubah (pakai, tanggal, jamaah) atau ditambah baris.
+// Rekap keberangkatan: tempel tabel, lalu bisa diubah (pakai, tanggal, jamaah, nominal/pax) atau ditambah baris.
 const teksRekap = ref(''), rekap = ref([])
 function bacaTeks() {
   const lama = Object.fromEntries(rekap.value.map(k => [k.tgl, k]))
-  rekap.value = bacaRekap(teksRekap.value).map(k => ({ ...k, pakai: lama[k.tgl]?.pakai ?? true }))
+  rekap.value = bacaRekap(teksRekap.value).map(k => ({ ...k, harga: lama[k.tgl]?.harga ?? '', pakai: lama[k.tgl]?.pakai ?? true }))
 }
-const tambahBaris = () => rekap.value.push({ tgl: '', pax: '', pakai: true })
+const tambahBaris = () => rekap.value.push({ tgl: '', pax: '', harga: '', pakai: true })
+function rapikanHarga(k) { const n = parseAngka(k.harga); k.harga = n > 0 ? n.toLocaleString('id-ID') : '' }
 // Tanpa dokumen rekap: keberangkatan disusun dari mutasi (cara versi 2), lalu tanggal dan jamaahnya mengisi tabel rekap
 // supaya bisa dicek dan diubah sebelum dihitung.
 function rekapDariMutasi() {
@@ -66,7 +67,7 @@ function rekapDariMutasi() {
     const inv = invoicePax(h)
     if (!inv.length) { errRekap.value = 'Belum ada keberangkatan yang bisa disusun dari mutasi ini.'; return }
     errRekap.value = ''
-    rekap.value = inv.map(v => ({ tgl: v.tanggal.split('-').reverse().join('/'), pax: v.pax, pakai: true }))
+    rekap.value = inv.map(v => ({ tgl: v.tanggal.split('-').reverse().join('/'), pax: v.pax, harga: '', pakai: true }))
     teksRekap.value = rekap.value.map((k, i) => `${i + 1}  ${k.tgl}  ${k.pax}`).join('\n')
     namaRekap.value = 'Disusun dari mutasi'
   })
@@ -235,6 +236,12 @@ pantauSaran(() => rekap.value, () => saran.value, bisaPax)
 const hasilGabung = computed(() => trxPakai.value.length && rekap.value.length
   ? cocokkanHpp(gabungKeberangkatan(trxPakai.value, rekap.value.filter(k => k.tgl && Number(k.pax) > 0), aturanPakai.value), trxHpp.value, { ...PAX, rentangHari: aturanPakai.value.rentangHari, hariSebelum: aturanPakai.value.hariSebelum })
   : [])
+const hargaHasil = computed(() => new Map(hasilGabung.value.filter(h => h.harga > 0).map(h => [h.tgl, h.harga])))
+const contohHarga = k => {
+  const t = String(k.tgl || '').trim().replace(/^(\d)\//, '0$1/').replace(/\/(\d)\//, '/0$1/')
+  const h = hargaHasil.value.get(t) || hargaHasil.value.get(String(k.tgl || '').trim())
+  return h ? h.toLocaleString('id-ID') : 'otomatis'
+}
 const adaHppGabung = computed(() => hasilGabung.value.some(h => h.hpp))
 const warna = computed(() => warnaKeberangkatan(hasilGabung.value))
 const warnaCss = h => { const i = warna.value.get(h.tgl); return i == null ? null : { background: '#' + WARNA_XL[i % WARNA_XL.length].slice(2) } }
@@ -569,12 +576,13 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
       </label>
       <div v-if="rekap.length" class="tbl pendek">
         <table>
-          <thead><tr><th>Pakai</th><th>Keberangkatan</th><th>Jamaah</th><th>Saran jamaah</th></tr></thead>
+          <thead><tr><th>Pakai</th><th>Keberangkatan</th><th>Jamaah</th><th>Nominal/pax</th><th>Saran jamaah</th></tr></thead>
           <tbody>
             <tr v-for="(k, i) in rekap" :key="i" :class="{ mati: !k.pakai, ragu: !(Number(k.pax) > 0) }">
               <td><input v-model="k.pakai" type="checkbox" aria-label="Pakai keberangkatan ini"></td>
               <td><input v-model="k.tgl" placeholder="dd/mm/yyyy" class="sedang" aria-label="Tanggal keberangkatan"></td>
               <td><input v-model.number="k.pax" type="number" min="1" class="kecil" :class="{ luar: luarSaran(i) }" aria-label="Jumlah jamaah"></td>
+              <td><input v-model="k.harga" inputmode="numeric" class="nominal angka" :placeholder="contohHarga(k)" aria-label="Nominal per pax" @blur="rapikanHarga(k)"></td>
               <td class="small" :class="luarSaran(i) ? 'err' : 'muted'">
                 <template v-if="saran[i]">
                   <template v-if="bisaPax[i] === undefined">menghitung…</template>
@@ -590,7 +598,7 @@ function keInvoice() { emit('ke-invoice', daftarInvoice.value) }
         <button type="button" class="link" @click="tambahBaris">+ baris keberangkatan</button>
         <span v-if="rekap.length" class="small muted">{{ rekap.length }} keberangkatan, {{ totalPax }} jamaah dipakai. Hapus centang untuk keberangkatan yang tidak dimasukkan (mis. dua tanggal berdekatan).</span>
       </div>
-      <p v-if="rekap.length" class="small muted">Saran jamaah: jumlah jamaah yang benar-benar cocok (dicoba dengan pencocokan yang sama, keberangkatan lain tetap seperti diisi). Dana = {{ J.kecil }} di periode itu, sesudah batas keberangkatan sebelumnya sampai {{ aturan.hariSebelum }} hari sebelum berangkat. Angka di luar saran ditandai merah; ubah satu baris dapat mengubah saran baris sesudahnya.</p>
+      <p v-if="rekap.length" class="small muted">Nominal/pax opsional: kosong = otomatis ikut rentang harga di bagian 3 (isian abu-abu menampilkan harga hasil pencocokan); bila diisi, keberangkatan itu memakai nominal tersebut. Saran jamaah: jumlah jamaah yang benar-benar cocok (dicoba dengan pencocokan yang sama, keberangkatan lain tetap seperti diisi). Dana = {{ J.kecil }} di periode itu, sesudah batas keberangkatan sebelumnya sampai {{ aturan.hariSebelum }} hari sebelum berangkat. Angka di luar saran ditandai merah; ubah satu baris dapat mengubah saran baris sesudahnya.</p>
       <div>
       </div>
     </div>
@@ -731,6 +739,7 @@ th{position:sticky;top:0;background:var(--sheet);color:var(--ink-2);font-weight:
 .rp{text-align:right;font-family:var(--f-data);white-space:nowrap}
 .nw{white-space:nowrap}
 input.sedang{width:120px}
+input.nominal{width:130px}
 input.kecil{width:80px}
 tr.mati{opacity:.45}
 tr.ragu input.kecil{border-color:var(--strong)}

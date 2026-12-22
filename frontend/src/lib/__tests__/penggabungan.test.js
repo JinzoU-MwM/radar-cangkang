@@ -708,3 +708,30 @@ describe('nomor urut di depan nama (18 Des 2026)', () => {
     expect(samaNama({ nama: '7 ELEVEN' }, { nama: 'ELEVEN' })).toBe(true)
   })
 })
+
+describe('nominal per pax per baris rekap', () => {
+  it('baris dengan harga tetap memakai nominal itu saja; saranJamaah dan paxCocok ikut menyesuaikan', async () => {
+    const { saranJamaah, paxCocok } = await import('../penggabungan.js')
+    const jt = 1_000_000
+    const trx = [
+      { id: 1, tgl: '05/01/2025', bank: 'BRI', ket: 'A', nominal: 30 * jt },
+      { id: 2, tgl: '06/01/2025', bank: 'BRI', ket: 'B', nominal: 30 * jt },
+      { id: 3, tgl: '07/01/2025', bank: 'BRI', ket: 'C', nominal: 30 * jt },
+      { id: 4, tgl: '01/02/2025', bank: 'BRI', ket: 'D', nominal: 35 * jt },
+      { id: 5, tgl: '02/02/2025', bank: 'BRI', ket: 'E', nominal: 35 * jt },
+    ]
+    const o = { hargaAwal: 35 * jt, langkah: 0.5 * jt, hargaMin: 29 * jt, hariSebelum: 7, rentangHari: 365, diskonPax: 0 }
+    // Baris pertama dikunci ke 30.000.000/pax (string berformat titik), baris kedua kosong (otomatis 35 jt).
+    const rekap = [{ tgl: '20/01/2025', pax: 3, harga: '30.000.000', pakai: true }, { tgl: '20/02/2025', pax: 2, harga: '', pakai: true }]
+    const h = gabungKeberangkatan(trx, rekap, o)
+    expect(h[0]).toMatchObject({ status: 'cocok', harga: 30 * jt, terkumpul: 90 * jt })
+    expect(h[1]).toMatchObject({ status: 'cocok', harga: 35 * jt, terkumpul: 70 * jt })
+    // Bila dikunci ke 32 jt padahal transaksi kelipatan 30 jt (tanpa diskon), harus TIDAK CUKUP (tidak turun ke 30 jt).
+    const gagal = gabungKeberangkatan(trx, [{ tgl: '20/01/2025', pax: 3, harga: 32 * jt, pakai: true }], o)
+    expect(gagal[0].status).toBe('kurang')
+    // saranJamaah dan paxCocok memakai nominal tetap baris itu.
+    const s = saranJamaah(trx, rekap, o)
+    expect(s[0]).toMatchObject({ min: 3, maks: 3 })
+    expect(paxCocok(trx, rekap, o, 0, s[0])).toEqual([1, 2, 3])
+  })
+})
