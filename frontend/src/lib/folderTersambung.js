@@ -31,6 +31,10 @@ export const teksPembaruan = r => {
   return bagian.length ? bagian.join(', ') : 'tidak ada berkas baru atau berubah'
 }
 
+// Versi pembaca rekening koran: naikkan saat ada perbaikan besar OCR/parser supaya berkas PERIKSA tersimpan otomatis
+// dibaca ulang ketika PT dibuka lagi.
+export const VERSI_BACA = 2
+
 // Data berkas yang disimpan: hasil baca dan koreksi pengguna (bank, rekening, baris yang dibetulkan), tanpa File.
 const SIMPAN = ['nama', 'jalur', 'kunci', 'folder', 'ukuran', 'ubah', 'bank', 'rekening', 'jumlah', 'trx', 'info', 'ocr', 'koreksi', 'catatan', 'galat', 'terkunci']
 export const dataSimpan = b => JSON.parse(JSON.stringify(Object.fromEntries(SIMPAN.map(k => [k, b[k] ?? null]))))
@@ -56,6 +60,9 @@ export async function isiFolder(folder, terima) {
 export const dukungFolder = () => typeof window !== 'undefined' && 'showDirectoryPicker' in window
 
 // Izin baca folder: Chrome meminta ulang sekali setelah browser dibuka lagi (harus dari klik pengguna).
+export async function izinSudahAda(handle) {
+  return (await handle?.queryPermission?.({ mode: 'read' })) === 'granted'
+}
 export async function izinBaca(handle) {
   const o = { mode: 'read' }
   if ((await handle.queryPermission?.(o)) === 'granted') return true
