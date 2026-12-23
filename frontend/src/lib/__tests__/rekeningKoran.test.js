@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { parseAngka, bacaTanggal, deteksiBank, tebakTahun, trxDariBaris, trxDariTabel, bacaCsv, namaDariKet,
   saringSampling, notepadSampling, susunBaris, bankDiKet, kategoriHpp, pilihTarget, urutkan, kopTeks,
   bacaRekening, periksaRekening, ringkasPeriksa, alasanBuang, rincianBuang, buangGanda, bulanKosong, namaBulan, remarkSingkat, barisExcel, berkasXlsx,
-  namaPihak, kelompokNama, bagianTrx, kategoriBeban, pilihPerPos, nomorRekening, akunDari } from '../rekeningKoran.js'
+  namaPihak, kelompokNama, bagianTrx, kategoriBeban, pilihPerPos, nomorRekening, akunDari, susunKopra } from '../rekeningKoran.js'
+import { trxDariExcel } from '../penggabungan.js'
 import { unzipSync, strFromU8 } from 'fflate'
 
 // Aturan lama (bulat jutaan untuk keduanya) dipakai tes yang sudah ada.
@@ -802,5 +803,126 @@ describe('nama transfer masuk Mandiri', () => {
   it('nama di depan "014 Trf Inw", bukan bank pengirimnya', async () => {
     const { namaPihak } = await import('../rekeningKoran.js')
     expect(namaPihak('HERU SISWANTO - 014 Trf Inw CN BANK CENTRAL ASIA PEMBAYARAN DP UMROH')).toBe('HERU SISWANTO')
+  })
+})
+
+describe('nama pengirim/penerima BCA tidak terpotong', () => {
+  it('nama huruf besar di ujung dipakai utuh, berita transfer tidak ikut', () => {
+    expect(namaPihak('TRSF E-BANKING CR 0101/FTSCY/WS95031 biaya umroh BUDI SANTOSO MB')).toBe('BUDI SANTOSO MB')
+    expect(namaPihak('TRSF E-BANKING DB 0101/FTSCY/WS95031 tiket tgl 13 H AHMAD')).toBe('H AHMAD')
+    expect(namaPihak('TRSF E-BANKING CR 0101/FTSCY/WS95031 plunasan Andi SITI AMINAH')).toBe('SITI AMINAH')
+  })
+  it('kata satu huruf di nama huruf besar tetap ikut', () => {
+    expect(namaPihak('TRSF E-BANKING CR 0101/FTSCY/WS95031 ROHMAN H')).toBe('ROHMAN H')
+  })
+})
+
+describe('transaksi yang tidak dimasukkan (format BCA)', () => {
+  const t = ket => ({ ket, arah: 'K', nominal: 10_000_000, tgl: '05/03/2025' })
+  it('setoran via CDM = setoran tunai, setoran dari rekening lain = pindah buku', () => {
+    expect(alasanBuang(t('SETORAN VIA CDM 16/07 WSID:ZJ2C1 BUDI'))).toBe('setoran tunai')
+    expect(alasanBuang(t('SETORAN TUNAI SETOR 1234'))).toBe('setoran tunai')
+    expect(alasanBuang(t('SETORAN TRSF DR 1234567890 1234'))).toBe('pindah buku')
+    expect(alasanBuang(t('REFUND TIKET BUDI'))).toBe('refund')
+    expect(alasanBuang(t('TRSF E-BANKING CR pelunasan haji BUDI'))).toBe('haji')
+    expect(alasanBuang(t('TRSF E-BANKING CR dp umroh haji BUDI'))).not.toBe('haji')
+    expect(alasanBuang(t('TRSF E-BANKING CR masok 70 jutah umr oh haji BUDI'))).not.toBe('haji')
+    expect(alasanBuang(t('TRSF E-BANKING CR biaya umroh BUDI'))).not.toMatch(/setoran|pindah|refund|haji/)
+  })
+  it('Excel unggahan: baris setoran, pindah buku, refund, dan haji dibuang', () => {
+    const data = [['Tanggal', 'Remark', 'Credit'], ['01/03/2025', 'SETORAN TRSF DR 1234567890', 120_000_000], ['02/03/2025', 'SETORAN VIA CDM BUDI', 9_000_000],
+      ['03/03/2025', 'TRSF E-BANKING CR biaya umroh SITI', 30_000_000], ['04/03/2025', 'REFUND BUDI', 5_000_000], ['05/03/2025', 'BI-FAST CR pelunasan haji ANI', 50_000_000]]
+    expect(trxDariExcel([{ sheet: 'Pendapatan BCA', data }]).map(r => r.nominal)).toEqual([30_000_000])
+  })
+})
+
+describe('rekening koran BCA beberapa bulan dalam satu berkas', () => {
+  const baris = [
+    'REKENING TAHAPAN', 'PERIODE  :  JANUARI 2025',
+    '01/01  SALDO AWAL  1,000,000.00',
+    '02/01  BI-FAST CR BIF TRANSFER DR  500,000.00',
+    '03/01  TRSF E-BANKING DB  100,000.00  DB', '03/01  TARIKAN ATM 03/01  50,000.00  DB',
+    '04/01  BYR VIA E-BANKING  10,000.00  DB', '04/01  TRANSAKSI DEBIT QR  20,000.00  DB',
+    '05/01  SETORAN TUNAI  200,000.00  1,520,000.00',
+    'SALDO AWAL  :  1,000,000.00', 'MUTASI CR  :  700,000.00  2', 'MUTASI DB  :  180,000.00  4', 'SALDO AKHIR  :  1,520,000.00',
+    'PERIODE  :  FEBRUARI 2025',
+    '01/02  SALDO AWAL  1,520,000.00',
+    '02/02  TRSF E-BANKING DB  300,000.00  DB', '03/02  KR OTOMATIS  80,000.00  1,300,000.00',
+    'SALDO AWAL  :  1,520,000.00', 'MUTASI CR  :  80,000.00  1', 'MUTASI DB  :  300,000.00  1', 'SALDO AKHIR  :  1,300,000.00',
+  ]
+  it('kredit tanpa tanda terbaca, ringkasan bulan dijumlah, saldo akhir dari bulan terakhir', () => {
+    const { trx, info } = bacaRekening(baris, { tahun: 2025 })
+    expect(trx.filter(t => t.arah === 'K').map(t => t.nominal)).toEqual([500000, 200000, 80000])
+    expect(info).toMatchObject({ saldoAwal: 1000000, saldoAkhir: 1300000, totalK: 780000, totalD: 480000 })
+    expect(periksaRekening(trx, info).status).toBe('cocok')
+  })
+  it('kop "REKENING TAHAPAN" dikenali sebagai BCA', () => {
+    expect(deteksiBank('REKENING TAHAPAN\nKCU BANGKALAN')).toBe('BCA')
+  })
+})
+
+describe('kop berkolom (label di atas angka)', () => {
+  const baris = [
+    'Period  Currency  Branch',
+    '01 Jan 2025 - 28 Feb 2025  IDR  CABANG CONTOH',
+    'Opening Balance  No. of Debit  Total Amount Debited',
+    '1,000,000.00  1  250,000.00',
+    'Closing Balance  No. of Credit  Total Amount Credited',
+    '1,250,000.00  1  500,000.00',
+    'Posting Date  Remark  Reference No.  Debit  Credit  Balance',
+    '05 Jan 2025,  TRANSFER MASUK  -  0.00  500,000.00  1,500,000.00',
+    '10 Feb 2025,  BIAYA CONTOH  -  250,000.00  0.00  1,250,000.00',
+  ]
+  it('saldo, total, dan periode terbaca; baris periode bukan transaksi', () => {
+    const r = bacaRekening(baris)
+    expect(r.info).toMatchObject({ saldoAwal: 1_000_000, saldoAkhir: 1_250_000, totalD: 250_000, totalK: 500_000, dari: '01/01/2025', sampai: '28/02/2025' })
+    expect(r.trx.map(t => [t.tgl, t.nominal, t.arah])).toEqual([['05/01/2025', 500_000, 'K'], ['10/02/2025', 250_000, 'D']])
+    expect(periksaRekening(r.trx, r.info).status).toBe('cocok')
+  })
+})
+
+describe('Kopra Mandiri: sel keterangan berlapis', () => {
+  const it_ = (str, x, y, page = 1) => ({ str, x, y, w: 10, h: 8, page })
+  const items = [
+    it_('Posting Date', 34, 300), it_('Remark', 119, 300), it_('Balance', 524, 300),
+    it_('06 Mar 2025,', 34, 266), it_('19:09:35', 34, 257),
+    it_('MCM InhouseTrf KE', 119, 266), it_('BUDI CONTOH Transfer', 119, 256), it_('Fee', 119, 247), it_('202503061906957418991', 119, 238),
+    it_('-', 239, 262), it_('100,000.00', 330, 262), it_('0.00', 460, 262), it_('900,000.00', 524, 262),
+    it_('Catatan bebas', 119, 197), it_('MCM InhouseTrf DARI', 119, 187),
+    it_('07 Mar 2025,', 34, 179), it_('21:30:31', 34, 169), it_('PT ALFA CONTOH', 119, 178), it_('Transfer Fee', 119, 169),
+    it_('0.00', 370, 174), it_('50,000.00', 436, 174), it_('950,000.00', 524, 174),
+    it_('For further questions, visit Kopra by Mandiri Help Center: koprabymandiri.com/help', 187, 38),
+  ]
+  it('satu baris per transaksi, nama tidak tertukar', () => {
+    const r = bacaRekening(susunBaris(susunKopra(items), 2.5))
+    expect(r.trx.map(t => [t.tgl, t.nominal, t.arah, namaPihak(t.ket)])).toEqual([
+      ['06/03/2025', 100_000, 'D', 'BUDI CONTOH'],
+      ['07/03/2025', 50_000, 'K', 'PT ALFA CONTOH'],
+    ])
+  })
+  it('kode sistem bukan nama; BIC/nama', () => {
+    expect(namaPihak('20250710BMRIIDJA010O9 930792938 99102 -')).toBe('(tanpa nama)')
+    expect(namaPihak('930792938 - 10:24:05 CENAIDJA/BUDI CONTOH 202507101020500350991')).toBe('BUDI CONTOH')
+  })
+})
+
+describe('saldo tercetak salah baca', () => {
+  const info = { saldoAwal: 1_570_007_500, saldoAkhir: 1_571_107_500 }
+  const trx = () => [
+    { tgl: '09/07/2025', nominal: 1_200_000, arah: 'K', saldo: 1_525_682 },
+    { tgl: '10/07/2025', nominal: 100_000, arah: 'D', saldo: 1_571_107_500 },
+  ]
+  it('dibetulkan bila baris sesudahnya nyambung', () => {
+    const t = trx(), p = periksaRekening(t, info)
+    expect(p.status).toBe('cocok')
+    expect(p.salahBaca).toBe(1)
+    expect(t[0].saldo).toBe(1_571_207_500)
+    expect(t[0].saldoTerbaca).toBe(1_525_682)
+  })
+  it('tetap putus bila baris sesudahnya juga tidak nyambung (ada baris terlewat)', () => {
+    const t = trx(); t[1].saldo = 900
+    const p = periksaRekening(t, { saldoAwal: info.saldoAwal })
+    expect(p.putus.length).toBeGreaterThan(0)
+    expect(t[0].saldoTerbaca).toBeUndefined()
   })
 })
