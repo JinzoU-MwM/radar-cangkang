@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { bacaRekening, trxDariTabel, deteksiBank, periksaRekening, koreksiSaldo, saranSelisih } from '../rekeningKoran.js'
 import { tabelDariItems } from '../bacaKolom.js'
 import { perjelasGambar } from '../garisTabel.js'
+import { pilihHalaman } from '../bacaBerkas.js'
 
 describe('perbaikan baca rekening (BJB, Mandiri ekspor, BCA/BSI)', () => {
   it('trxDariTabel: kolom DB/CR tidak tertukar dengan kolom Debet dan menerima D/K serta C/D', () => {
@@ -132,5 +133,25 @@ describe('perbaikan baca rekening (BJB, Mandiri ekspor, BCA/BSI)', () => {
     expect(p[0]).toBe(255)
     expect(p[8]).toBeLessThan(80)
     expect(p[9]).toBe(0)
+  })
+
+  it('pilihHalaman: hanya membaca ulang halaman yang punya baris putus (tidak mengulang halaman bersih)', async () => {
+    const baris = (page, y, tgl, ket, nom, sal) => [
+      { str: tgl, x: 10, w: 50, y, h: 10, page },
+      { str: ket, x: 80, w: 80, y, h: 10, page },
+      { str: nom, x: 220, w: 60, y, h: 10, page },
+      { str: sal, x: 320, w: 60, y, h: 10, page },
+    ]
+    const dipanggil = []
+    const halaman = [
+      { dasar: [...baris(1, 200, '01/01/2025', 'SETORAN', '10,000,000.00 CR', '10,000,000.00'), ...baris(1, 180, '02/01/2025', 'SETORAN', '5,000,000.00 CR', '15,000,000.00')], bacaSel: async () => { dipanggil.push(1); return [] } },
+      { dasar: baris(2, 200, '03/01/2025', 'SETORAN', '5,000,000.00 CR', '20,000,000.00'), bacaSel: async () => { dipanggil.push(2); return [] } },
+      { dasar: baris(3, 200, '04/01/2025', 'SETORAN', '5,000,000.00 CR', '25,000,000.00'), bacaSel: async () => { dipanggil.push(3); return [] } },
+      // Halaman 4 putus: saldo 98.765.432 padahal seharusnya 30 juta (bukan sekadar salah baca 1-2 digit)
+      { dasar: baris(4, 200, '05/01/2025', 'SETORAN', '5,000,000.00 CR', '98,765,432.00'), bacaSel: async () => { dipanggil.push(4); return [] } },
+    ]
+    await pilihHalaman(halaman)
+    // Hanya halaman 3 (sebelum putus) dan 4 (putus) yang dibaca ulang; halaman 1 dan 2 dilewati.
+    expect(dipanggil.sort()).toEqual([3, 4])
   })
 })
