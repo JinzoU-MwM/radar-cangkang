@@ -113,6 +113,7 @@ export function susunInvoice(rows, { pola = 'INV/{n}/{bln}/{thn}', mulai = 1, ur
       harga: Math.round(subtotal / pax),
       subtotal,
       diskon,
+      diskonBerlebih: diskon > 0 && diskon > subtotal,
       total,
       bayar: g.rows.map(r => ({ tanggal: tanggalPendek(r.tgl), bank: namaBank(r.bank), nominal: r.nominal })),
       terbilang: terbilang(total),
@@ -143,6 +144,7 @@ export function invoiceManual(list, { pola = '{n}/RK/{bln}/{thn}', mulai = 1 } =
       harga,
       subtotal,
       diskon,
+      diskonBerlebih: diskon > 0 && diskon > subtotal,
       total,
       // Note pembayaran urut tanggal (baris tanpa tanggal di akhir, urutan isian dipertahankan).
       bayar: (x.bayar || []).filter(b => angka(b.nominal) > 0)

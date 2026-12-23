@@ -789,12 +789,18 @@ export function alasanHaji(sampel, target, haji) {
 // dibuang supaya tidak terhitung dua kali. Dalam satu berkas tidak disentuh (dua transaksi sama di hari yang sama
 // bisa sah). daftar: [{ nama, trx }] → { perBerkas: [trx unik per berkas], ganda: [{ ...t, berkas, sama }] }.
 // Buang transaksi ganda antar berkas (mis. dua file periode bertumpuk, atau cetakan dot-matrix dan ekspor tabel dari
-// rekening yang sama). Bila saldo terbaca, kecocokan akun + tanggal + nominal + saldo sudah cukup tanpa menuntut
-// keterangan persis sama (tahan perbedaan ejaan/OCR). Transaksi identik di dalam satu berkas tidak dibuang.
+// rekening yang sama). Bila saldo terbaca, kecocokan akun (nomor rekening hanya dari angkanya) + tanggal + nominal +
+// saldo sudah cukup tanpa menuntut keterangan persis sama (tahan perbedaan ejaan/OCR). Bila salah satu berkas tidak
+// mencetak sen (`.00`), saldo dibandingkan tanpa sen. Transaksi identik di dalam satu berkas tidak dibuang.
 export function buangGanda(daftar) {
-  const akun = b => akunDari({ bank: b.bank?.trim(), rekening: b.rekening?.trim() })
+  const akun = b => {
+    const bank = String(b.bank || '').trim().toUpperCase()
+    const rek = String(b.rekening || '').replace(/\D/g, '')
+    return [bank, rek].filter(Boolean).join(' ')
+  }
+  const tanpaSen = v => Math.abs(v - Math.trunc(v)) < 0.001
   const kunciKet = (b, t) => [akun(b), tglKunci(t.tgl), t.arah, t.nominal, t.saldo ?? '', String(t.ket || '').toUpperCase().replace(/\s+/g, ' ').trim()].join('|')
-  const kunciSaldo = (b, t) => (t.saldo != null ? [akun(b), tglKunci(t.tgl), t.nominal, Math.round(t.saldo * 100)].join('|') : null)
+  const kunciSaldo = (b, t) => (t.saldo != null ? [akun(b), tglKunci(t.tgl), Math.trunc(t.nominal), Math.trunc(t.saldo)].join('|') : null)
   const dilihat = new Map(), dilihatSaldo = new Map(), ganda = []
   // Berkas yang saldonya lebih banyak nyambung didahulukan supaya transaksi versi paling bersih yang dipertahankan.
   const indeks = (daftar || []).map((_, i) => i).sort((a, b) => ((daftar[b].periksa?.cocok || 0) - (daftar[a].periksa?.cocok || 0)) || (a - b))
@@ -806,16 +812,18 @@ export function buangGanda(daftar) {
       const k = kunciKet(b, t), ks = kunciSaldo(b, t)
       const asal = dilihat.get(k)
       const asalS = ks ? dilihatSaldo.get(ks) : null
-      const cocokS = asalS && asalS.berkas !== b.nama && (!t.arah || !asalS.arah || t.arah === asalS.arah)
+      const senCocok = asalS && (Math.round(asalS.saldo * 100) === Math.round(t.saldo * 100) || tanpaSen(asalS.saldo) || tanpaSen(t.saldo))
+      const nomCocok = asalS && (Math.round(asalS.nominal * 100) === Math.round(t.nominal * 100) || tanpaSen(asalS.nominal) || tanpaSen(t.nominal))
+      const cocokS = asalS && asalS.berkas !== b.nama && senCocok && nomCocok && (!t.arah || !asalS.arah || t.arah === asalS.arah)
       if ((asal != null && asal !== b.nama) || cocokS) {
         ganda.push({ ...t, berkas: b.nama, sama: asal != null && asal !== b.nama ? asal : asalS.berkas })
       } else {
         unik.push(t); milik.add(k)
-        if (ks && !milikSaldo.has(ks)) milikSaldo.set(ks, t.arah || '')
+        if (ks && !milikSaldo.has(ks)) milikSaldo.set(ks, { arah: t.arah || '', saldo: t.saldo, nominal: t.nominal })
       }
     }
     for (const k of milik) if (!dilihat.has(k)) dilihat.set(k, b.nama)
-    for (const [ks, arah] of milikSaldo) if (!dilihatSaldo.has(ks)) dilihatSaldo.set(ks, { berkas: b.nama, arah })
+    for (const [ks, info] of milikSaldo) if (!dilihatSaldo.has(ks)) dilihatSaldo.set(ks, { berkas: b.nama, ...info })
     perBerkas[idx] = unik
   }
   return { perBerkas, ganda }
@@ -1233,8 +1241,9 @@ export function periksaRekening(trx, info = {}) {
   // Baris yang ditambahkan dari selisih saldo tidak ada di scan: angkanya cocok, tapi dokumennya tidak lengkap.
   const ditambah = rows.filter(t => t.ditambah && !t.manual)
   const tahunAneh = rows.filter(t => tahunDari(t.tgl) > new Date().getFullYear()).length
-  const masalah = tahunAneh || putus.length || tanpaArah.length || cek.some(c => !c.ok) || lompat.some(l => !l.salahBaca) || ditambah.length
-  return { status: masalah ? 'periksa' : diuji || cek.length ? 'cocok' : 'tak-teruji', diuji, cocok, putus, tanpaArah, cek, lompat, ditambah, tahunAneh, totalK: K, totalD: D,
+  const tglAneh = rows.filter(t => tanggalMustahil(t.tgl)).map(t => t.tgl)
+  const masalah = tahunAneh || tglAneh.length || putus.length || tanpaArah.length || cek.some(c => !c.ok) || lompat.some(l => !l.salahBaca) || ditambah.length
+  return { status: masalah ? 'periksa' : diuji || cek.length ? 'cocok' : 'tak-teruji', diuji, cocok, putus, tanpaArah, cek, lompat, ditambah, tahunAneh, tglAneh, totalK: K, totalD: D,
     salahBaca: rows.filter(t => t.saldoTerbaca != null).length }
 }
 
@@ -1454,6 +1463,7 @@ export function butirPeriksa(p) {
     out.push({ teks: `${nama}: ${teks}`, ok: c.ok })
   }
   if (p.tahunAneh) out.push({ teks: `${p.tahunAneh} transaksi bertahun di masa depan (tahun salah baca; baca scan yang lebih jelas atau cek dokumen asli)`, ok: false })
+  if (p.tglAneh?.length) out.push({ teks: `${p.tglAneh.length} transaksi bertanggal mustahil (${[...new Set(p.tglAneh)].slice(0, 3).join(', ')}; kemungkinan salah baca OCR, cek dokumen asli)`, ok: false })
   if (p.tanpaArah.length) out.push({ teks: `${p.tanpaArah.length} transaksi arah tak terbaca`, ok: false })
   if (p.ditambah?.length) out.push({ teks: `${p.ditambah.length} baris tidak ada di scan (ditambahkan dari selisih saldo; cek dokumen asli)`, ok: false })
   for (const l of p.lompat || []) {
@@ -1514,6 +1524,14 @@ export function barisTerlewat(trx, info, p) {
 // Tahun di masa depan pasti salah baca (mis. 2026 terbaca 2028). Penggantinya tahun periode kop, atau tahun terbanyak di
 // berkas yang sama; bila keduanya tidak ada, tahun tidak ditebak (periksaRekening menandai PERIKSA).
 const tahunDari = t => (t?.length === 10 ? +t.slice(6) : null)
+// Tanggal kalender mustahil (mis. 31/02/2025, 29/02/2025, 31/04/2025): baris tetap disimpan tapi ditandai PERIKSA.
+export function tanggalMustahil(tgl) {
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(tgl || '').trim())
+  if (!m) return false
+  const [d, mo, y] = [+m[1], +m[2], +m[3]]
+  if (mo < 1 || mo > 12 || d < 1) return true
+  return d > new Date(y, mo, 0).getDate()
+}
 export function betulTahunMustahil(trx, info, kini = new Date().getFullYear()) {
   const wajar = y => y != null && y <= kini
   const hitung = new Map()

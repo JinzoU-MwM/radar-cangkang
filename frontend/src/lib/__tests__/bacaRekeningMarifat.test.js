@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { bacaRekening, trxDariTabel, deteksiBank, periksaRekening, koreksiSaldo, saranSelisih, saringPutusBesar, tebakTahun, parseAngka } from '../rekeningKoran.js'
+import { bacaRekening, trxDariTabel, deteksiBank, periksaRekening, butirPeriksa, koreksiSaldo, saranSelisih, saringPutusBesar, tebakTahun, parseAngka, tanggalMustahil } from '../rekeningKoran.js'
 import { invoiceManual } from '../invoice.js'
 import { tabelDariItems } from '../bacaKolom.js'
 import { perjelasGambar } from '../garisTabel.js'
@@ -203,5 +203,27 @@ describe('perbaikan baca rekening (BJB, Mandiri ekspor, BCA/BSI)', () => {
     expect(inv.diskon).toBe(50000)
     expect(inv.total).toBe(1200000)
     expect(inv.bayar[0].nominal).toBe(1200000)
+  })
+
+  it('tanggalMustahil & periksaRekening: 31/02/2025, 29/02/2025, 31/04/2025 ditandai PERIKSA tanpa membuang baris', () => {
+    expect(tanggalMustahil('31/02/2025')).toBe(true)
+    expect(tanggalMustahil('29/02/2025')).toBe(true)
+    expect(tanggalMustahil('29/02/2024')).toBe(false) // kabisat
+    expect(tanggalMustahil('31/04/2025')).toBe(true)
+    const trx = [
+      { tgl: '28/02/2025', ket: 'A', nominal: 1000000, arah: 'K', saldo: 1000000 },
+      { tgl: '29/02/2025', ket: 'B', nominal: 1000000, arah: 'K', saldo: 2000000 },
+    ]
+    const p = periksaRekening(trx, { saldoAwal: 0 })
+    expect(p.status).toBe('periksa')
+    expect(p.tglAneh).toEqual(['29/02/2025'])
+    expect(butirPeriksa(p).some(b => /mustahil/i.test(b.teks) && !b.ok)).toBe(true)
+  })
+
+  it('invoiceManual: diskon lebih besar dari subtotal menandai diskonBerlebih', () => {
+    const [inv] = invoiceManual([{ id: '1', kepada: 'A', tanggal: '2025-01-10', pax: 1, harga: '200', diskon: '500', bayar: [] }])
+    expect(inv.subtotal).toBe(200)
+    expect(inv.total).toBe(0)
+    expect(inv.diskonBerlebih).toBe(true)
   })
 })

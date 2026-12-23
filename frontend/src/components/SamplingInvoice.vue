@@ -604,7 +604,8 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
               <label>Harga satuan <input v-model="m.harga" inputmode="numeric" placeholder="33.250.000"></label>
               <label>Diskon <input v-model="m.diskon" inputmode="numeric" placeholder="0"></label>
             </div>
-            <p class="small">Sub total {{ rupiah(daftar[i]?.subtotal) }} · Total pembayaran <b>{{ rupiah(daftar[i]?.total) }}</b></p>
+            <p class="small">Sub total {{ rupiah(daftar[i]?.subtotal) }} · Total pembayaran <b>{{ rupiah(daftar[i]?.total) }}</b>
+              <span v-if="daftar[i]?.diskonBerlebih" class="err"> · Diskon melebihi subtotal (periksa isian diskon/harga)</span></p>
             <div class="note">
               <span class="small muted">Note pembayaran (boleh kosong)</span>
               <div v-for="(b, j) in m.bayar" :key="j" class="nbaris">
