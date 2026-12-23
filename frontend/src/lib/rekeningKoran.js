@@ -1418,6 +1418,18 @@ export function saranSelisih(t) {
   if (t.asal && Math.abs((t.asal.nominal || 0) - nominal) < 0.01 && t.asal.arah === arah) return null
   return { nominal, arah }
 }
+
+// Pisahkan baris saldo putus menjadi yang berpengaruh ke sampling (>= batas, bawaan Rp5 juta) dan baris kecil
+// (< batas untuk nominal, selisih, maupun saran nominalnya) agar baris biaya kecil otomatis dilewati saat pengecekan.
+export function saringPutusBesar(putus, batas = BATAS_SATU_NAMA) {
+  const besar = [], kecil = []
+  for (const t of putus || []) {
+    const saran = saranSelisih(t)?.nominal || 0
+    if ((t.nominal || 0) < batas && Math.abs(t.selisih || 0) < batas && saran < batas) kecil.push(t)
+    else besar.push(t)
+  }
+  return { besar, kecil }
+}
 // Butir pemeriksaan untuk daftar berkas: { teks, ok }.
 export function butirPeriksa(p) {
   if (!p) return []
