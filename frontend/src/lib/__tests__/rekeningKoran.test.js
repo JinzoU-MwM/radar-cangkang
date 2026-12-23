@@ -362,6 +362,15 @@ describe('kelengkapan: dibuang, ganda, bulan kosong', () => {
     expect(g.ganda).toHaveLength(2)
     expect(g.ganda[0]).toMatchObject({ berkas: 'dotmatrix.pdf', sama: 'full.pdf' })
   })
+  it('dua berkas bernama sama tetapi rekening berbeda dengan transaksi identik: keduanya tetap dihitung', () => {
+    const a = t('15/05/2025', 'SETORAN', 10e6, 'K', 50e6)
+    const g = buangGanda([
+      { nama: 'JANUARI - DESEMBER 2025.pdf', bank: 'BJB', rekening: '7040201680521', trx: [a] },
+      { nama: 'JANUARI - DESEMBER 2025.pdf', bank: 'BJB', rekening: '7040122683562', trx: [{ ...a }] },
+    ])
+    expect(g.perBerkas.map(x => x.length)).toEqual([1, 1])
+    expect(g.ganda).toHaveLength(0)
+  })
   it('bulan kosong dalam periode', () => {
     const trx = ['15/01/2025', '02/02/2025', '30/04/2025'].map(d => t(d, 'X', 1))
     expect(bulanKosong(trx, '2025-01-01', '2025-05-31')).toEqual(['2025-03', '2025-05'])
