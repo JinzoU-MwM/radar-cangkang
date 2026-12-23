@@ -34,7 +34,7 @@ const kunciKata = w => {
 // Kunci satu sel judul: DB/CR → tanda; kata debet/kredit di mana pun menang atas "Mutasi" ("Mutasi Debet" = debet);
 // selain itu kata pertama yang dikenali.
 function kunciJudul(teks) {
-  if (/^\W*(DB ?\/ ?CR|D ?\/ ?K|CR ?\/ ?DB|D ?\/ ?C|C ?\/ ?D|JENIS(?:\s+TRANS(?:AKSI)?)?)\W*$/i.test(String(teks).trim())) return 'tanda'
+  if (/^\W*(DB ?\/ ?CR|D ?\/ ?K|CR ?\/ ?DB|D ?\/ ?C|C ?\/ ?D|JENIS(?:\s+TRANS(?:AKSI)?)?|(?:TRANSACTION|TRX)(?:\s+TYPE)?|TYPE|TIPE)\W*$/i.test(String(teks).trim())) return 'tanda'
   if (/^\W*(NO|NOMOR|NO\.? ?URUT)\W*$/i.test(String(teks).trim())) return 'no'
   const k = String(teks).split(/[\s_]+/).map(kunciKata).filter(Boolean)
   return k.find(x => x === 'db' || x === 'cr') || k[0] || null
