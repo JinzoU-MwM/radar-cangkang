@@ -3,7 +3,7 @@
 // total), note pembayaran (transaksi rekening koran), sub total, diskon, total pembayaran, hormat kami.
 // Transaksi dari nama yang sama digabung jadi satu invoice. Nomor, tanggal, tagihan ke, keterangan, pax, dan diskon
 // bisa diubah pengguna; nominal pembayaran mengikuti transaksi rekening koran. Semua diproses di browser, tidak ada data yang dikirim ke server.
-import { namaPihak, remarkSingkat, kelompokNama } from './rekeningKoran.js'
+import { namaPihak, remarkSingkat, kelompokNama, parseAngka } from './rekeningKoran.js'
 
 const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember']
 const ROMAWI = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII']
@@ -125,7 +125,7 @@ export function susunInvoice(rows, { pola = 'INV/{n}/{bln}/{thn}', mulai = 1, ur
 // pembayaran = sub total - diskon. Note pembayaran hanya baris yang nominalnya diisi, urut tanggal. Nomor kosong → dari pola.
 // Invoice terbit saat pembayaran: bila ada note pembayaran bertanggal, tanggal invoice (dan bulan/tahun di nomor) =
 // tanggal pembayaran paling awal; tanpa itu, tanggal yang diisi.
-const angka = v => Math.max(0, Math.round(Number(String(v ?? '').replace(/[^\d-]/g, '')) || 0))
+const angka = v => Math.max(0, Math.round(parseAngka(v) || 0))
 export function invoiceManual(list, { pola = '{n}/RK/{bln}/{thn}', mulai = 1 } = {}) {
   return (list || []).map((x, i) => {
     const bayarTgl = (x.bayar || []).filter(b => angka(b.nominal) > 0).map(b => String(b.tanggal || '')).filter(t => /^\d{4}-\d{2}-\d{2}$/.test(t)).sort()
