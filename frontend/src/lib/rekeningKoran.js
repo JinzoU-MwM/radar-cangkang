@@ -1369,6 +1369,14 @@ function koreksiRantai(trx, info, hatiHati) {
     if (x.nominal > 0 && Math.abs(d) >= 1000 && (Math.abs(Math.abs(d) - x.nominal * 1000) < 1 || Math.abs(Math.abs(d) - x.nominal * 1e6) < 1)) {
       return { c: 1.5, nominal: Math.abs(d), arah: d > 0 ? 'K' : 'D' }
     }
+    // Nominal loncatan ekstrem akibat OCR (mis. 600 jt terbaca 200 miliar, atau 10.000.600 terpotong jadi 10):
+    // bila arah sesuai dengan tanda selisih saldo, perbaiki otomatis dari selisih saldo.
+    const arahSel = d > 0 ? 'K' : 'D'
+    if (x.nominal > 0 && Math.abs(d) >= 1000 && (!x.arah || x.arah === arahSel)) {
+      const meledak = x.nominal >= Math.abs(d) * 50
+      const terpotong = Math.abs(d) >= x.nominal * 500 && String(Math.trunc(Math.abs(d))).startsWith(String(Math.trunc(x.nominal)))
+      if (meledak || terpotong) return { c: 2, nominal: Math.abs(d), arah: arahSel }
+    }
     const b = Math.abs(d) >= 1 ? bedaNominal(x.nominal, d) : 99
     // Nominal sedikit lebih mahal diubah daripada saldo: saldo lebih panjang sehingga lebih sering salah baca.
     return b <= MAKS ? { c: b + 0.5, nominal: Math.abs(d), arah: d > 0 ? 'K' : 'D' } : { c: PUTUS }
@@ -1402,9 +1410,9 @@ function koreksiRantai(trx, info, hatiHati) {
     // dari baris sebelumnya dan hitung mundur dari baris berikutnya sama persis.
     // Hitung mundur boleh beda satu digit (saldo baris berikutnya sendiri salah baca).
     for (const s of maju) if (!calon.has(s) && mundur.some(m => Math.abs(m - s) < 1 || bedaDigit(m, s) <= 1)) calon.set(s, 3)
-    // Saldo terbaca jelas rusak (jumlah digit beda jauh dari hitung maju): hitung maju dicoba; baris berikutnya yang
+    // Saldo terbaca jelas rusak (jumlah digit beda jauh dari hitung maju atau mundur): dicoba; baris tetangga yang
     // menentukan apakah nyambung.
-    for (const s of maju) if (!calon.has(s) && Math.abs(digitSen(s).length - digitSen(x.saldo).length) >= 2) calon.set(s, 3)
+    for (const s of [...maju, ...mundur]) if (!calon.has(s) && Math.abs(digitSen(s).length - digitSen(x.saldo).length) >= 2) calon.set(s, 3)
     // Selisih kecil (di bawah Rp1.000) bukan transaksi yang hilang, jadi tetap boleh dikoreksi seperti biasa.
     if (hatiHati && kuat[k]) for (const [s, b] of calon) if (Math.abs(s - x.saldo) >= 1000) calon.set(s, b + 3)
     const baru = []
@@ -1484,6 +1492,35 @@ export function saranSelisih(t) {
   const nominal = Math.abs(delta), arah = delta > 0 ? 'K' : 'D'
   if (t.asal && Math.abs((t.asal.nominal || 0) - nominal) < 0.01 && t.asal.arah === arah) return null
   return { nominal, arah }
+}
+
+// Terapkan semua saran selisih saldo secara berurutan tanpa perlu mengklik satu per satu; mengembalikan jumlah baris
+// yang dibetulkan. Tiap baris paling banyak diubah sekali dalam satu kali jalankan agar tidak berulang.
+export function terapkanSemuaSaran(trx, info) {
+  if (!trx?.length) return 0
+  const sudah = new Set()
+  let n = 0
+  for (let i = 0; i < trx.length; i++) {
+    const p = periksaRekening(trx, info)
+    const target = (p.putus || []).find(x => x.asal && !sudah.has(x.asal) && saranSelisih(x))
+    if (!target) break
+    const s = saranSelisih(target)
+    target.asal.nominal = s.nominal
+    target.asal.arah = s.arah
+    target.asal.dibetulkan = true
+    sudah.add(target.asal)
+    n++
+  }
+  return n
+}
+
+// Berkas PERIKSA yang hanya bermasalah karena baris hilang/terpotong di scan (tidak ada baris putus >= Rp5 jt,
+// tidak ada tahun/tanggal mustahil atau arah kosong): tidak bisa ditebak otomatis dan tidak perlu dipaksa input manual.
+export function hanyaHilangTakTertebak(periksa) {
+  if (!periksa || periksa.status !== 'periksa') return false
+  if (periksa.tahunAneh || periksa.tglAneh?.length || periksa.tanpaArah?.length) return false
+  if (saringPutusBesar(periksa.putus).besar.length) return false
+  return (periksa.lompat || []).some(l => !l.salahBaca) || (periksa.cek || []).some(c => !c.ok)
 }
 
 // Pisahkan baris saldo putus menjadi yang berpengaruh ke sampling (>= batas, bawaan Rp5 juta) dan baris kecil
@@ -1580,23 +1617,24 @@ export function tanggalMustahil(tgl) {
   if (mo < 1 || mo > 12 || d < 1) return true
   return d > new Date(y, mo, 0).getDate()
 }
-export function betulTahunMustahil(trx, info, kini = new Date().getFullYear()) {
+export function betulTahunMustahil(trx, info, kini = new Date().getFullYear(), tahunCadangan = null) {
   const wajar = y => y != null && y <= kini
   const hitung = new Map()
   for (const t of trx) { const y = tahunDari(t.tgl); if (wajar(y)) hitung.set(y, (hitung.get(y) || 0) + 1) }
   const terbanyak = [...hitung].sort((a, b) => b[1] - a[1])[0]?.[0]
   const dari = tahunDari(info?.dari), sampai = tahunDari(info?.sampai)
+  const cadangan = wajar(tahunCadangan) ? tahunCadangan : null
   const hasil = trx.map(t => {
     const y = tahunDari(t.tgl)
     if (y == null || y <= kini) return t
-    let ganti = terbanyak
+    let ganti = terbanyak || cadangan
     if (wajar(dari) && wajar(sampai)) ganti = dari === sampai || +t.tgl.slice(3, 5) >= +info.dari.slice(3, 5) ? dari : sampai
     return ganti ? { ...t, tgl: `${t.tgl.slice(0, 6)}${ganti}`, tglTerbaca: t.tgl } : t
   })
   return hasil.some((t, n) => t !== trx[n]) ? hasil : trx
 }
-export function betulTahun(trx, info) {
-  trx = betulTahunMustahil(trx, info)
+export function betulTahun(trx, info, tahunCadangan = null) {
+  trx = betulTahunMustahil(trx, info, new Date().getFullYear(), tahunCadangan)
   const dari = info?.dari, sampai = info?.sampai
   if (!dari || !sampai || dari.length < 10 || sampai.length < 10 || dari.slice(6) === sampai.slice(6)) return trx
   const bDari = +dari.slice(3, 5), tDari = dari.slice(6), tSampai = sampai.slice(6)
