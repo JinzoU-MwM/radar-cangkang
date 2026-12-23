@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { bacaRekening, trxDariTabel, deteksiBank, periksaRekening, butirPeriksa, koreksiSaldo, saranSelisih, saranAman, terapkanSemuaSaran, terapkanSaranOtomatis, hanyaHilangTakTertebak, lengkapiBankDariDaftar, saringPutusBesar, tebakTahun, parseAngka, tanggalMustahil, betulTanggalMustahil, betulTahunMustahil } from '../rekeningKoran.js'
+import { bacaRekening, trxDariTabel, deteksiBank, periksaRekening, butirPeriksa, koreksiSaldo, saranSelisih, saranAman, terapkanSemuaSaran, terapkanSaranOtomatis, hanyaHilangTakTertebak, lengkapiBankDariDaftar, saringPutusBesar, tebakTahun, parseAngka, tanggalMustahil, betulTanggalMustahil, betulTahunMustahil, xlsxDariLembar } from '../rekeningKoran.js'
+import { unzipSync, strFromU8 } from 'fflate'
 import { invoiceManual } from '../invoice.js'
 import { tabelDariItems } from '../bacaKolom.js'
 import { perjelasGambar } from '../garisTabel.js'
@@ -339,5 +340,26 @@ describe('perbaikan baca rekening (BJB, Mandiri ekspor, BCA/BSI)', () => {
     const iTgl = tab.rows[0].indexOf('Tanggal')
     expect(tab.rows[1][iTgl]).toBe('2025-08-31')
     expect(tab.rows[2][iTgl]).toBe('01/09/2025')
+  })
+
+  it('xlsxDariLembar & lengkapiBankDariDaftar: nama sheet ganda/terlarang dijamin unik dan nomor pendek 8998 dilengkapi ke 5421498998', () => {
+    const daftar = [
+      { nama: '1.pdf', bank: 'BCA', rekening: '5421498998', trx: [] },
+      { nama: '2.pdf', bank: 'BCA', rekening: '8998', trx: [] },
+    ]
+    lengkapiBankDariDaftar(daftar)
+    expect(daftar[1].rekening).toBe('5421498998')
+
+    const zip = unzipSync(xlsxDariLembar([
+      { nama: 'Pendapatan BCA 8998', baris: [['A', NaN]], lebar: [10, 10] },
+      { nama: 'Pendapatan BCA 8998', baris: [['B', 1000]], lebar: [10, 10] },
+      { nama: 'HPP:BCA/8998?', baris: [['C', 2000]], lebar: [10, 10] },
+    ]))
+    const wb = strFromU8(zip['xl/workbook.xml'])
+    expect(wb).toContain('name="Pendapatan BCA 8998"')
+    expect(wb).toContain('name="Pendapatan BCA 8998 (2)"')
+    expect(wb).toContain('name="HPP BCA 8998"')
+    const s1 = strFromU8(zip['xl/worksheets/sheet1.xml'])
+    expect(s1).not.toContain('NaN')
   })
 })

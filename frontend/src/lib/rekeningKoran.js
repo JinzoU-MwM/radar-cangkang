@@ -916,17 +916,22 @@ function cariBerkasTercakup(daftar, perBerkas, ganda, akun) {
 }
 
 // Isi bank atau nomor rekening yang kosong dari berkas lain dalam daftar yang sama:
-// 1. Nomor rekening sama (hanya angkanya) dan hanya mengarah ke satu bank → isi bank.
-// 2. Transaksi (tanggal + nominal bulat + saldo bulat) cocok tunggal dengan berkas lain yang bank/rekeningnya terisi.
+// 1. Nomor rekening pendek dari nama folder (mis. "8998") dilengkapi ke nomor penuh bank sama ("5421498998") bila tunggal.
+// 2. Nomor rekening sama (hanya angkanya) dan hanya mengarah ke satu bank → isi bank.
+// 3. Transaksi (tanggal + nominal bulat + saldo bulat) cocok tunggal dengan berkas lain yang bank/rekeningnya terisi.
 export function lengkapiBankDariDaftar(daftar) {
   if (!daftar?.length) return 0
-  const bankPerRek = new Map(), trxInfo = new Map()
+  const bankPerRek = new Map(), rekPenuhPerBank = new Map(), trxInfo = new Map()
   for (const b of daftar) {
     const bank = String(b.bank || '').trim().toUpperCase()
     const rek = String(b.rekening || '').replace(/\D/g, '')
     if (bank && rek) {
       if (!bankPerRek.has(rek)) bankPerRek.set(rek, new Set())
       bankPerRek.get(rek).add(bank)
+      if (rek.length >= 8) {
+        if (!rekPenuhPerBank.has(bank)) rekPenuhPerBank.set(bank, new Map())
+        rekPenuhPerBank.get(bank).set(rek, b.rekening.trim())
+      }
     }
     if (bank || rek) {
       for (const t of b.trx || []) {
@@ -939,11 +944,17 @@ export function lengkapiBankDariDaftar(daftar) {
   }
   let diubah = 0
   for (const b of daftar) {
+    const bank = String(b.bank || '').trim().toUpperCase()
+    const rek = String(b.rekening || '').replace(/\D/g, '')
+    if (bank && rek.length >= 3 && rek.length <= 6 && rekPenuhPerBank.has(bank)) {
+      const cocokPenuh = [...rekPenuhPerBank.get(bank).entries()].filter(([d]) => d.endsWith(rek))
+      if (cocokPenuh.length === 1) { b.rekening = cocokPenuh[0][1]; diubah++ }
+    }
     const punyaBank = !!String(b.bank || '').trim(), punyaRek = !!String(b.rekening || '').replace(/\D/g, '')
     if (punyaBank && punyaRek) continue
-    const rek = String(b.rekening || '').replace(/\D/g, '')
-    if (!punyaBank && rek && bankPerRek.get(rek)?.size === 1) {
-      b.bank = [...bankPerRek.get(rek)][0]; diubah++; continue
+    const rekKini = String(b.rekening || '').replace(/\D/g, '')
+    if (!punyaBank && rekKini && bankPerRek.get(rekKini)?.size === 1) {
+      b.bank = [...bankPerRek.get(rekKini)][0]; diubah++; continue
     }
     const cocok = new Map()
     for (const t of b.trx || []) {
@@ -1053,9 +1064,12 @@ function sheetXml(baris, lebar, beku = 1) {
   const sel = (v, r, c) => {
     const ref = KOLOM_XL[c] + r
     if (v == null || v === '') return ''
-    if (typeof v === 'object' && v.rumus) return `<c r="${ref}" s="${v.s ?? 4}"><f>${xmlAman(v.rumus)}</f>${typeof v.v === 'number' ? `<v>${v.v}</v>` : ''}</c>`
-    if (typeof v === 'object') return `<c r="${ref}" s="${v.s}"${typeof v.v === 'number' ? '' : ' t="inlineStr"'}>${typeof v.v === 'number' ? `<v>${v.v}</v>` : `<is><t xml:space="preserve">${xmlAman(v.v)}</t></is>`}</c>`
-    if (typeof v === 'number') return `<c r="${ref}" s="3"><v>${v}</v></c>`
+    if (typeof v === 'object' && v.rumus) return `<c r="${ref}" s="${v.s ?? 4}"><f>${xmlAman(v.rumus)}</f>${typeof v.v === 'number' && Number.isFinite(v.v) ? `<v>${v.v}</v>` : ''}</c>`
+    if (typeof v === 'object') {
+      const angka = typeof v.v === 'number' && Number.isFinite(v.v)
+      return `<c r="${ref}" s="${v.s}"${angka ? '' : ' t="inlineStr"'}>${angka ? `<v>${v.v}</v>` : `<is><t xml:space="preserve">${xmlAman(v.v)}</t></is>`}</c>`
+    }
+    if (typeof v === 'number') return Number.isFinite(v) ? `<c r="${ref}" s="3"><v>${v}</v></c>` : ''
     return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xmlAman(v)}</t></is></c>`
   }
   const rows = baris.map((b, i) => `<row r="${i + 1}">${b.map((v, c) => sel(v, i + 1, c)).join('')}</row>`).join('')
@@ -1180,11 +1194,26 @@ function stylesXml() {
     + `<cellXfs count="${xf.length}">${xf.join('')}</cellXfs></styleSheet>`
 }
 // Berkas .xlsx dari daftar lembar { nama, baris, lebar, beku }; dipakai juga oleh tab Penggabungan.
+// Nama sheet dibersihkan dari karakter terlarang Excel (:\ / ? * [ ]), dibatasi 31 karakter, dan dijamin unik
+// (case-insensitive) supaya Excel tidak memunculkan peringatan "We found a problem with some content".
 export function xlsxDariLembar(lembar) {
+  const dipakai = new Set()
+  const namaUnik = (mentah, i) => {
+    const dasar = String(mentah || '').replace(/[:\\/?*[\]]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^'+|'+$/g, '') || `Sheet${i + 1}`
+    let calon = dasar.slice(0, 31)
+    let n = 2
+    while (dipakai.has(calon.toLowerCase())) {
+      const akh = ` (${n++})`
+      calon = dasar.slice(0, 31 - akh.length).trimEnd() + akh
+    }
+    dipakai.add(calon.toLowerCase())
+    return calon
+  }
+  const namaLembar = lembar.map((l, i) => namaUnik(l.nama, i))
   const f = {
     '[Content_Types].xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${lembar.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`,
     '_rels/.rels': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
-    'xl/workbook.xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${lembar.map((l, i) => `<sheet name="${xmlAman(l.nama)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets><calcPr fullCalcOnLoad="1"/></workbook>`,
+    'xl/workbook.xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${namaLembar.map((nm, i) => `<sheet name="${xmlAman(nm)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets><calcPr fullCalcOnLoad="1"/></workbook>`,
     'xl/_rels/workbook.xml.rels': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${lembar.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${lembar.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
     // Gaya: 0 biasa, 1 tebal, 2 tanggal dd/mm/yyyy, 3 angka #,##0, 4 angka tebal, lalu per warna WARNA_XL[i]:
     // 5 + 2i angka berlatar warna, 6 + 2i teks berlatar warna; terakhir teks tebal merah (tanda). Lihat gayaWarna/GAYA_TANDA.
