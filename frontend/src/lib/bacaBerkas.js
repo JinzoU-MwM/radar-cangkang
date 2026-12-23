@@ -112,10 +112,10 @@ async function bacaPdf(file, { sandi, lapor, kemajuan }) {
     // menumpuk untuk dokumen yang banyak halamannya.
     const { kataKanvas, kanvasHalaman } = await import('./ocr.js')
     ocr++
-    const bacaHal = teliti => kataKanvas(async () => kanvasHalaman(page), { page: p, lapor, teliti })
+    const bacaHal = (teliti, kontras = false) => kataKanvas(async () => kanvasHalaman(page), { page: p, lapor, teliti, kontras })
     const kata = await bacaHal(null)
     lapor?.(`OCR ${++selesai}/${doc.numPages} halaman…`); kemajuan?.(selesai, doc.numPages)
-    return { dasar: kata, bacaSel: kata.kolomAngka ? () => bacaHal(kata.kolomAngka) : null }
+    return { dasar: kata, bacaSel: kata.kolomAngka ? () => bacaHal(kata.kolomAngka) : () => bacaHal(null, true) }
   }))
   const items = halaman.some(h => h.bacaSel) ? await pilihHalaman(halaman, lapor) : halaman.flatMap(h => h.dasar)
   return { ...trxDariPotongan(items, { ocr: ocr > 0 }), ocr, halaman: doc.numPages }
@@ -125,10 +125,10 @@ async function bacaGambar(file, { lapor, kemajuan }) {
   kemajuan?.(0, 1)
   const { kataKanvas, kanvasGambar } = await import('./ocr.js')
   lapor?.('OCR gambar…')
-  const bacaHal = teliti => kataKanvas(() => kanvasGambar(file), { page: 1, lapor, teliti })
+  const bacaHal = (teliti, kontras = false) => kataKanvas(() => kanvasGambar(file), { page: 1, lapor, teliti, kontras })
   const kata = await bacaHal(null)
   kemajuan?.(1, 1)
-  const items = await pilihHalaman([{ dasar: kata, bacaSel: kata.kolomAngka ? () => bacaHal(kata.kolomAngka) : null }], lapor)
+  const items = await pilihHalaman([{ dasar: kata, bacaSel: kata.kolomAngka ? () => bacaHal(kata.kolomAngka) : () => bacaHal(null, true) }], lapor)
   return { ...trxDariPotongan(items, { ocr: true }), ocr: 1, halaman: 1 }
 }
 

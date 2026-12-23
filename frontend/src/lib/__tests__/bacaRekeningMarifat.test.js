@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { bacaRekening, trxDariTabel, deteksiBank, periksaRekening, koreksiSaldo } from '../rekeningKoran.js'
+import { bacaRekening, trxDariTabel, deteksiBank, periksaRekening, koreksiSaldo, saranSelisih } from '../rekeningKoran.js'
 import { tabelDariItems } from '../bacaKolom.js'
+import { perjelasGambar } from '../garisTabel.js'
 
 describe('perbaikan baca rekening (BJB, Mandiri ekspor, BCA/BSI)', () => {
   it('trxDariTabel: kolom DB/CR tidak tertukar dengan kolom Debet dan menerima D/K serta C/D', () => {
@@ -114,5 +115,22 @@ describe('perbaikan baca rekening (BJB, Mandiri ekspor, BCA/BSI)', () => {
     expect(hasil[4].nominal).toBe(10000000)
     expect(hasil[5].arah).toBe('D')
     expect(periksaRekening(hasil, { saldoAwal: 464679000 }).status).toBe('cocok')
+  })
+
+  it('saranSelisih: menghitung nominal dan arah tepat dari selisih saldo untuk tombol 1-klik', () => {
+    const asal = { tgl: '26/01/2025', nominal: 10, arah: 'K', saldo: 93379000 }
+    // saldo sebelumnya 83.379.000 + 10 = harap 83.379.010, selisih +9.999.990 → seharusnya kredit 10.000.000
+    expect(saranSelisih({ ...asal, harap: 83379010, selisih: 9999990, asal })).toEqual({ nominal: 10000000, arah: 'K' })
+    // arah terbalik: saldo sebelumnya 100.000.000 + 30.000.000 = harap 130.000.000, saldo tercetak 70.000.000 (selisih -60.000.000) → debit 30.000.000
+    const asalD = { tgl: '30/03/2025', nominal: 30000000, arah: 'K', saldo: 70000000 }
+    expect(saranSelisih({ ...asalD, harap: 130000000, selisih: -60000000, asal: asalD })).toEqual({ nominal: 30000000, arah: 'D' })
+  })
+
+  it('perjelasGambar: menggelapkan tinta pudar sambil menjaga latar tetap putih', () => {
+    const g = new Uint8Array([240, 240, 240, 240, 240, 240, 240, 240, 180, 160])
+    const p = perjelasGambar(g)
+    expect(p[0]).toBe(255)
+    expect(p[8]).toBeLessThan(80)
+    expect(p[9]).toBe(0)
   })
 })

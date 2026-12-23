@@ -1403,6 +1403,18 @@ function nomorLompat(rows) {
 const NAMA_CEK = { akhir: 'saldo akhir', kredit: 'total kredit', debit: 'total debit' }
 // Selisih bertanda → "kurang Rp…"/"lebih Rp…" (lebih jelas daripada "Rp-…").
 export const teksSelisih = x => (x < 0 ? `kurang ${rupiah(-x)}` : `lebih ${rupiah(x)}`)
+
+// Saran nominal dan arah untuk satu baris yang saldonya putus, dihitung langsung dari selisih saldo tercetak
+// terhadap saldo sebelumnya (saldo_sebelum = harap ∓ nominal_lama → delta = saldo - saldo_sebelum).
+export function saranSelisih(t) {
+  if (!t || t.saldo == null || t.harap == null || t.selisih == null) return null
+  const lama = t.arah === 'K' ? (t.nominal || 0) : t.arah === 'D' ? -(t.nominal || 0) : 0
+  const delta = Math.round((lama + t.selisih) * 100) / 100
+  if (Math.abs(delta) < 0.01) return null
+  const nominal = Math.abs(delta), arah = delta > 0 ? 'K' : 'D'
+  if (t.asal && Math.abs((t.asal.nominal || 0) - nominal) < 0.01 && t.asal.arah === arah) return null
+  return { nominal, arah }
+}
 // Butir pemeriksaan untuk daftar berkas: { teks, ok }.
 export function butirPeriksa(p) {
   if (!p) return []
