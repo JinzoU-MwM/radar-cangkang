@@ -76,9 +76,9 @@ export function kategoriHpp(ket) {
 
 // Kata umroh bisa terpotong pindah baris di keterangan BCA ("umr oh haji AL FAHRI": Haji di sini gelar nama).
 export const UMROH_RX = /\bUMR(?:OH?|AH)\b|UMROH|UMRAH|\bUMR\s+OH\b|\bUM\s+ROH\b/i
-// Setoran tunai di teller/CDM/mesin (termasuk singkatan "Cash Dep" di Mandiri, mis. "Cash Dep NoBook TABUNGAN",
-// dan kode teller BRI "; ESB:").
-const SETOR_TUNAI_RX = /SETOR(?:AN)?\s*TUNAI|STR\s*TUNAI|\bCASH\s*DEP(?:OSIT)?\b|SETOR\s*TUN|SETORAN\s+VIA\s+CDM|\bCDM\b|^\s*TUNAI\b|;\s*ESB:/i
+// Setoran tunai di teller/CDM/mesin (termasuk singkatan "Cash Dep" di Mandiri, salah baca OCR seperti
+// "SETCRANTUNAI" / "SETORAN TUNA]", dan kode teller BRI "; ESB:" / "ESB:INDS:").
+const SETOR_TUNAI_RX = /SET[O0C]R(?:AN)?\s*TUN(?:A[I1L\]!])?|STR\s*TUNAI|\bCASH\s*DEP(?:OSIT)?\b|SETORAN\s+VIA\s+CDM|\bCDM\b|^\s*TUNAI\b|(?:;|\s)ESB:/i
 // Pembelian/pelunasan yang memakai kata OVERBOOK di keterangan bank (mis. "SA Overbooking CA PEMBELIAN DOLAR",
 // "Overbooking PELUNASAN", "PLNSN") jangan dibuang sebagai pindah buku; tetap masuk saringan dan ditandai untuk dicek.
 const OVERBOOK_RX = /OVERBOOK/i
@@ -99,9 +99,9 @@ export const transaksiHaji = ket => HAJI_RX.test(ket) && HAJI_BAYAR_RX.test(Stri
 export const PIHAK_HAJI_RX = /KOPERASI\s+JASA\s+AMPHURI/i
 // Pinjaman bank (angsuran, pencairan, perpanjangan akad, bunga) bukan pendapatan atau HPP umroh.
 // ANGSURAN dan potongan rekening pinjaman (FROM:… TO:… LN0063) juga pinjaman (PT Krisma, 15 Des 2026).
-export const PINJAMAN_RX = /\bPINJ(?:AMAN|MN|M)?\b|\bANGSURAN\b|\bLN\d{3,}\b|\bANGS(?:URAN)?\s+(?:PINJ|KREDIT|KPR|KUR)|\bAKAD\s+(?:PRPJGN|PERPANJANGAN|PINJ|KREDIT)|\bKREDIT\s+(?:MODAL|INVESTASI|USAHA)|\b(?:KUR|KPR|KMK)\b|PENCAIRAN\s+(?:KREDIT|PINJ)|\bBUNGA\s+(?:PINJ|KREDIT)/i
+export const PINJAMAN_RX = /\bPINJ(?:AMAN|MN|M)?\b|\bANGSURAN\b|\bPEMBY\.?\s+ANGS\b|\bLN(?:\d{3,}|R[Pp])\b|\bANGS(?:URAN)?\s+(?:PINJ|KREDIT|KPR|KUR)|\bAKAD\s+(?:PRPJGN|PERPANJANGAN|PINJ|KREDIT)|\bKREDIT\s+(?:MODAL|INVESTASI|USAHA)|\b(?:KUR|KPR|KMK)\b|PENCAIRAN\s+(?:KREDIT|PINJ)|\bBUNGA\s+(?:PINJ|KREDIT)/i
 export const REFUND_RX = /REFUND|PENGEMBALIAN|RETUR\b|REVERSAL|\bREVERSE\b/i
-const BUKAN_TRX_RX = /SALDO\s*(?:RI+L+\s*)?AWAL|SALDO\s*PEMBUKAAN|SALDO\s*(?:RI+L+\s*)?AKHIR|SALDO\s*PENUTUP|OPENING\s*BALANCE|CLOSING\s*BALANCE|BEGINN?ING\s*BALANCE|ENDING\s*BALANCE/i
+const BUKAN_TRX_RX = /SALD[O0G][C0O]?\s*(?:RI+L+\s*)?AWAL|SALDO\s*PEMBUKAAN|SALD[O0G][C0O]?\s*(?:RI+L+\s*)?AKHIR|SALDO\s*PENUTUP|OPENING\s*BALANCE|CLOSING\s*BALANCE|BEGINN?ING\s*BALANCE|ENDING\s*BALANCE/i
 const KEPALA_RX = /^(TANGGAL|TGL|DATE|KETERANGAN|URAIAN|DESCRIPTION|HALAMAN|PAGE|BERSAMBUNG|NO\.?\s*REKENING|NOMOR\s*REKENING|PERIODE|MATA\s*UANG|CATATAN|MUTASI|SALDO\b|TOTAL|JUMLAH)/i
 
 const BANK = [
@@ -336,6 +336,8 @@ export function bacaRekening(baris, { tahun = null } = {}) {
     // titik dua/tanda seru/kutip di tengah angka ("9,679,16:1.50").
     const text = String(typeof b === 'string' ? b : b.text).replace(/(\d[\d,.]*)[()](?=\d)/g, '$10')
       .replace(/^[\s.,'"`|:;_~]+(?=\d)/, '').replace(/^\S{1,2}\s+(?=\d{4}-\d{2}-\d{2}\s)/, '').replace(/(\d) +,(?=\d{3}\b)/g, '$1,').replace(/(,\d{1,3}|\d)[:!"'](?=,\d{3}|(?<=,\d{1,3}[:!"'])[\d.])/g, '$1')
+      // OCR BCA sering membaca kelompok ribuan ",000," sebagai ",0006," (mis. "150,0006,000.00" atau "20,0006,000.00").
+      .replace(/,000[68](?=,\d{3}[.,]\d{2}\b)/g, ',000')
     const page = typeof b === 'string' ? 0 : b.page
     // Kop berkolom (Kopra Mandiri): label "Opening Balance  No. of Debit  Total Amount Debited" di satu baris, angkanya
     // di baris bawahnya. Angka pertama saldo, angka terakhir total.
@@ -618,7 +620,7 @@ export function namaDariKet(ket) {
 // sistem di ujung ("IBIZ_... Created By IBBIZ <nomor> <tanggal> <jam>"), dan teks kaki halaman yang menempel pada
 // transaksi terakhir di halaman ("Terbilang / In Words DUA RATUS ..."). Permintaan tim 8 Des 2026.
 export function remarkSingkat(ket) {
-  return String(ket || '').replace(/^[\s,]+/, '').replace(/^\s*\d{1,2}[:.]\d{2}(?:[:.]\d{2})?\s+/, '')
+  return String(ket || '').replace(/^[\s,]+/, '').replace(/^\s*(?:\d{1,2}[:.]\d{2}(?:[:.]\d{2})?|:\d{2}:\d{2})\s+/, '')
     // Kopra Mandiri: jam di baris kedua kolom tanggal ("- 10:47:39") dan kaki halaman yang menempel.
     .replace(/(?:\s-)?\s+\d{2}:\d{2}:\d{2}(?=\s|$)/g, '')
     .replace(/\s*For further questions, visit Kopra by Mandiri.*?Page \d+ of \d+/gi, '')
