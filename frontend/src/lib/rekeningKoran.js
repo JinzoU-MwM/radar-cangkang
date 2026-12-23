@@ -92,7 +92,7 @@ export const PIHAK_HAJI_RX = /KOPERASI\s+JASA\s+AMPHURI/i
 // ANGSURAN dan potongan rekening pinjaman (FROM:… TO:… LN0063) juga pinjaman (PT Krisma, 15 Des 2026).
 export const PINJAMAN_RX = /\bPINJ(?:AMAN|MN|M)?\b|\bANGSURAN\b|\bLN\d{3,}\b|\bANGS(?:URAN)?\s+(?:PINJ|KREDIT|KPR|KUR)|\bAKAD\s+(?:PRPJGN|PERPANJANGAN|PINJ|KREDIT)|\bKREDIT\s+(?:MODAL|INVESTASI|USAHA)|\b(?:KUR|KPR|KMK)\b|PENCAIRAN\s+(?:KREDIT|PINJ)|\bBUNGA\s+(?:PINJ|KREDIT)/i
 export const REFUND_RX = /REFUND|PENGEMBALIAN|RETUR\b|REVERSAL|\bREVERSE\b/i
-const BUKAN_TRX_RX = /SALDO\s*(?:RI+L+\s*)?AWAL|SALDO\s*PEMBUKAAN|SALDO\s*(?:RI+L+\s*)?AKHIR|SALDO\s*PENUTUP|OPENING\s*BALANCE|CLOSING\s*BALANCE|BEGINNING\s*BALANCE/i
+const BUKAN_TRX_RX = /SALDO\s*(?:RI+L+\s*)?AWAL|SALDO\s*PEMBUKAAN|SALDO\s*(?:RI+L+\s*)?AKHIR|SALDO\s*PENUTUP|OPENING\s*BALANCE|CLOSING\s*BALANCE|BEGINNING\s*BALANCE|ENDING\s*BALANCE/i
 const KEPALA_RX = /^(TANGGAL|TGL|DATE|KETERANGAN|URAIAN|DESCRIPTION|HALAMAN|PAGE|BERSAMBUNG|NO\.?\s*REKENING|NOMOR\s*REKENING|PERIODE|MATA\s*UANG|CATATAN|MUTASI|SALDO\b|TOTAL|JUMLAH)/i
 
 const BANK = [
@@ -110,7 +110,7 @@ const BANK = [
   ['MAYBANK', /MAYBANK/],
   ['PANIN', /PANIN/],
   ['MEGA', /BANK MEGA/],
-  ['BJB', /\bBJB\b/],
+  ['BJB', /\bBJB\b|IB\s+MASLAHAH/],
   ['SEABANK', /SEABANK/],
   ['JAGO', /BANK JAGO/],
   ['MUAMALAT', /MUAMALAT/],
@@ -119,8 +119,10 @@ const BANK_RX = new RegExp('\\b(?:BANK\\s+)?(?:' + ['BCA', 'MANDIRI', 'BRI', 'BN
   'BTN', 'OCBC(?:\\s+NISP)?', 'MAYBANK', 'PANIN', 'MEGA', 'BJB', 'SEABANK', 'JAGO', 'MUAMALAT', 'BPD', 'BTPN'].join('|') + ')\\b', 'gi')
 
 // Bank pemilik rekening: nama bank yang paling awal muncul di teks (kop rekening koran).
+// Nama perusahaan nasabah ("PT MARIFAT WISATA MANDIRI") bukan nama bank; "PT BANK MANDIRI" tetap dikenali.
 export function deteksiBank(teks) {
-  const t = String(teks || '').replace(/\s+/g, ' ').slice(0, 4000).toUpperCase()   // PDF memecah teks per kata
+  const t = String(teks || '').replace(/\s+/g, ' ').slice(0, 4000).toUpperCase()
+    .replace(/\b(?:PT|CV)\.?\s+(?!BANK\b)[A-Z0-9 .&'-]{2,45}?\bMANDIRI\b/g, ' ')
   let best = null
   for (const [nama, rx] of BANK) {
     const m = rx.exec(t)
@@ -267,20 +269,21 @@ const TOTAL_RX = /(?:TOTAL\s+(?:TRANSAKSI\s+|MUTASI\s+)?|MUTASI\s+|JUMLAH\s+)(KR
 function catatSaldo(text, info, adaTrx = false) {
   const a = nominalDi(text)
   if (!a.length) return null
-  const awal = /AWAL|PEMBUKAAN|OPENING|BEGINNING/i.test(text), akhir = /AKHIR|PENUTUP|CLOSING/i.test(text)
+  const awal = /AWAL|PEMBUKAAN|OPENING|BEGINNING/i.test(text), akhir = /AKHIR|PENUTUP|CLOSING|ENDING/i.test(text)
   // Kop tiap halaman yang mengulang saldo awal (Muamalat: "Saldo Awal : 0.00" di setiap halaman) sesudah transaksi
   // terbaca: bukan saldo akhir, dan saldo berjalan tidak diulang.
   if (awal && !akhir && adaTrx && info.saldoAwal != null && Math.abs(a[0].v - info.saldoAwal) < 0.005) return null
-  // Kop yang salah tulis dua kali "saldo awal" (per tanggal awal dan per tanggal akhir periode): yang kedua saldo akhir.
-  if (awal && info.saldoAwal != null && !akhir && info.saldoAkhir == null) { info.saldoAkhir = a.at(-1).v; return null }
+  // Kop yang salah tulis dua kali "saldo awal" (per tanggal awal dan per tanggal akhir periode): yang kedua saldo akhir,
+  // tetapi label "SALDO AKHIR" eksplisit sesudahnya selalu menggantikan tebakan ini.
+  if (awal && info.saldoAwal != null && !akhir && info.saldoAkhir == null) { info.saldoAkhir = a.at(-1).v; info._akhirTebak = true; return null }
   if (awal && info.saldoAwal == null) info.saldoAwal = a[0].v
   // Saldo akhir pertama (kop) dipakai: total di kop dihitung sampai tanggal saldo itu, padahal isi rekening bisa lebih
   // panjang (saldo akhir di kaki halaman terakhir).
   // Ringkasan sebaris ("Saldo Akhir : 1,464,070.46  Saldo Float : 0.00  Saldo Rata-rata : 1,479,069.83"): angka
   // sesudah label saldo akhir, bukan angka terakhir.
-  const label = /AKHIR|PENUTUP|CLOSING/i.exec(text)
+  const label = /AKHIR|PENUTUP|CLOSING|ENDING/i.exec(text)
   const sebaris = label && /SALDO\s*\S*\s*:?\s*[\d.,]+\s+SALDO/i.test(text) && a.find(x => x.i > label.index)
-  if (akhir && info.saldoAkhir == null) info.saldoAkhir = (sebaris || a.at(-1)).v
+  if (akhir && (info.saldoAkhir == null || info._akhirTebak)) { info.saldoAkhir = (sebaris || a.at(-1)).v; delete info._akhirTebak }
   return awal ? a[0].v : null
 }
 
@@ -319,14 +322,31 @@ export function bacaRekening(baris, { tahun = null } = {}) {
         continue
       }
     }
+    // Baris ekspor tabel Mandiri (tanpa koma ribuan, tanggal ISO di kolom ke-3):
+    // "MARIFAT WISATA MANDI  1630001073777  2025-01-02  16307 SA Cash Deposit  C  SETORAN UMROH  135000000.00  515384494.97"
+    const mIso = /^.{5,80}?\b(\d{4}-\d{2}-\d{2})\s+(.+?)\s+([CD])\s+(.*?)\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s*$/.exec(text)
+    if (mIso) {
+      const tgIso = bacaTanggal(mIso[1], tahun)
+      if (tgIso) {
+        tutup()
+        const arah = mIso[3] === 'C' ? 'K' : 'D'
+        const nom = parseAngka(mIso[5]), sal = parseAngka(mIso[6])
+        if (nom > 0) {
+          cur = { tgl: tgIso.tgl, ket: `${mIso[2]} ${mIso[4]}`.replace(/\s+/g, ' ').trim(), nominal: nom, arah, saldo: sal, page }
+          saldo = sal
+          lanjut = 0
+          continue
+        }
+      }
+    }
     const tg = bacaTanggal(text, tahun)
     if (!tg) {
       // Periode kop ("Periode : 01/01/2024 s/d 30/01/2024"): total dan saldo akhir kop hanya berlaku sampai tanggal itu.
       const per = /PERIODE[^\d]{0,20}(\d{1,2}[/-]\d{1,2}[/-]\d{4})\s*(?:S\s*\/?\s*D|SD|SAMPAI|HINGGA|-|TO)\s*(\d{1,2}[/-]\d{1,2}[/-]\d{4})/i.exec(text)
       if (per && !info.sampai) { info.sampai = bacaTanggal(per[2])?.tgl || null; info.dari = bacaTanggal(per[1])?.tgl || null }
-      const bln = /PERIODE\s*:?\s*([A-Z]{3,9}\s+\d{4})\b/i.exec(text)
+      const bln = /PERIOD(?:E)?\s*:?\s*([A-Z]{3,9}\s+\d{4}|\d{8}\s*(?:S\s*\/?\s*D|SD|-|TO)\s*\d{8})\b/i.exec(text)
       if (bln) periode.add(bln[1].toUpperCase().replace(/\s+/g, ' '))
-      if (/SALDO\s*AKHIR/i.test(text) && nominalDi(text).length) akhirTerakhir = nominalDi(text).at(-1).v
+      if (/(?:SALDO\s*AKHIR|ENDING\s*BALANCE|CLOSING\s*BALANCE)/i.test(text) && nominalDi(text).length) akhirTerakhir = nominalDi(text).at(-1).v
       for (const m of text.matchAll(TOTAL_RX)) {
         const v = parseAngka(m[2])
         if (v == null) continue
@@ -412,6 +432,7 @@ export function bacaRekening(baris, { tahun = null } = {}) {
     info.totalK = jumlah.K || info.totalK; info.totalD = jumlah.D || info.totalD
     if (akhirTerakhir != null) info.saldoAkhir = akhirTerakhir
   }
+  delete info._akhirTebak
   // Format BCA: debit diberi tanda DB, kredit tanpa tanda. Bila dokumen memakai tanda DB tetapi tidak pernah CR, baris
   // tanpa tanda adalah kredit; rantai saldo yang dihitung lalu diulang dengan arah itu.
   const trx = out.filter(t => t.nominal > 0)
@@ -434,10 +455,10 @@ const hapusNominal = s => String(s).replace(NOMINAL_RX, ' ').replace(/(?<![\w/])
 const KOLOM = {
   tgl: /^(TANGGAL|TGL|DATE|WAKTU|TRANSACTION DATE|TANGGAL TRANSAKSI|POSTING DATE|TGL\.? TRANSAKSI)/i,
   ket: /(KETERANGAN|URAIAN|DESCRIPTION|DESKRIPSI|REMARK|DETAIL|TRANSAKSI$)/i,
-  db: /^(DEBET|DEBIT|DB|DR|MUTASI DEBET|MUTASI DEBIT|WITHDRAWAL|PENARIKAN|KELUAR)/i,
+  db: /^(DEBET|DEBIT|DB|DR|MUTASI DEBET|MUTASI DEBIT|WITHDRAWAL|PENARIKAN|KELUAR)$/i,
   cr: /^(KREDIT|CREDIT|CR|KR|MUTASI KREDIT|DEPOSIT|SETORAN|MASUK)$/i,
   mutasi: /^(MUTASI|NOMINAL|JUMLAH|AMOUNT)$/i,
-  tanda: /^(DB\/CR|D\/K|CR\/DB|JENIS|TYPE|TIPE)$/i,
+  tanda: /^(DB\/CR|D\/K|CR\/DB|D\/C|C\/D|JENIS(?:\s+TRANS(?:AKSI)?)?|TYPE|TIPE)$/i,
   saldo: /^(SALDO|BALANCE)/i,
   no: /^(NO|NO\.|NOMOR|NO\.? ?URUT)$/i,
 }
@@ -474,7 +495,7 @@ export function trxDariTabel(rows, { tahun = null } = {}) {
       if (v) {
         nominal = Math.abs(v)
         const t = map.tanda != null ? sel(r[map.tanda]).toUpperCase() : (/(DB|DR|D)$/i.exec(mentah)?.[1] || /(CR|KR|K)$/i.exec(mentah)?.[1] || '').toUpperCase()
-        arah = /^(DB|DR|D|DEBET|DEBIT)/.test(t) || v < 0 ? 'D' : /^(CR|KR|K|KREDIT|CREDIT)/.test(t) ? 'K' : arahDariKet(ket)
+        arah = /^(DB|DR|D|DEBET|DEBIT)/.test(t) || v < 0 ? 'D' : /^(CR|KR|K|C|KREDIT|CREDIT)/.test(t) ? 'K' : arahDariKet(ket)
       }
     }
     if (!(nominal > 0)) continue
