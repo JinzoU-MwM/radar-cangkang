@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { rapikanTemplat, gabungTemplat } from '../templatPt.js'
+import { rapikanTemplat, gabungTemplat, saringTemplatBawaan } from '../templatPt.js'
 
 describe('tema unggahan invoice', () => {
   it('membuang duplikat nama (ambil yang terakhir) dan tema bawaan', () => {
@@ -25,5 +25,11 @@ describe('tema unggahan invoice', () => {
   it('gabungTemplat: daftar server kosong menghapus semua tema tersinkron', () => {
     const hasil = gabungTemplat([], [{ id: '1', nama: 'INV20IDCG2025' }])
     expect(hasil).toEqual([])
+  })
+
+  it('saringTemplatBawaan: menyembunyikan tema bawaan yang dihapus pengguna', () => {
+    const bawaan = [{ id: 'bawaan-adam', nama: 'PT Adam', bawaan: true }, { id: 'bawaan-lain', nama: 'PT Lain', bawaan: true }]
+    expect(saringTemplatBawaan(bawaan, ['bawaan-adam']).map(x => x.id)).toEqual(['bawaan-lain'])
+    expect(saringTemplatBawaan(bawaan, []).map(x => x.id)).toEqual(['bawaan-adam', 'bawaan-lain'])
   })
 })

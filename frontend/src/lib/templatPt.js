@@ -43,3 +43,9 @@ export function gabungTemplat(server, lokal) {
   const hanyaLokal = rapikanTemplat(lokal).filter(t => t.lokal)
   return rapikanTemplat([...dariServer, ...hanyaLokal])
 }
+
+// Saring tema bawaan dengan membuang id yang dihapus pengguna di browser ini.
+export function saringTemplatBawaan(bawaan, dibuang) {
+  const mati = new Set(Array.isArray(dibuang) ? dibuang : [])
+  return (Array.isArray(bawaan) ? bawaan : []).filter(t => t && !mati.has(t.id))
+}
