@@ -92,7 +92,7 @@ export const PIHAK_HAJI_RX = /KOPERASI\s+JASA\s+AMPHURI/i
 // ANGSURAN dan potongan rekening pinjaman (FROM:… TO:… LN0063) juga pinjaman (PT Krisma, 15 Des 2026).
 export const PINJAMAN_RX = /\bPINJ(?:AMAN|MN|M)?\b|\bANGSURAN\b|\bLN\d{3,}\b|\bANGS(?:URAN)?\s+(?:PINJ|KREDIT|KPR|KUR)|\bAKAD\s+(?:PRPJGN|PERPANJANGAN|PINJ|KREDIT)|\bKREDIT\s+(?:MODAL|INVESTASI|USAHA)|\b(?:KUR|KPR|KMK)\b|PENCAIRAN\s+(?:KREDIT|PINJ)|\bBUNGA\s+(?:PINJ|KREDIT)/i
 export const REFUND_RX = /REFUND|PENGEMBALIAN|RETUR\b|REVERSAL|\bREVERSE\b/i
-const BUKAN_TRX_RX = /SALDO\s*(?:RI+L+\s*)?AWAL|SALDO\s*PEMBUKAAN|SALDO\s*(?:RI+L+\s*)?AKHIR|SALDO\s*PENUTUP|OPENING\s*BALANCE|CLOSING\s*BALANCE|BEGINNING\s*BALANCE|ENDING\s*BALANCE/i
+const BUKAN_TRX_RX = /SALDO\s*(?:RI+L+\s*)?AWAL|SALDO\s*PEMBUKAAN|SALDO\s*(?:RI+L+\s*)?AKHIR|SALDO\s*PENUTUP|OPENING\s*BALANCE|CLOSING\s*BALANCE|BEGINN?ING\s*BALANCE|ENDING\s*BALANCE/i
 const KEPALA_RX = /^(TANGGAL|TGL|DATE|KETERANGAN|URAIAN|DESCRIPTION|HALAMAN|PAGE|BERSAMBUNG|NO\.?\s*REKENING|NOMOR\s*REKENING|PERIODE|MATA\s*UANG|CATATAN|MUTASI|SALDO\b|TOTAL|JUMLAH)/i
 
 const BANK = [
@@ -148,6 +148,8 @@ export function parseAngka(s) {
 const BULAN = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MEI: 5, MAY: 5, JUN: 6, JUL: 7, AGU: 8, AGS: 8, AGT: 8, AUG: 8, SEP: 9, OKT: 10, OCT: 10, NOV: 11, DES: 12, DEC: 12 }
 const TGL_RX = [
   /^(\d{4})-(\d{2})-(\d{2})\b/,
+  /^(20\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?![\d])/,
+  /^(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(\d{2,3})\s*(\d{1,2})(?![\d/.-])/,
   /^(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{2,4}))?(?![\d/.-])/,
   /^(\d{1,2})[\s-]+(JAN|FEB|MAR|APR|MEI|MAY|JUN|JUL|AGU|AGS|AGT|AUG|SEP|OKT|OCT|NOV|DES|DEC)[A-Z]*[\s-]*(\d{2,4})?\b/i,
 ]
@@ -158,8 +160,9 @@ export function bacaTanggal(teks, tahun) {
     const m = TGL_RX[k].exec(s)
     if (!m) continue
     let d, mo, y
-    if (k === 0) [y, mo, d] = [+m[1], +m[2], +m[3]]
-    else if (k === 1) [d, mo, y] = [+m[1], +m[2], m[3] ? +m[3] : tahun]
+    if (k === 0 || k === 1) [y, mo, d] = [+m[1], +m[2], +m[3]]
+    else if (k === 2) [d, mo, y] = [+m[1], +m[2], +(m[3] + m[4])]
+    else if (k === 3) [d, mo, y] = [+m[1], +m[2], m[3] ? +m[3] : tahun]
     else [d, mo, y] = [+m[1], BULAN[m[2].slice(0, 3).toUpperCase()], m[3] ? +m[3] : tahun]
     if (y && y < 100) y += 2000
     if (!(d >= 1 && d <= 31 && mo >= 1 && mo <= 12)) return null
@@ -269,7 +272,7 @@ const TOTAL_RX = /(?:TOTAL\s+(?:TRANSAKSI\s+|MUTASI\s+)?|MUTASI\s+|JUMLAH\s+)(KR
 function catatSaldo(text, info, adaTrx = false) {
   const a = nominalDi(text)
   if (!a.length) return null
-  const awal = /AWAL|PEMBUKAAN|OPENING|BEGINNING/i.test(text), akhir = /AKHIR|PENUTUP|CLOSING|ENDING/i.test(text)
+  const awal = /AWAL|PEMBUKAAN|OPENING|BEGINN?ING/i.test(text), akhir = /AKHIR|PENUTUP|CLOSING|ENDING/i.test(text)
   // Kop tiap halaman yang mengulang saldo awal (Muamalat: "Saldo Awal : 0.00" di setiap halaman) sesudah transaksi
   // terbaca: bukan saldo akhir, dan saldo berjalan tidak diulang.
   if (awal && !akhir && adaTrx && info.saldoAwal != null && Math.abs(a[0].v - info.saldoAwal) < 0.005) return null

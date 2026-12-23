@@ -154,4 +154,28 @@ describe('perbaikan baca rekening (BJB, Mandiri ekspor, BCA/BSI)', () => {
     // Hanya halaman 3 (sebelum putus) dan 4 (putus) yang dibaca ulang; halaman 1 dan 2 dilewati.
     expect(dipanggil.sort()).toEqual([3, 4])
   })
+
+  it('bacaRekening: dukung tanggal dipisah spasi (Mandiri MCM) dan YYYYMMDD (BSI) serta Begining Balance', () => {
+    const mcm = bacaRekening([
+      '05/  11  /202  2  13.28.45  05/  11  /202  2  SETORAN  0.00  75,000,000.00  96,193,206.52',
+      '06/  11  /202  2  09.07.16  06/  11  /202  2  BAYAR  75,000,000.00  0.00  21,193,206.52',
+    ])
+    expect(mcm.trx).toHaveLength(2)
+    expect(mcm.trx[0]).toMatchObject({ tgl: '05/11/2022', nominal: 75000000, arah: 'K', saldo: 96193206.52 })
+    expect(periksaRekening(mcm.trx, mcm.info).status).toBe('cocok')
+
+    const bsi = trxDariTabel([
+      ['No', 'Tanggal', 'D/K', 'Mutasi', 'Saldo', 'Keterangan'],
+      ['1', '20220701', 'D', '50,000,000.00-', '1,195,024,785', 'DP 1'],
+      ['2', '20220702', 'K', '25,000,000.00', '1,220,024,785', 'PELUNASAN'],
+    ])
+    expect(bsi.map(x => [x.tgl, x.arah, x.nominal])).toEqual([
+      ['01/07/2022', 'D', 50000000],
+      ['02/07/2022', 'K', 25000000],
+    ])
+
+    const beg = bacaRekening(['Begining Balance : 1,870,075.61', 'Ending Balance : 1,331,926.91'])
+    expect(beg.info.saldoAwal).toBe(1870075.61)
+    expect(beg.info.saldoAkhir).toBe(1331926.91)
+  })
 })
