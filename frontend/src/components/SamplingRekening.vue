@@ -8,7 +8,7 @@ import { computed, markRaw, ref, watch } from 'vue'
 import { bacaBerkasRekening, pesanGagalPdf, JENIS_DITERIMA, AKSEN_TERIMA } from '../lib/bacaBerkas.js'
 import { kelompokBerkas, lengkapiDariFolder, perluPeriksa, teksCatatan, teksRingkas, namaPtDariJalur, namaUnduhan } from '../lib/daftarBerkas.js'
 import { teksHaji, SAMPLING, KATEGORI_HPP, KATEGORI_BEBAN, POLA_BULAT, akunDari, saldoTahun, cocokLapkeu,
-  saringSampling, pilihPerPos, pilihPerNama, BATAS_SATU_NAMA, urutkan, notepadSampling, berkasXlsx, periksaRekening, barisTerlewat, deteksiBank, ringkasPeriksa, butirPeriksa, teksSelisih, saranSelisih, saringPutusBesar, rincianBuang, buangGanda, bulanKosong, namaBulan, rupiah, parseAngka } from '../lib/rekeningKoran.js'
+  saringSampling, pilihPerPos, pilihPerNama, BATAS_SATU_NAMA, urutkan, notepadSampling, berkasXlsx, periksaRekening, barisTerlewat, deteksiBank, ringkasPeriksa, butirPeriksa, teksSelisih, saranSelisih, terapkanSemuaSaran, hanyaHilangTakTertebak, saringPutusBesar, rincianBuang, buangGanda, bulanKosong, namaBulan, rupiah, parseAngka } from '../lib/rekeningKoran.js'
 import { cekTransferSendiri } from '../lib/penggabungan.js'
 import { kunciPt, kunciBerkas, rencanaPembaruan, teksPembaruan, dataSimpan, isiFolder as isiFolderTersambung, dukungFolder, izinBaca, ambilPt, simpanPt, hapusPt, daftarPt } from '../lib/folderTersambung.js'
 
@@ -151,6 +151,19 @@ function pakaiSelisih(b, t) {
   versi.value++
   b.periksa = periksaRekening(b.trx, b.info)
 }
+// 1-klik terapkan semua saran selisih saldo pada satu berkas sekaligus tanpa input manual satu per satu.
+function pakaiSemuaSelisih(b) {
+  if (!terapkanSemuaSaran(b.trx, b.info)) return
+  versi.value++
+  b.periksa = periksaRekening(b.trx, b.info)
+}
+// Berkas yang hanya kurang baris hilang/terpotong di scan otomatis dilewati; bisa juga dilewati manual 1-klik.
+const dilewati = b => !!b.lewati || (!b.bukaPaksa && hanyaHilangTakTertebak(b.periksa))
+const bermasalah = b => perluPeriksa(b) && !dilewati(b)
+function tukarLewati(b) {
+  if (dilewati(b)) { b.lewati = false; b.bukaPaksa = true }
+  else { b.lewati = true; b.bukaPaksa = false }
+}
 // Baris yang tidak ada di dokumen ditambahkan dari selisih saldo, hanya bila hasilnya sama dengan saldo akhir kop.
 function tambahTerlewat(b, t) {
   const r = barisTerlewat(b.trx, b.info, t)
@@ -173,14 +186,15 @@ const adaTerkunci = computed(() => berkas.value.some(b => b.terkunci))
 const nCocok = computed(() => berkas.value.filter(b => b.periksa?.status === 'cocok').length)
 // Berkas catatan (bulan tanpa mutasi) tidak diperiksa saldonya, jadi tidak menghalangi "semua COCOK" (sama dengan teksRingkas).
 const semuaCocok = computed(() => nCocok.value > 0 && nCocok.value + berkas.value.filter(b => b.catatan).length === berkas.value.length)
-const adaMasalah = computed(() => berkas.value.some(b => b.galat || b.periksa?.status === 'periksa'))
+const adaMasalah = computed(() => berkas.value.some(bermasalah))
 const ringkasBerkas = computed(() => {
-  const n = berkas.value.length, masalah = berkas.value.filter(b => b.galat || b.periksa?.status === 'periksa').length
+  const n = berkas.value.length, masalah = berkas.value.filter(bermasalah).length
   if (masalah) return `${masalah} berkas perlu diperiksa`
   if (semuaCocok.value) return 'semua COCOK (saldo nyambung)'
   const membaca = berkas.value.filter(b => !b.galat && !b.periksa && !b.catatan).length
   if (membaca) return `${nCocok.value} dari ${n} berkas COCOK, ${membaca} masih dibaca`
-  return `${nCocok.value} dari ${n} berkas COCOK, sisanya tidak bisa diperiksa`
+  const lewat = berkas.value.filter(dilewati).length
+  return lewat ? `${nCocok.value} dari ${n} berkas COCOK, ${lewat} dilewati (baris hilang)` : `${nCocok.value} dari ${n} berkas COCOK, sisanya tidak bisa diperiksa`
 })
 // Daftar dikelompokkan per bank + rekening; saringan "hanya PERIKSA" hanya mengubah tampilan.
 const hanyaPeriksa = ref(false)
@@ -192,9 +206,9 @@ const putusTampil = b => {
   return { tampil: tampilPutusKecil.value ? (b.periksa?.putus || []) : besar, lewat: kecil.length }
 }
 const kelompok = computed(() => kelompokBerkas(berkas.value)
-  .map(k => ({ ...k, tampil: hanyaPeriksa.value ? k.isi.filter(x => perluPeriksa(x.b)) : k.isi }))
+  .map(k => ({ ...k, tampil: hanyaPeriksa.value ? k.isi.filter(x => bermasalah(x.b)) : k.isi }))
   .filter(k => k.tampil.length))
-const nPerluPeriksa = computed(() => berkas.value.filter(perluPeriksa).length)
+const nPerluPeriksa = computed(() => berkas.value.filter(bermasalah).length)
 watch(nPerluPeriksa, n => { if (!n) hanyaPeriksa.value = false })
 const ringkasKelompok = k => [`${k.berkas} berkas`, `${k.trx.toLocaleString('id-ID')} transaksi`, k.cocok ? `${k.cocok} COCOK` : '',
   k.periksa + k.gagal ? `${k.periksa + k.gagal} PERIKSA` : '', k.catatan ? `${k.catatan} catatan` : '', k.membaca ? `${k.membaca} dibaca` : ''].filter(Boolean).join(' · ')
@@ -544,17 +558,20 @@ async function salin() {
               <td class="akun"><input v-model.lazy="b.bank" class="field bank" :class="{ wajib: !b.bank?.trim() && b.jumlah }" placeholder="bank" :aria-label="`Bank ${b.nama}`">
                 <input v-model.lazy="b.rekening" class="field rek" placeholder="no. rekening" :aria-label="`Nomor rekening ${b.nama}`"></td>
               <td class="num muted">{{ b.jumlah }} transaksi</td>
-              <td :class="b.galat || b.periksa?.status === 'periksa' ? 'err' : b.periksa?.status === 'cocok' ? 'ok' : 'muted'">
-                {{ b.catatan ? 'CATATAN' : b.galat ? 'gagal dibaca' : b.periksa?.status === 'cocok' ? `COCOK ${b.periksa.cocok}/${b.periksa.diuji}` : b.periksa?.status === 'periksa' ? 'PERIKSA' : b.periksa ? 'tak bisa diperiksa' : (b.proses || 'membaca…') }}
+              <td :class="bermasalah(b) ? 'err' : b.periksa?.status === 'cocok' ? 'ok' : 'muted'">
+                {{ b.catatan ? 'CATATAN' : b.galat ? 'gagal dibaca' : b.periksa?.status === 'cocok' ? `COCOK ${b.periksa.cocok}/${b.periksa.diuji}` : dilewati(b) ? 'DILEWATI (baris hilang)' : b.periksa?.status === 'periksa' ? 'PERIKSA' : b.periksa ? 'tak bisa diperiksa' : (b.proses || 'membaca…') }}
                 <span v-if="b.ocr" class="muted"> · OCR{{ b.koreksi ? `, ${b.koreksi} dikoreksi` : '' }}</span>
               </td>
-              <td><button type="button" class="btn kecil" :aria-label="`Hapus ${b.nama}`" @click="hapus(b.id)">Hapus</button></td>
+              <td>
+                <button v-if="b.periksa?.status === 'periksa'" type="button" class="btn kecil" @click="tukarLewati(b)">{{ dilewati(b) ? 'Buka' : 'Lewati' }}</button>
+                <button type="button" class="btn kecil" :aria-label="`Hapus ${b.nama}`" @click="hapus(b.id)">Hapus</button>
+              </td>
             </tr>
             <tr v-if="b.catatan">
               <td></td>
               <td colspan="5" class="rinci small">Catatan: {{ b.catatan }}</td>
             </tr>
-            <tr v-if="b.galat || b.periksa?.status === 'periksa' || b.koreksi || b.trx.some(x => x.ditambah)">
+            <tr v-if="!dilewati(b) && (b.galat || b.periksa?.status === 'periksa' || b.koreksi || b.trx.some(x => x.ditambah))">
               <td></td>
               <td colspan="5" class="rinci">
                 <span v-if="b.galat" class="err">{{ b.galat }}</span>
@@ -563,6 +580,7 @@ async function salin() {
                   <span v-else class="muted">{{ ringkasPeriksa(b.periksa) }}</span>
                   <template v-if="b.periksa?.putus.length">
                     <p class="small">Baris yang saldonya tidak nyambung (cocokkan dengan dokumen asli; nominal dan arah bisa dibetulkan di sini):
+                      <button v-if="putusTampil(b).tampil.some(saranSelisih)" type="button" class="btn kecil" @click="pakaiSemuaSelisih(b)">Terapkan semua saran selisih</button>
                       <button v-if="putusTampil(b).lewat" type="button" class="btn kecil" @click="tampilPutusKecil = !tampilPutusKecil">{{ tampilPutusKecil ? 'Lewati' : 'Tampilkan' }} {{ putusTampil(b).lewat }} baris kecil (&lt; Rp5 jt)</button>
                     </p>
                     <p v-if="!putusTampil(b).tampil.length" class="small muted">Semua {{ putusTampil(b).lewat }} baris putus di bawah Rp5 juta (dilewati otomatis; tidak memengaruhi sampling).</p>

@@ -21,12 +21,12 @@ const nilai = (trx, info) => {
 }
 
 // Potongan teks (PDF atau OCR) → { trx, info } terbaik dari dua cara baca.
-export function trxDariPotongan(items, { ocr = false } = {}) {
+export function trxDariPotongan(items, { ocr = false, tahunCadangan = null } = {}) {
   items = susunKopra(items)
   const h = items.map(i => i.h || 0).sort((a, b) => a - b)[Math.floor(items.length / 2)] || 6
   const baris = susunBaris(items, ocr ? Math.max(2.5, h * 0.6) : 2.5)
   const semua = baris.map(b => b.text).join('\n')
-  const tahun = tebakTahun(semua)
+  const tahun = tebakTahun(semua) || tahunCadangan
   const perBaris = bacaRekening(baris, { tahun })
   const info = perBaris.info
   const calon = [perBaris.trx]
@@ -34,7 +34,7 @@ export function trxDariPotongan(items, { ocr = false } = {}) {
   if (kolom?.length) calon.push(kolom)
   const siap = ocr ? calon.map(t => koreksiSaldo(t, info)) : calon
   const trx = siap.reduce((a, b) => (nilai(b, info) > nilai(a, info) ? b : a))
-  return { trx: betulTahun(ocr ? betulTanggal(lengkapiTerlewat(trx, info), info) : trx, info), info, baris }
+  return { trx: betulTahun(ocr ? betulTanggal(lengkapiTerlewat(trx, info), info) : trx, info, tahunCadangan), info, baris }
 }
 
 // Halaman scan/berbingkai: hasil cepat dipakai dulu. Bila hasilnya belum COCOK, hanya halaman yang punya baris
@@ -130,7 +130,7 @@ async function bacaPdf(file, { sandi, lapor, kemajuan }) {
     return { dasar: kata, bacaSel: kata.kolomAngka ? () => bacaHal(kata.kolomAngka) : () => bacaHal(null, true) }
   }))
   const items = halaman.some(h => h.bacaSel) ? await pilihHalaman(halaman, lapor) : halaman.flatMap(h => h.dasar)
-  return { ...trxDariPotongan(items, { ocr: ocr > 0 }), ocr, halaman: doc.numPages }
+  return { ...trxDariPotongan(items, { ocr: ocr > 0, tahunCadangan: tebakTahun(file.name) }), ocr, halaman: doc.numPages }
 }
 
 async function bacaGambar(file, { lapor, kemajuan }) {
@@ -141,7 +141,7 @@ async function bacaGambar(file, { lapor, kemajuan }) {
   const kata = await bacaHal(null)
   kemajuan?.(1, 1)
   const items = await pilihHalaman([{ dasar: kata, bacaSel: kata.kolomAngka ? () => bacaHal(kata.kolomAngka) : () => bacaHal(null, true) }], lapor)
-  return { ...trxDariPotongan(items, { ocr: true }), ocr: 1, halaman: 1 }
+  return { ...trxDariPotongan(items, { ocr: true, tahunCadangan: tebakTahun(file.name) }), ocr: 1, halaman: 1 }
 }
 
 async function bacaTabel(file) {

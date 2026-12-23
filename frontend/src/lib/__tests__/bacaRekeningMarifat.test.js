@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { bacaRekening, trxDariTabel, deteksiBank, periksaRekening, butirPeriksa, koreksiSaldo, saranSelisih, saringPutusBesar, tebakTahun, parseAngka, tanggalMustahil } from '../rekeningKoran.js'
+import { bacaRekening, trxDariTabel, deteksiBank, periksaRekening, butirPeriksa, koreksiSaldo, saranSelisih, terapkanSemuaSaran, hanyaHilangTakTertebak, saringPutusBesar, tebakTahun, parseAngka, tanggalMustahil, betulTahunMustahil } from '../rekeningKoran.js'
 import { invoiceManual } from '../invoice.js'
 import { tabelDariItems } from '../bacaKolom.js'
 import { perjelasGambar } from '../garisTabel.js'
@@ -225,5 +225,50 @@ describe('perbaikan baca rekening (BJB, Mandiri ekspor, BCA/BSI)', () => {
     expect(inv.subtotal).toBe(200)
     expect(inv.total).toBe(0)
     expect(inv.diskonBerlebih).toBe(true)
+  })
+
+  it('betulTahunMustahil: fallback ke tahunCadangan dari nama berkas bila semua transaksi bertahun masa depan', () => {
+    const trx = [
+      { tgl: '05/01/2028', ket: 'A', nominal: 1000000, arah: 'K', saldo: 1000000 },
+      { tgl: '10/02/2028', ket: 'B', nominal: 500000, arah: 'D', saldo: 500000 },
+    ]
+    const hasil = betulTahunMustahil(trx, {}, 2026, 2025)
+    expect(hasil.map(t => t.tgl)).toEqual(['05/01/2025', '10/02/2025'])
+  })
+
+  it('koreksiSaldo: perbaiki nominal meledak (200 miliar vs 600 jt) dan terpotong (10 vs 10.000.600) otomatis', () => {
+    const trx = [
+      { tgl: '25/01/2025', ket: 'A', nominal: 1000000, arah: 'K', saldo: 83_379_000 },
+      { tgl: '26/01/2025', ket: 'SWITCHING CR', nominal: 10, arah: 'K', saldo: 93_379_600 },
+      { tgl: '22/03/2025', ket: 'TRSF E-BANKING CR', nominal: 200_000_000_000, arah: 'K', saldo: 693_380_200 },
+    ]
+    const k = koreksiSaldo(trx, { saldoAwal: 82_379_000, saldoAkhir: 693_380_200 })
+    expect(k[1].nominal).toBe(10_000_600)
+    expect(k[2].nominal).toBe(600_000_600)
+    expect(periksaRekening(k, { saldoAwal: 82_379_000, saldoAkhir: 693_380_200 }).status).toBe('cocok')
+  })
+
+  it('terapkanSemuaSaran: perbaiki semua baris putus sekaligus dalam 1 klik', () => {
+    const trx = [
+      { tgl: '01/01/2025', ket: 'A', nominal: 10_000_000, arah: 'K', saldo: 110_000_000 },
+      { tgl: '02/01/2025', ket: 'B', nominal: 15_000_000, arah: 'K', saldo: 80_000_000 }, // seharusnya debit 30jt
+      { tgl: '03/01/2025', ket: 'C', nominal: 5_000_000, arah: 'D', saldo: 100_000_000 }, // seharusnya kredit 20jt
+    ]
+    const n = terapkanSemuaSaran(trx, { saldoAwal: 100_000_000, saldoAkhir: 100_000_000 })
+    expect(n).toBe(2)
+    expect(periksaRekening(trx, { saldoAwal: 100_000_000, saldoAkhir: 100_000_000 }).status).toBe('cocok')
+  })
+
+  it('hanyaHilangTakTertebak: true bila hanya sisa baris hilang/terpotong scan, false bila masih ada putus besar', () => {
+    const hilang = periksaRekening([
+      { tgl: '01/02/2025', ket: 'A', nominal: 77_100_000, arah: 'K', saldo: 77_412_000 },
+    ], { saldoAwal: 312_000, saldoAkhir: 97_419_000, totalK: 97_100_000 })
+    expect(hilang.status).toBe('periksa')
+    expect(hanyaHilangTakTertebak(hilang)).toBe(true)
+
+    const putusBesar = periksaRekening([
+      { tgl: '01/02/2025', ket: 'A', nominal: 10_000_000, arah: 'K', saldo: 50_000_000 },
+    ], { saldoAwal: 0 })
+    expect(hanyaHilangTakTertebak(putusBesar)).toBe(false)
   })
 })
