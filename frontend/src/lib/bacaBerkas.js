@@ -101,8 +101,8 @@ export function posisiTampil(it, rotate, viewport) {
   return { ...it, x: vx, y: viewport.height - vy, h }
 }
 
-// Hasil baca per berkas disimpan di memori selama tab terbuka (bukan di disk): unggah ulang berkas yang sama atau
-// "Baca ulang" tidak perlu OCR lagi. Kunci: nama, ukuran, dan waktu ubah berkas.
+// Hasil baca per berkas disimpan di memori selama tab terbuka (bukan di disk): unggah ulang berkas yang sama
+// tidak perlu OCR lagi. "Baca ulang" melewati cache ini (`tanpaCache: true`). Kunci: nama, ukuran, dan waktu ubah berkas.
 const cacheBaca = new Map()
 const kunciBerkas = f => `${f.name}|${f.size}|${f.lastModified}`
 
@@ -170,10 +170,10 @@ async function bacaTabel(file) {
 
 // Berkas → { bank, rekening, trx, info, ocr (jumlah halaman OCR), koreksi (jumlah angka dikoreksi dari saldo) }.
 // `kemajuan(selesai, total)`: jumlah halaman yang sudah dibaca, untuk bilah kemajuan dan perkiraan sisa waktu.
-export async function bacaBerkasRekening(file, { sandi = '', lapor, kemajuan } = {}) {
+export async function bacaBerkasRekening(file, { sandi = '', lapor, kemajuan, tanpaCache = false } = {}) {
   const pdf = /\.pdf$/i.test(file.name) || file.type === 'application/pdf', gambar = GAMBAR.test(file.name) || String(file.type).startsWith('image/')
   const kunci = (pdf || gambar) && kunciBerkas(file)
-  let r = kunci && cacheBaca.has(kunci) ? structuredClone(cacheBaca.get(kunci)) : null
+  let r = !tanpaCache && kunci && cacheBaca.has(kunci) ? structuredClone(cacheBaca.get(kunci)) : null
   if (!r) {
     r = pdf ? await bacaPdf(file, { sandi, lapor, kemajuan }) : gambar ? await bacaGambar(file, { lapor, kemajuan }) : await bacaTabel(file)
     if (kunci && r.ocr) cacheBaca.set(kunci, structuredClone(r))

@@ -76,7 +76,16 @@ export function kategoriHpp(ket) {
 
 // Kata umroh bisa terpotong pindah baris di keterangan BCA ("umr oh haji AL FAHRI": Haji di sini gelar nama).
 export const UMROH_RX = /\bUMR(?:OH?|AH)\b|UMROH|UMRAH|\bUMR\s+OH\b|\bUM\s+ROH\b/i
-export const KECUALI_RX = /PINDAH\s*BUK(?:U|(?![A-Z]))|PEMINDAHBUKUAN|PEMINDAHAN\s+(?:BUKU|DANA)|OVERBOOK|SETOR(?:AN)?\s*TUNAI|STR\s*TUNAI|CASH\s*DEPOSIT|SETOR\s*TUN|SETORAN\s+VIA\s+CDM|\bCDM\b|SETORAN\s+TRSF|^\s*TUNAI\b/i
+// Setoran tunai di teller/CDM/mesin (termasuk singkatan "Cash Dep" di Mandiri, mis. "Cash Dep NoBook TABUNGAN",
+// dan kode teller BRI "; ESB:").
+const SETOR_TUNAI_RX = /SETOR(?:AN)?\s*TUNAI|STR\s*TUNAI|\bCASH\s*DEP(?:OSIT)?\b|SETOR\s*TUN|SETORAN\s+VIA\s+CDM|\bCDM\b|^\s*TUNAI\b|;\s*ESB:/i
+// Pembelian/pelunasan yang memakai kata OVERBOOK di keterangan bank (mis. "SA Overbooking CA PEMBELIAN DOLAR",
+// "Overbooking PELUNASAN", "PLNSN") jangan dibuang sebagai pindah buku; tetap masuk saringan dan ditandai untuk dicek.
+const OVERBOOK_RX = /OVERBOOK/i
+const OVERBOOK_CEK_RX = /\b(?:PEMBELIAN|BELI|PELUNASAN|PLNSN)\b/i
+const PINDAH_BUKU_LAIN_RX = /PINDAH\s*BUK(?:U|(?![A-Z]))|PEMINDAHBUKUAN|PEMINDAHAN\s+(?:BUKU|DANA)|SETORAN\s+TRSF/i
+export const overbookPerluCek = ket => OVERBOOK_RX.test(ket || '') && OVERBOOK_CEK_RX.test(ket || '') && !PINDAH_BUKU_LAIN_RX.test(ket || '') && !SETOR_TUNAI_RX.test(ket || '')
+export const KECUALI_RX = /PINDAH\s*BUK(?:U|(?![A-Z]))|PEMINDAHBUKUAN|PEMINDAHAN\s+(?:BUKU|DANA)|OVERBOOK|SETOR(?:AN)?\s*TUNAI|STR\s*TUNAI|\bCASH\s*DEP(?:OSIT)?\b|SETOR\s*TUN|SETORAN\s+VIA\s+CDM|\bCDM\b|SETORAN\s+TRSF|^\s*TUNAI\b/i
 // Setoran BCA: "SETORAN VIA CDM" (mesin setor tunai) dihitung setoran tunai; "SETORAN TRSF DR <rekening>" (setoran
 // dari rekening lain, mis. rekening sendiri) dihitung pindah buku.
 // Transaksi haji (paket haji, haji plus/furoda, pelunasan haji) tidak dimasukkan: sampling hanya untuk umroh.
@@ -198,8 +207,14 @@ export function nomorRekening(teks) {
   const f = t.match(/(?:^|\D)(\d{8,20})(?!\d)/)
   return f ? f[1] : ''
 }
-// Label akun untuk pengelompokan hasil: bank + nomor rekening (dua rekening di bank yang sama dipisah).
-export const akunDari = r => [r?.bank, r?.rekening].filter(Boolean).join(' ')
+// Label akun untuk pengelompokan hasil: bank (huruf besar) + nomor rekening hanya angkanya supaya "163-00-0107377-7"
+// dan "1630001073777" selalu dianggap satu akun di buangGanda, bulan kosong, dan cek saldo lapkeu.
+export const akunDari = r => {
+  const bank = String(r?.bank || '').trim().toUpperCase()
+  const rekMentah = String(r?.rekening || '').trim()
+  const rek = rekMentah.replace(/\D/g, '') || rekMentah
+  return [bank, rek].filter(Boolean).join(' ')
+}
 // Nama bank lengkap untuk hasil (kode yang tidak dikenal ditulis apa adanya).
 const NAMA_BANK = { BCA: 'Bank Central Asia', MANDIRI: 'Bank Mandiri', BRI: 'Bank Rakyat Indonesia', BNI: 'Bank Negara Indonesia',
   BSI: 'Bank Syariah Indonesia', 'CIMB NIAGA': 'Bank CIMB Niaga', PERMATA: 'Bank Permata', DANAMON: 'Bank Danamon',
@@ -305,9 +320,11 @@ export function bacaRekening(baris, { tahun = null } = {}) {
   const info = { saldoAwal: null, saldoAkhir: null, totalK: null, totalD: null }
   let saldo = null, cur = null, lanjut = 0, labelKop = null
   // Satu PDF berisi beberapa periode (mis. BCA Januari-Desember digabung): ringkasan tiap bulan dijumlah, saldo akhir
-  // dari ringkasan bulan terakhir.
+  // dari ringkasan bulan terakhir. Transaksi ganda antar periode kop yang tumpang tindih (tanggal, nominal, saldo sama)
+  // dibuang; kembar di dalam periode yang sama tetap dihitung.
   const periode = new Set(), jumlah = { K: 0, D: 0 }
-  let akhirTerakhir = null
+  let akhirTerakhir = null, periodeAktif = ''
+  const catatPeriode = k => { if (!k) return; periodeAktif = k; periode.add(k) }
   const tutup = () => { if (cur) { selesaikan(cur); out.push(cur) } cur = null }
   const selesaikan = t => {
     t.ket = t.ket.replace(/\s+/g, ' ').trim()
@@ -351,7 +368,7 @@ export function bacaRekening(baris, { tahun = null } = {}) {
           if (Math.min(d, k) < 1) arah = d <= k ? 'D' : 'K'
         }
         if (nom > 0) {
-          cur = { tgl: tgIso.tgl, ket: `${mIso[2]} ${mIso[4] || ''}`.replace(/\s+/g, ' ').trim(), nominal: nom, arah, saldo: sal, page }
+          cur = { tgl: tgIso.tgl, ket: `${mIso[2]} ${mIso[4] || ''}`.replace(/\s+/g, ' ').trim(), nominal: nom, arah, saldo: sal, page, _periode: periodeAktif }
           if (sal != null) saldo = sal
           lanjut = 0
           continue
@@ -362,9 +379,13 @@ export function bacaRekening(baris, { tahun = null } = {}) {
     if (!tg) {
       // Periode kop ("Periode : 01/01/2024 s/d 30/01/2024"): total dan saldo akhir kop hanya berlaku sampai tanggal itu.
       const per = /PERIODE[^\d]{0,20}(\d{1,2}[/-]\d{1,2}[/-]\d{4})\s*(?:S\s*\/?\s*D|SD|SAMPAI|HINGGA|-|TO)\s*(\d{1,2}[/-]\d{1,2}[/-]\d{4})/i.exec(text)
-      if (per && !info.sampai) { info.sampai = bacaTanggal(per[2])?.tgl || null; info.dari = bacaTanggal(per[1])?.tgl || null }
+      if (per) {
+        const d1 = bacaTanggal(per[1])?.tgl || null, d2 = bacaTanggal(per[2])?.tgl || null
+        if (!info.sampai) { info.sampai = d2; info.dari = d1 }
+        if (d1 && d2) catatPeriode(`${d1}|${d2}`)
+      }
       const bln = /PERIOD(?:E)?\s*:?\s*([A-Z]{3,9}\s+\d{4}|\d{8}\s*(?:S\s*\/?\s*D|SD|-|TO)\s*\d{8})\b/i.exec(text)
-      if (bln) periode.add(bln[1].toUpperCase().replace(/\s+/g, ' '))
+      if (bln) catatPeriode(bln[1].toUpperCase().replace(/\s+/g, ' '))
       if (/(?:SALDO\s*AKHIR|ENDING\s*BALANCE|CLOSING\s*BALANCE)/i.test(text) && nominalDi(text).length) akhirTerakhir = nominalDi(text).at(-1).v
       for (const m of text.matchAll(TOTAL_RX)) {
         const v = parseAngka(m[2])
@@ -389,6 +410,7 @@ export function bacaRekening(baris, { tahun = null } = {}) {
     const tgSampai = sampaiTg && bacaTanggal(text.slice(tg.panjang + sampaiTg[0].length), tahun)
     if (tgSampai) {
       if (!info.sampai) { info.dari = tg.tgl; info.sampai = tgSampai.tgl }
+      catatPeriode(`${tg.tgl}|${tgSampai.tgl}`)
       continue
     }
     tutup()
@@ -398,7 +420,7 @@ export function bacaRekening(baris, { tahun = null } = {}) {
       if (v != null) saldo = v
       continue
     }
-    cur = { tgl: tg.tgl, ket: '', nominal: null, arah: '', saldo: null, page }
+    cur = { tgl: tg.tgl, ket: '', nominal: null, arah: '', saldo: null, page, _periode: periodeAktif }
     lanjut = 0
     isiNominal(cur, sisa)
     cur.ket = hapusNominal(sisa)
@@ -454,7 +476,21 @@ export function bacaRekening(baris, { tahun = null } = {}) {
   delete info._akhirTebak
   // Format BCA: debit diberi tanda DB, kredit tanpa tanda. Bila dokumen memakai tanda DB tetapi tidak pernah CR, baris
   // tanpa tanda adalah kredit; rantai saldo yang dihitung lalu diulang dengan arah itu.
-  const trx = out.filter(t => t.nominal > 0)
+  let trx = out.filter(t => t.nominal > 0)
+  if (periode.size > 1) {
+    // Buang transaksi ganda antar periode kop yang tumpang tindih (tanggal, nominal, saldo sama).
+    // Transaksi kembar di periode yang sama tetap dipertahankan.
+    const dilihatPer = new Map()
+    trx = trx.filter(t => {
+      if (t.saldo == null || !t._periode) return true
+      const k = `${tglKunci(t.tgl)}|${Math.round(t.nominal * 100)}|${Math.round(t.saldo * 100)}`
+      const asal = dilihatPer.get(k)
+      if (asal && asal !== t._periode) return false
+      if (!asal) dilihatPer.set(k, t._periode)
+      return true
+    })
+  }
+  for (const t of trx) delete t._periode
   if (trx.filter(t => t.tanda === 'D').length >= 5 && !trx.some(t => t.tanda === 'K')) {
     for (const t of trx) if (!t.tanda && !t.arah) t.arah = 'K'
     let s = info.saldoAwal
@@ -668,7 +704,7 @@ export const bulat = (v, kelipatan = 1_000_000) => !kelipatan || Math.abs(v % ke
 const kelipatanDi = (t, o) => o.kelipatan ?? (t.arah === 'K' ? o.bulatK : bagianTrx(t) === 'beban' ? (o.bulatB ?? o.bulatD) : o.bulatD)
 export const POLA_BULAT = [[1e9, 'miliaran (000.000.000)'], [1e6, 'jutaan (000.000)'], [1e5, 'ratusan ribu (00.000)'], [1e4, 'puluhan ribu (0.000)'], [1e3, 'ribuan (000)'], [0, 'tidak harus']]
 const namaBulat = k => POLA_BULAT.find(p => p[0] === (k || 0))?.[1] || `kelipatan ${rupiah(k)}`
-export const dikecualikan = t => KECUALI_RX.test(t.ket || '') || REFUND_RX.test(t.ket || '') || PINJAMAN_RX.test(t.ket || '') || PINJAMAN_RX.test(t.nama || '')
+export const dikecualikan = t => SETOR_TUNAI_RX.test(t.ket || '') || (KECUALI_RX.test(t.ket || '') && !overbookPerluCek(t.ket)) || REFUND_RX.test(t.ket || '') || PINJAMAN_RX.test(t.ket || '') || PINJAMAN_RX.test(t.nama || '')
 // Nominal minimal: pendapatan (credit) besarK, HPP (debit) besarD; tanpa isian keduanya memakai besar.
 export const minimalDi = (t, o) => t.arah === 'K' ? (o.besarK ?? o.besar) : (o.besarD ?? o.besar)
 const tglIso = s => { const [d, m, y] = String(s).split('/'); return y ? `${y}-${m}-${d}` : '' }
@@ -688,7 +724,8 @@ export function saringSampling(trx, opsi = {}) {
     const kategori = bag === 'pendapatan' ? (badanUsaha(pengirim || namaPihak(t.ket)) ? 'badan usaha' : 'perorangan')
       : bag === 'beban' ? kategoriBeban(t.ket) : kHpp || (badanUsaha(namaPihak(t.ket)) ? 'vendor' : 'perorangan')
     const sendiri = !!o.namaPt && t.arah === 'K' && cocokNamaPt(o.namaPt)(namaTrx(t))
-    out.push({ ...t, nama: pengirim || namaDariKet(t.ket), bagian: bag, kategori, prioritas: !!kHpp, alasan, ...(sendiri ? { sendiri: true } : {}) })
+    const perluCek = overbookPerluCek(t.ket) ? 'overbooking' : ''
+    out.push({ ...t, nama: pengirim || namaDariKet(t.ket), bagian: bag, kategori, prioritas: !!kHpp, alasan, ...(sendiri ? { sendiri: true } : {}), ...(perluCek ? { perluCek } : {}) })
   }
   return out
 }
@@ -715,10 +752,9 @@ export function cocokNamaPt(namaPt) {
 export function alasanBuang(t, opsi = {}) {
   const o = { ...SAMPLING, ...opsi }
   const ket = t.ket || ''
-  // BRI: "TUNAI ; ESB:..." (setoran tunai di teller).
-  // BRI teller: "<catatan> ; ESB:INDS:..." (mis. "Usaha ; ESB:...") adalah setoran di kantor cabang, sama seperti TUNAI.
-  if (/SETOR(?:AN)?\s*TUNAI|STR\s*TUNAI|CASH\s*DEPOSIT|SETOR\s*TUN|SETORAN\s+VIA\s+CDM|\bCDM\b|^\s*TUNAI\b|;\s*ESB:/i.test(ket)) return 'setoran tunai'
-  if (KECUALI_RX.test(ket)) return 'pindah buku'
+  // Setoran tunai (termasuk "Cash Dep NoBook TABUNGAN", "TUNAI ; ESB:...", dan "<catatan> ; ESB:INDS:...").
+  if (SETOR_TUNAI_RX.test(ket)) return 'setoran tunai'
+  if (KECUALI_RX.test(ket) && !overbookPerluCek(ket)) return 'pindah buku'
   // Transfer KE maupun DARI rekening PT sendiri (opsi.namaPt) seperti pindah buku: bukan HPP dan bukan pendapatan, tidak
   // dipakai (permintaan tim 17 Des 2026, PT Adam: "DARI ADAM INTERNASIONAL TUR DAN TRAVEL" Rp2,68 M). Sebelumnya transfer
   // DARI rekening sendiri masih jadi cadangan keberangkatan.
@@ -793,10 +829,22 @@ export function alasanHaji(sampel, target, haji) {
 // saldo sudah cukup tanpa menuntut keterangan persis sama (tahan perbedaan ejaan/OCR). Bila salah satu berkas tidak
 // mencetak sen (`.00`), saldo dibandingkan tanpa sen. Transaksi identik di dalam satu berkas tidak dibuang.
 export function buangGanda(daftar) {
-  const akun = b => {
+  // Bila satu berkas banknya kosong tetapi nomor rekeningnya sama dengan berkas lain yang banknya terbaca (tunggal),
+  // samakan banknya saat cek ganda agar transaksi identik tetap terbuang.
+  const bankPerRek = new Map()
+  for (const b of daftar || []) {
     const bank = String(b.bank || '').trim().toUpperCase()
     const rek = String(b.rekening || '').replace(/\D/g, '')
-    return [bank, rek].filter(Boolean).join(' ')
+    if (bank && rek) {
+      if (!bankPerRek.has(rek)) bankPerRek.set(rek, new Set())
+      bankPerRek.get(rek).add(bank)
+    }
+  }
+  const akun = b => {
+    let bank = String(b.bank || '').trim().toUpperCase()
+    const rek = String(b.rekening || '').replace(/\D/g, '')
+    if (!bank && rek && bankPerRek.get(rek)?.size === 1) bank = [...bankPerRek.get(rek)][0]
+    return akunDari({ bank, rekening: b.rekening })
   }
   const tanpaSen = v => Math.abs(v - Math.trunc(v)) < 0.001
   const kunciKet = (b, t) => [akun(b), tglKunci(t.tgl), t.arah, t.nominal, t.saldo ?? '', String(t.ket || '').toUpperCase().replace(/\s+/g, ' ').trim()].join('|')
@@ -814,16 +862,16 @@ export function buangGanda(daftar) {
       const asalS = ks ? dilihatSaldo.get(ks) : null
       const senCocok = asalS && (Math.round(asalS.saldo * 100) === Math.round(t.saldo * 100) || tanpaSen(asalS.saldo) || tanpaSen(t.saldo))
       const nomCocok = asalS && (Math.round(asalS.nominal * 100) === Math.round(t.nominal * 100) || tanpaSen(asalS.nominal) || tanpaSen(t.nominal))
-      const cocokS = asalS && asalS.berkas !== b.nama && senCocok && nomCocok && (!t.arah || !asalS.arah || t.arah === asalS.arah)
-      if ((asal != null && asal !== b.nama) || cocokS) {
-        ganda.push({ ...t, berkas: b.nama, sama: asal != null && asal !== b.nama ? asal : asalS.berkas })
+      const cocokS = asalS && asalS.idx !== idx && senCocok && nomCocok && (!t.arah || !asalS.arah || t.arah === asalS.arah)
+      if ((asal != null && asal.idx !== idx) || cocokS) {
+        ganda.push({ ...t, berkas: b.nama, sama: asal != null && asal.idx !== idx ? asal.berkas : asalS.berkas })
       } else {
         unik.push(t); milik.add(k)
         if (ks && !milikSaldo.has(ks)) milikSaldo.set(ks, { arah: t.arah || '', saldo: t.saldo, nominal: t.nominal })
       }
     }
-    for (const k of milik) if (!dilihat.has(k)) dilihat.set(k, b.nama)
-    for (const [ks, info] of milikSaldo) if (!dilihatSaldo.has(ks)) dilihatSaldo.set(ks, { berkas: b.nama, ...info })
+    for (const k of milik) if (!dilihat.has(k)) dilihat.set(k, { idx, berkas: b.nama })
+    for (const [ks, info] of milikSaldo) if (!dilihatSaldo.has(ks)) dilihatSaldo.set(ks, { idx, berkas: b.nama, ...info })
     perBerkas[idx] = unik
   }
   return { perBerkas, ganda }

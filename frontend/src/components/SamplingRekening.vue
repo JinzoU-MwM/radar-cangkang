@@ -76,12 +76,12 @@ let nomor = 0
 
 const DITERIMA = JENIS_DITERIMA
 
-async function baca(b) {
+async function baca(b, { tanpaCache = false } = {}) {
   if (!memuat.value) { mulaiBaca.value = Date.now(); berkas.value.forEach(x => { x.hal = null }) }
   memuat.value++
   try {
     if (!b.file) b.file = await berkasDariFolder(b)
-    const r = await bacaBerkasRekening(b.file, { sandi: sandi.value, lapor: m => { b.proses = m }, kemajuan: (selesai, total) => { b.hal = { selesai, total } } })
+    const r = await bacaBerkasRekening(b.file, { sandi: sandi.value, tanpaCache, lapor: m => { b.proses = m }, kemajuan: (selesai, total) => { b.hal = { selesai, total } } })
     // Berkas teks tanpa tabel mutasi: catatan (mis. bulan yang tidak ada mutasinya), bukan PERIKSA.
     const catatan = !r.trx.length && /\.txt$/i.test(b.nama) ? teksCatatan(b.nama, await b.file.text()) : ''
     Object.assign(b, { bank: r.bank, rekening: r.rekening, jumlah: r.trx.length, trx: r.trx, info: r.info, ocr: r.ocr, koreksi: r.koreksi, terkunci: false,
@@ -111,11 +111,11 @@ async function tambah(files) {
   }
   await bacaSemua(baru)
 }
-async function bacaSemua(baru) {
+async function bacaSemua(baru, opsi = {}) {
   // Beberapa berkas dibaca bersamaan sesuai jumlah thread prosesor (2–6); halaman scan antre di kolam pekerja OCR
   // yang sama (lib/ocr.js), jadi komputer tetap lancar.
   const sisa = [...baru], serentak = Math.max(2, Math.min(6, Math.floor((navigator.hardwareConcurrency || 4) / 3)))
-  await Promise.all(Array.from({ length: Math.min(serentak, sisa.length) }, async () => { while (sisa.length) await baca(sisa.shift()) }))
+  await Promise.all(Array.from({ length: Math.min(serentak, sisa.length) }, async () => { while (sisa.length) await baca(sisa.shift(), opsi) }))
 }
 function pilih(e) {
   tambah([...(e.target.files || [])])
@@ -198,7 +198,7 @@ const nPerluPeriksa = computed(() => berkas.value.filter(perluPeriksa).length)
 watch(nPerluPeriksa, n => { if (!n) hanyaPeriksa.value = false })
 const ringkasKelompok = k => [`${k.berkas} berkas`, `${k.trx.toLocaleString('id-ID')} transaksi`, k.cocok ? `${k.cocok} COCOK` : '',
   k.periksa + k.gagal ? `${k.periksa + k.gagal} PERIKSA` : '', k.catatan ? `${k.catatan} catatan` : '', k.membaca ? `${k.membaca} dibaca` : ''].filter(Boolean).join(' · ')
-async function bacaUlang() { for (const b of berkas.value.filter(x => x.terkunci)) await baca(b) }
+async function bacaUlang() { for (const b of berkas.value.filter(x => x.terkunci)) await baca(b, { tanpaCache: true }) }
 
 const opsi = computed(() => ({ besarK: batasK.value, besarD: batasD.value, bulatK: pakaiBulatK.value ? bulatK.value : 0, bulatD: pakaiBulatD.value ? bulatD.value : 0, bulatB: 0, dari: dari.value, sampai: sampai.value,
   hanyaKategori: hanyaKategori.value, namaPt: namaPt.value }))
@@ -415,7 +415,7 @@ async function bacaUlangBermasalah() {
   const antre = perluBacaUlang.value
   for (const b of antre) Object.assign(b, { file: null, trx: [], jumlah: 0, periksa: null, galat: '', catatan: '', hal: null })
   pesanFolder.value = `Membaca ulang ${antre.length} berkas yang gagal/PERIKSA…`
-  await bacaSemua(antre)
+  await bacaSemua(antre, { tanpaCache: true })
   pesanFolder.value = `Selesai membaca ulang ${antre.length} berkas.`
 }
 // Ringkasan untuk tab langkah di halaman induk, mis. "12 berkas · 2 PERIKSA".
@@ -426,6 +426,7 @@ const belumDiisi = computed(() => [['Total pendapatan', adaTotalK.value], ['Tota
 const teks = computed(() => berkas.value.length && siap.value ? notepadSampling(bagian.value, { berkas: berkas.value, opsi: opsi.value, kelengkapan: kelengkapan.value }) : '')
 const nTrx = computed(() => berkas.value.reduce((s, b) => s + b.jumlah, 0))
 const transferSendiri = computed(() => cekTransferSendiri(bagian.value.pendapatan?.rows || [], namaPt.value))
+const overbookCek = computed(() => semua.value.filter(r => r.perluCek === 'overbooking'))
 const jumlahDari = rows => rows.reduce((s, r) => s + r.nominal, 0)
 const pct = (a, b) => b > 0 ? `${(a / b * 100).toLocaleString('id-ID', { maximumFractionDigits: 1 })}%` : ''
 
@@ -716,6 +717,10 @@ async function salin() {
       <details v-if="transferSendiri.length" class="small err">
         <summary>Perhatian audit KAP: {{ transferSendiri.length }} transaksi masuk ({{ rupiah(jumlahDari(transferSendiri)) }}) memakai nama pengirim mirip {{ namaPt }} — pastikan bukan pindah buku antar rekening sendiri</summary>
         <ul><li v-for="(t, i) in transferSendiri.slice(0, 15)" :key="i">{{ t.tgl }} · {{ rupiah(t.nominal) }} · {{ (t.ket || '').slice(0, 70) }}</li></ul>
+      </details>
+      <details v-if="overbookCek.length" class="small err">
+        <summary>Perlu dicek: {{ overbookCek.length }} transaksi overbooking ({{ rupiah(jumlahDari(overbookCek)) }}) berisi keterangan pembelian/pelunasan — pastikan bukan pindah buku internal</summary>
+        <ul><li v-for="(t, i) in overbookCek.slice(0, 15)" :key="i">{{ t.tgl }} · {{ t.arah === 'K' ? 'Kredit' : 'Debit' }} · {{ rupiah(t.nominal) }} · {{ (t.ket || '').slice(0, 70) }}</li></ul>
       </details>
       <div class="alat">
         <button type="button" class="btn" @click="unduhExcel">Unduh Excel</button>

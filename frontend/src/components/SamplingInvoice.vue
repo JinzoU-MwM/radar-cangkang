@@ -582,6 +582,8 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
           </span>
         </div>
         <p v-if="pdfErr" class="err small">{{ pdfErr }}</p>
+        <p v-if="daftar.some(x => x.diskonBerlebih)" class="err small">Ada {{ daftar.filter(x => x.diskonBerlebih).length }} invoice dengan diskon melebihi subtotal — periksa isian diskon atau harga satuan.</p>
+        <p v-if="daftar.some(x => x.nominalPeringatan?.length)" class="err small">Isian nominal tidak boleh memakai kata satuan seperti "juta" atau "ribu" — tulis angka penuh (mis. 10.000.000).</p>
         <div v-if="kosongRekening || rekeningInfo" class="baris">
           <span class="small"><b>{{ kosongRekening }}</b> note pembayaran belum berisi rekening.</span>
           <input v-model="rekeningIsi" placeholder="mis. BCA 7757" aria-label="Rekening untuk note yang kosong" @keydown.enter="isiRekening">
@@ -606,6 +608,7 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
             </div>
             <p class="small">Sub total {{ rupiah(daftar[i]?.subtotal) }} · Total pembayaran <b>{{ rupiah(daftar[i]?.total) }}</b>
               <span v-if="daftar[i]?.diskonBerlebih" class="err"> · Diskon melebihi subtotal (periksa isian diskon/harga)</span></p>
+            <p v-if="daftar[i]?.nominalPeringatan?.length" class="small err">Nominal berisi kata satuan ({{ daftar[i].nominalPeringatan.join(', ') }}): tulis angka penuh tanpa kata "juta"/"ribu".</p>
             <div class="note">
               <span class="small muted">Note pembayaran (boleh kosong)</span>
               <div v-for="(b, j) in m.bayar" :key="j" class="nbaris">

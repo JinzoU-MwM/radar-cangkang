@@ -6,35 +6,44 @@ import { kataDariBaris } from './ocrKata.js'
 import { kemiringanGambar, putar, cariGaris, hapusGaris, kotakKolom, atasTiapBaris, ratakanSel, pecahBaris, perjelasGambar } from './garisTabel.js'
 
 const JUMLAH = Math.max(1, Math.min(6, Math.floor((globalThis.navigator?.hardwareConcurrency || 2) / 2) - 1))
-const kolam = [], antre = []
-let dibuat = 0
-function buatPekerja(lapor) {
-  dibuat++
-  const p = (async () => {
-    lapor('Menyiapkan pembaca gambar (sekali, sekitar 11 MB)…')
-    const { createWorker } = await import('tesseract.js')
-    const dasar = new URL(`./${__OCR__}/`, document.baseURI).href
-    return createWorker('eng', 1, { workerPath: dasar + 'worker.min.js', corePath: dasar, langPath: dasar.replace(/\/$/, ''), gzip: true })
-  })()
-  p.catch(() => { dibuat-- })
-  return p
+async function bikinPekerja(lapor) {
+  lapor('Menyiapkan pembaca gambar (sekali, sekitar 11 MB)…')
+  const { createWorker } = await import('tesseract.js')
+  const dasar = new URL(`./${__OCR__}/`, document.baseURI).href
+  return createWorker('eng', 1, { workerPath: dasar + 'worker.min.js', corePath: dasar, langPath: dasar.replace(/\/$/, ''), gzip: true })
 }
-// Pinjam satu pekerja (tunggu bila semua sedang dipakai); kembalikan dengan `lepas`.
-async function pinjam(lapor = () => {}) {
-  if (kolam.length) return kolam.pop()
-  if (dibuat < JUMLAH) return buatPekerja(lapor)
-  return new Promise(r => antre.push(r))
+// Kolam pekerja OCR dengan batas jumlah bersamaan; bila pembuatan pekerja gagal hingga tidak ada pekerja tersisa,
+// semua pemanggil yang sedang mengantre ikut digagalkan (tidak menggantung selamanya).
+export function buatKolamPekerja(batas, buat) {
+  const kolam = [], antre = []
+  let dibuat = 0
+  function tambah(lapor) {
+    dibuat++
+    const p = Promise.resolve().then(() => buat(lapor))
+    p.catch(err => {
+      dibuat--
+      if (!dibuat && !kolam.length) while (antre.length) antre.shift().reject(err)
+    })
+    return p
+  }
+  async function pinjam(lapor = () => {}) {
+    if (kolam.length) return kolam.pop()
+    if (dibuat < batas) return tambah(lapor)
+    return new Promise((resolve, reject) => antre.push({ resolve, reject }))
+  }
+  function lepas(w) {
+    const a = antre.shift()
+    if (a) a.resolve(w)
+    else kolam.push(Promise.resolve(w))
+  }
+  return { pinjam, lepas }
 }
-function lepas(w) {
-  const r = antre.shift()
-  if (r) r(w)
-  else kolam.push(Promise.resolve(w))
-}
+const { pinjam, lepas } = buatKolamPekerja(JUMLAH, bikinPekerja)
 export const jumlahPekerja = JUMLAH
 // Pekerja sendiri untuk pemakai lain (rekap gabungan), di luar kolam halaman.
 let tunggal = null
 export function pekerjaOcr(lapor = () => {}) {
-  if (!tunggal) { tunggal = buatPekerja(lapor); dibuat--; tunggal.catch(() => { tunggal = null }) }
+  if (!tunggal) { tunggal = bikinPekerja(lapor); tunggal.catch(() => { tunggal = null }) }
   return tunggal
 }
 
