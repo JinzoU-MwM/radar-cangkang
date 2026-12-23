@@ -1233,8 +1233,9 @@ export function periksaRekening(trx, info = {}) {
   // Baris yang ditambahkan dari selisih saldo tidak ada di scan: angkanya cocok, tapi dokumennya tidak lengkap.
   const ditambah = rows.filter(t => t.ditambah && !t.manual)
   const tahunAneh = rows.filter(t => tahunDari(t.tgl) > new Date().getFullYear()).length
-  const masalah = tahunAneh || putus.length || tanpaArah.length || cek.some(c => !c.ok) || lompat.some(l => !l.salahBaca) || ditambah.length
-  return { status: masalah ? 'periksa' : diuji || cek.length ? 'cocok' : 'tak-teruji', diuji, cocok, putus, tanpaArah, cek, lompat, ditambah, tahunAneh, totalK: K, totalD: D,
+  const tglAneh = rows.filter(t => tanggalMustahil(t.tgl)).map(t => t.tgl)
+  const masalah = tahunAneh || tglAneh.length || putus.length || tanpaArah.length || cek.some(c => !c.ok) || lompat.some(l => !l.salahBaca) || ditambah.length
+  return { status: masalah ? 'periksa' : diuji || cek.length ? 'cocok' : 'tak-teruji', diuji, cocok, putus, tanpaArah, cek, lompat, ditambah, tahunAneh, tglAneh, totalK: K, totalD: D,
     salahBaca: rows.filter(t => t.saldoTerbaca != null).length }
 }
 
@@ -1454,6 +1455,7 @@ export function butirPeriksa(p) {
     out.push({ teks: `${nama}: ${teks}`, ok: c.ok })
   }
   if (p.tahunAneh) out.push({ teks: `${p.tahunAneh} transaksi bertahun di masa depan (tahun salah baca; baca scan yang lebih jelas atau cek dokumen asli)`, ok: false })
+  if (p.tglAneh?.length) out.push({ teks: `${p.tglAneh.length} transaksi bertanggal mustahil (${[...new Set(p.tglAneh)].slice(0, 3).join(', ')}; kemungkinan salah baca OCR, cek dokumen asli)`, ok: false })
   if (p.tanpaArah.length) out.push({ teks: `${p.tanpaArah.length} transaksi arah tak terbaca`, ok: false })
   if (p.ditambah?.length) out.push({ teks: `${p.ditambah.length} baris tidak ada di scan (ditambahkan dari selisih saldo; cek dokumen asli)`, ok: false })
   for (const l of p.lompat || []) {
@@ -1514,6 +1516,14 @@ export function barisTerlewat(trx, info, p) {
 // Tahun di masa depan pasti salah baca (mis. 2026 terbaca 2028). Penggantinya tahun periode kop, atau tahun terbanyak di
 // berkas yang sama; bila keduanya tidak ada, tahun tidak ditebak (periksaRekening menandai PERIKSA).
 const tahunDari = t => (t?.length === 10 ? +t.slice(6) : null)
+// Tanggal kalender mustahil (mis. 31/02/2025, 29/02/2025, 31/04/2025): baris tetap disimpan tapi ditandai PERIKSA.
+export function tanggalMustahil(tgl) {
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(tgl || '').trim())
+  if (!m) return false
+  const [d, mo, y] = [+m[1], +m[2], +m[3]]
+  if (mo < 1 || mo > 12 || d < 1) return true
+  return d > new Date(y, mo, 0).getDate()
+}
 export function betulTahunMustahil(trx, info, kini = new Date().getFullYear()) {
   const wajar = y => y != null && y <= kini
   const hitung = new Map()
