@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { bacaRekening, trxDariTabel, deteksiBank, periksaRekening, koreksiSaldo, saranSelisih } from '../rekeningKoran.js'
+import { bacaRekening, trxDariTabel, deteksiBank, periksaRekening, koreksiSaldo, saranSelisih, saringPutusBesar } from '../rekeningKoran.js'
 import { tabelDariItems } from '../bacaKolom.js'
 import { perjelasGambar } from '../garisTabel.js'
 import { pilihHalaman } from '../bacaBerkas.js'
@@ -177,5 +177,16 @@ describe('perbaikan baca rekening (BJB, Mandiri ekspor, BCA/BSI)', () => {
     const beg = bacaRekening(['Begining Balance : 1,870,075.61', 'Ending Balance : 1,331,926.91'])
     expect(beg.info.saldoAwal).toBe(1870075.61)
     expect(beg.info.saldoAkhir).toBe(1331926.91)
+  })
+
+  it('saringPutusBesar: memisahkan baris putus kecil (< Rp5 juta) agar dilewati otomatis', () => {
+    const putus = [
+      { tgl: '08/01/2025', nominal: 25000, arah: 'D', saldo: 10000000, harap: 10005000, selisih: -5000 }, // kecil
+      { tgl: '26/01/2025', nominal: 10, arah: 'K', saldo: 93379000, harap: 83379010, selisih: 9999990 }, // besar karena selisih >= 5jt
+      { tgl: '30/03/2025', nominal: 20000000, arah: 'K', saldo: 50000000, harap: 50001000, selisih: -1000 }, // besar karena nominal >= 5jt
+    ]
+    const { besar, kecil } = saringPutusBesar(putus)
+    expect(kecil.map(x => x.tgl)).toEqual(['08/01/2025'])
+    expect(besar.map(x => x.tgl)).toEqual(['26/01/2025', '30/03/2025'])
   })
 })

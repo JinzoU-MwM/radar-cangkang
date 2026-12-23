@@ -8,7 +8,7 @@ import { computed, markRaw, ref, watch } from 'vue'
 import { bacaBerkasRekening, pesanGagalPdf, JENIS_DITERIMA, AKSEN_TERIMA } from '../lib/bacaBerkas.js'
 import { kelompokBerkas, lengkapiDariFolder, perluPeriksa, teksCatatan, teksRingkas, namaPtDariJalur, namaUnduhan } from '../lib/daftarBerkas.js'
 import { teksHaji, SAMPLING, KATEGORI_HPP, KATEGORI_BEBAN, POLA_BULAT, akunDari, saldoTahun, cocokLapkeu,
-  saringSampling, pilihPerPos, pilihPerNama, BATAS_SATU_NAMA, urutkan, notepadSampling, berkasXlsx, periksaRekening, barisTerlewat, deteksiBank, ringkasPeriksa, butirPeriksa, teksSelisih, saranSelisih, rincianBuang, buangGanda, bulanKosong, namaBulan, rupiah, parseAngka } from '../lib/rekeningKoran.js'
+  saringSampling, pilihPerPos, pilihPerNama, BATAS_SATU_NAMA, urutkan, notepadSampling, berkasXlsx, periksaRekening, barisTerlewat, deteksiBank, ringkasPeriksa, butirPeriksa, teksSelisih, saranSelisih, saringPutusBesar, rincianBuang, buangGanda, bulanKosong, namaBulan, rupiah, parseAngka } from '../lib/rekeningKoran.js'
 import { cekTransferSendiri } from '../lib/penggabungan.js'
 import { kunciPt, kunciBerkas, rencanaPembaruan, teksPembaruan, dataSimpan, isiFolder as isiFolderTersambung, dukungFolder, izinBaca, ambilPt, simpanPt, hapusPt, daftarPt } from '../lib/folderTersambung.js'
 
@@ -184,6 +184,13 @@ const ringkasBerkas = computed(() => {
 })
 // Daftar dikelompokkan per bank + rekening; saringan "hanya PERIKSA" hanya mengubah tampilan.
 const hanyaPeriksa = ref(false)
+// Baris saldo putus dengan nominal & selisih < Rp5 juta otomatis dilewati (tidak memengaruhi sampling); bisa
+// ditampilkan lagi bila ingin mengecek detail biaya kecil.
+const tampilPutusKecil = ref(false)
+const putusTampil = b => {
+  const { besar, kecil } = saringPutusBesar(b.periksa?.putus)
+  return { tampil: tampilPutusKecil.value ? (b.periksa?.putus || []) : besar, lewat: kecil.length }
+}
 const kelompok = computed(() => kelompokBerkas(berkas.value)
   .map(k => ({ ...k, tampil: hanyaPeriksa.value ? k.isi.filter(x => perluPeriksa(x.b)) : k.isi }))
   .filter(k => k.tampil.length))
@@ -554,9 +561,12 @@ async function salin() {
                   <ul v-if="butirPeriksa(b.periksa).length" class="butir"><li v-for="(x, i) in butirPeriksa(b.periksa)" :key="i" :class="x.ok ? 'ok' : 'err'">{{ x.teks }}</li></ul>
                   <span v-else class="muted">{{ ringkasPeriksa(b.periksa) }}</span>
                   <template v-if="b.periksa?.putus.length">
-                    <p class="small">Baris yang saldonya tidak nyambung (cocokkan dengan dokumen asli; nominal dan arah bisa dibetulkan di sini):</p>
-                    <ul class="betul">
-                      <li v-for="(t, i) in b.periksa.putus.slice(0, 15)" :key="i">
+                    <p class="small">Baris yang saldonya tidak nyambung (cocokkan dengan dokumen asli; nominal dan arah bisa dibetulkan di sini):
+                      <button v-if="putusTampil(b).lewat" type="button" class="btn kecil" @click="tampilPutusKecil = !tampilPutusKecil">{{ tampilPutusKecil ? 'Lewati' : 'Tampilkan' }} {{ putusTampil(b).lewat }} baris kecil (&lt; Rp5 jt)</button>
+                    </p>
+                    <p v-if="!putusTampil(b).tampil.length" class="small muted">Semua {{ putusTampil(b).lewat }} baris putus di bawah Rp5 juta (dilewati otomatis; tidak memengaruhi sampling).</p>
+                    <ul v-else class="betul">
+                      <li v-for="(t, i) in putusTampil(b).tampil.slice(0, 15)" :key="i">
                         {{ t.tgl }} · {{ (t.ket || '').slice(0, 50) }} ·
                         <input :value="t.asal.nominal.toLocaleString('id-ID')" class="field angka" inputmode="numeric" :aria-label="`Nominal ${t.tgl}`" @change="ubahTrx(b, t.asal, 'nominal', $event.target.value)">
                         <select :value="t.asal.arah" class="field pilih" :aria-label="`Arah ${t.tgl}`" @change="ubahTrx(b, t.asal, 'arah', $event.target.value)"><option value="K">kredit</option><option value="D">debit</option></select>
@@ -564,7 +574,7 @@ async function salin() {
                         <button v-if="saranSelisih(t)" type="button" class="btn kecil" title="Isi nominal dan arah otomatis dari selisih saldo tercetak terhadap saldo sebelumnya" @click="pakaiSelisih(b, t)">Pakai {{ saranSelisih(t).arah === 'K' ? 'kredit' : 'debit' }} {{ rupiah(saranSelisih(t).nominal) }}</button>
                         <button v-if="barisTerlewat(b.trx, b.info, t)" type="button" class="btn kecil" @click="tambahTerlewat(b, t)">Tambah baris terlewat{{ (r => (r.baris.no ? ` No ${r.baris.no}` : '') + ` (${r.baris.tgl === r.baris.tglSampai ? r.baris.tgl : `${r.baris.tgl.slice(0, 5)}–${r.baris.tglSampai}`})`)(barisTerlewat(b.trx, b.info, t)) }}: {{ t.selisih > 0 ? 'kredit' : 'debit' }} {{ rupiah(Math.abs(t.selisih)) }}</button>
                       </li>
-                      <li v-if="b.periksa.putus.length > 15">dan {{ b.periksa.putus.length - 15 }} baris lain</li>
+                      <li v-if="putusTampil(b).tampil.length > 15">dan {{ putusTampil(b).tampil.length - 15 }} baris lain</li>
                     </ul>
                     <span class="muted">Saldo putus berarti ada transaksi terlewat (mis. halaman terpotong saat scan; cek nomor urut baris di dokumen) atau angka salah baca. Tombol tambah baris hanya muncul bila baris itu membuat saldo awal + kredit − debit sama dengan saldo akhir di kop; selain itu cocokkan manual.</span>
                   </template>
