@@ -397,6 +397,27 @@ describe('kelengkapan: dibuang, ganda, bulan kosong', () => {
     expect(g2.perBerkas.map(x => x.length)).toEqual([1, 1])
     expect(g2.ganda).toHaveLength(0)
   })
+  it('berkas PERIKSA yang isinya sudah tercakup berkas COCOK dari rekening sama ditandai tercakup dan tidak masuk hitungan', () => {
+    const t1 = t('15/01/2025', 'TRF JAN', 10e6, 'K', 50e6)
+    const t2 = t('15/05/2025', 'AGF DARI 163', 34_833_630.34, 'D', 10_000)
+    const t3 = t('20/11/2025', 'TRF NOV', 20e6, 'K', 30_010_000)
+    const g = buangGanda([
+      { nama: '1. JANUARI - DESEMBER FULL 2025.pdf', bank: 'MANDIRI', rekening: '1630001073777', periksa: { status: 'cocok', cocok: 184 }, trx: [t1, t2, t3] },
+      { nama: 'MEI - NOVEMBER 2025.pdf', bank: 'MANDIRI', rekening: '163-00-0107377-7', periksa: { status: 'periksa', cocok: 1 }, trx: [
+        { ...t2 },
+        t('16/05/2025', 'AGF-RUSAK-OCR', 34_833_630.34, 'K', 10_000), // baris OCR salah baca
+      ] },
+    ])
+    expect(g.tercakup).toEqual(['', '1. JANUARI - DESEMBER FULL 2025.pdf'])
+    expect(g.perBerkas.map(x => x.length)).toEqual([3, 0])
+    // Berkas bulan terpisah (Feb tidak ada di berkas utama) tidak pernah ditandai tercakup.
+    const gFeb = buangGanda([
+      { nama: '1. JANUARI - DESEMBER 2025.pdf', bank: 'BCA', rekening: '5421498998', periksa: { status: 'cocok', cocok: 10 }, trx: [t1, t3] },
+      { nama: '2. FEBRUARI 2025.pdf', bank: 'BCA', rekening: '5421498998', periksa: { status: 'periksa', cocok: 1 }, trx: [t('10/02/2025', 'TRF FEB', 5e6, 'K', 55e6)] },
+    ])
+    expect(gFeb.tercakup).toEqual(['', ''])
+    expect(gFeb.perBerkas.map(x => x.length)).toEqual([2, 1])
+  })
   it('bacaRekening: ganda antar periode kop tumpang tindih dalam satu PDF dibuang; kembar di periode sama tetap dihitung', () => {
     const baris = [
       'PERIODE : 01/01/2025 s/d 31/01/2025',

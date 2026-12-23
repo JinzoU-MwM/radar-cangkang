@@ -864,7 +864,8 @@ export function buangGanda(daftar) {
       const nomCocok = asalS && (Math.round(asalS.nominal * 100) === Math.round(t.nominal * 100) || tanpaSen(asalS.nominal) || tanpaSen(t.nominal))
       const cocokS = asalS && asalS.idx !== idx && senCocok && nomCocok && (!t.arah || !asalS.arah || t.arah === asalS.arah)
       if ((asal != null && asal.idx !== idx) || cocokS) {
-        ganda.push({ ...t, berkas: b.nama, sama: asal != null && asal.idx !== idx ? asal.berkas : asalS.berkas })
+        const sumber = asal != null && asal.idx !== idx ? asal : asalS
+        ganda.push({ ...t, berkas: b.nama, sama: sumber.berkas, berkasIdx: idx, samaIdx: sumber.idx })
       } else {
         unik.push(t); milik.add(k)
         if (ks && !milikSaldo.has(ks)) milikSaldo.set(ks, { arah: t.arah || '', saldo: t.saldo, nominal: t.nominal })
@@ -874,7 +875,44 @@ export function buangGanda(daftar) {
     for (const [ks, info] of milikSaldo) if (!dilihatSaldo.has(ks)) dilihatSaldo.set(ks, { idx, berkas: b.nama, ...info })
     perBerkas[idx] = unik
   }
-  return { perBerkas, ganda }
+  const tercakup = cariBerkasTercakup(daftar || [], perBerkas, ganda, akun)
+  for (let i = 0; i < tercakup.length; i++) if (tercakup[i]) perBerkas[i] = []
+  return { perBerkas, ganda, tercakup }
+}
+
+// Berkas dari rekening sama yang isinya sudah tercakup penuh oleh berkas lain: tidak dimasukkan ke hitungan dan tidak
+// perlu revisi, cukup tampil sebagai keterangan. Syarat:
+// 1. Semua transaksinya sudah terbuang oleh buangGanda (perBerkas kosong), ATAU
+// 2. Berkas lain dari rekening sama berstatus COCOK, mencakup seluruh rentang tanggal & seluruh bulan yang ada di
+//    berkas ini, dan minimal ada satu transaksi yang cocok di buangGanda (bukan berkas bulan terpisah seperti Feb BCA).
+function cariBerkasTercakup(daftar, perBerkas, ganda, akun) {
+  const isoValid = trx => (trx || []).map(t => tglIso(t.tgl)).filter(s => /^\d{4}-\d{2}-\d{2}$/.test(s)).sort()
+  const bulanSet = isos => new Set(isos.map(s => s.slice(0, 7)))
+  const info = daftar.map(b => {
+    const isos = isoValid(b.trx)
+    return { ak: akun(b), cocok: b.periksa?.status === 'cocok', isos, bulan: bulanSet(isos), n: b.trx?.length || 0 }
+  })
+  return daftar.map((b, i) => {
+    if (!info[i].n) return ''
+    // Kasus 1: 100% transaksi berkas ini sudah masuk berkas lain lewat buangGanda.
+    if (!perBerkas[i]?.length) {
+      const g = ganda.find(x => x.berkasIdx === i)
+      return g ? g.sama : ''
+    }
+    // Kasus 2: berkas ini bermasalah/belum cocok, tapi seluruh tanggal & bulannya sudah tercakup oleh berkas COCOK
+    // dari rekening yang sama dan ada transaksi yang cocok di buangGanda.
+    if (info[i].cocok || !info[i].ak || !info[i].isos.length) return ''
+    const minB = info[i].isos[0], maxB = info[i].isos.at(-1)
+    for (let j = 0; j < daftar.length; j++) {
+      if (j === i || !info[j].cocok || info[j].ak !== info[i].ak || !info[j].isos.length) continue
+      if (info[j].n < info[i].n) continue
+      if (minB < info[j].isos[0] || maxB > info[j].isos.at(-1)) continue
+      if (![...info[i].bulan].every(m => info[j].bulan.has(m))) continue
+      if (!ganda.some(x => x.berkasIdx === i && x.samaIdx === j)) continue
+      return daftar[j].nama
+    }
+    return ''
+  })
 }
 
 const NAMA_BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']

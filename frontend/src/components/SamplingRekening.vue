@@ -157,8 +157,9 @@ function pakaiSemuaSelisih(b) {
   versi.value++
   b.periksa = periksaRekening(b.trx, b.info)
 }
-// Berkas yang hanya kurang baris hilang/terpotong di scan otomatis dilewati; bisa juga dilewati manual 1-klik.
-const dilewati = b => !!b.lewati || (!b.bukaPaksa && hanyaHilangTakTertebak(b.periksa))
+// Berkas yang isinya sudah tercakup berkas lain, atau hanya kurang baris hilang/terpotong di scan, otomatis dilewati.
+const tercakupOleh = b => { const i = berkas.value.indexOf(b); return i >= 0 ? (unik.value.tercakup?.[i] || '') : '' }
+const dilewati = b => !!b.lewati || (!b.bukaPaksa && (!!tercakupOleh(b) || hanyaHilangTakTertebak(b.periksa)))
 const bermasalah = b => perluPeriksa(b) && !dilewati(b)
 function tukarLewati(b) {
   if (dilewati(b)) { b.lewati = false; b.bukaPaksa = true }
@@ -559,13 +560,17 @@ async function salin() {
                 <input v-model.lazy="b.rekening" class="field rek" placeholder="no. rekening" :aria-label="`Nomor rekening ${b.nama}`"></td>
               <td class="num muted">{{ b.jumlah }} transaksi</td>
               <td :class="bermasalah(b) ? 'err' : b.periksa?.status === 'cocok' ? 'ok' : 'muted'">
-                {{ b.catatan ? 'CATATAN' : b.galat ? 'gagal dibaca' : b.periksa?.status === 'cocok' ? `COCOK ${b.periksa.cocok}/${b.periksa.diuji}` : dilewati(b) ? 'DILEWATI (baris hilang)' : b.periksa?.status === 'periksa' ? 'PERIKSA' : b.periksa ? 'tak bisa diperiksa' : (b.proses || 'membaca…') }}
+                {{ b.catatan ? 'CATATAN' : b.galat ? 'gagal dibaca' : tercakupOleh(b) ? 'TERCAKUP' : b.periksa?.status === 'cocok' ? `COCOK ${b.periksa.cocok}/${b.periksa.diuji}` : dilewati(b) ? 'DILEWATI (baris hilang)' : b.periksa?.status === 'periksa' ? 'PERIKSA' : b.periksa ? 'tak bisa diperiksa' : (b.proses || 'membaca…') }}
                 <span v-if="b.ocr" class="muted"> · OCR{{ b.koreksi ? `, ${b.koreksi} dikoreksi` : '' }}</span>
               </td>
               <td>
-                <button v-if="b.periksa?.status === 'periksa'" type="button" class="btn kecil" @click="tukarLewati(b)">{{ dilewati(b) ? 'Buka' : 'Lewati' }}</button>
+                <button v-if="b.periksa?.status === 'periksa' && !tercakupOleh(b)" type="button" class="btn kecil" @click="tukarLewati(b)">{{ dilewati(b) ? 'Buka' : 'Lewati' }}</button>
                 <button type="button" class="btn kecil" :aria-label="`Hapus ${b.nama}`" @click="hapus(b.id)">Hapus</button>
               </td>
+            </tr>
+            <tr v-if="tercakupOleh(b)">
+              <td></td>
+              <td colspan="5" class="rinci small muted">Berkas ini isinya sama dengan {{ tercakupOleh(b) }} — tidak masuk perhitungan dan tidak perlu revisi.</td>
             </tr>
             <tr v-if="b.catatan">
               <td></td>
