@@ -3,7 +3,7 @@
 // mana pun. Beberapa pekerja (setengah jumlah thread prosesor dikurangi satu, paling banyak 6, supaya komputer tetap lancar) dipakai bergantian supaya halaman dibaca
 // bersamaan.
 import { kataDariBaris } from './ocrKata.js'
-import { kemiringanGambar, putar, cariGaris, hapusGaris, kotakKolom, atasTiapBaris, ratakanSel, pecahBaris } from './garisTabel.js'
+import { kemiringanGambar, putar, cariGaris, hapusGaris, kotakKolom, atasTiapBaris, ratakanSel, pecahBaris, perjelasGambar } from './garisTabel.js'
 
 const JUMLAH = Math.max(1, Math.min(6, Math.floor((globalThis.navigator?.hardwareConcurrency || 2) / 2) - 1))
 const kolam = [], antre = []
@@ -11,7 +11,7 @@ let dibuat = 0
 function buatPekerja(lapor) {
   dibuat++
   const p = (async () => {
-    lapor('Menyiapkan pembaca gambar (sekali, sekitar 7 MB)…')
+    lapor('Menyiapkan pembaca gambar (sekali, sekitar 11 MB)…')
     const { createWorker } = await import('tesseract.js')
     const dasar = new URL(`./${__OCR__}/`, document.baseURI).href
     return createWorker('eng', 1, { workerPath: dasar + 'worker.min.js', corePath: dasar, langPath: dasar.replace(/\/$/, ''), gzip: true })
@@ -53,7 +53,8 @@ export async function kataKanvas(kanvas, opsiBaca = {}) {
   } finally { lepas(w) }
 }
 // `teliti`: daftar indeks kolom angka/tanggal (dari hasil cepat `kolomAngka`); sel-selnya dibaca satu per satu.
-async function bacaKanvas(w, kanvas, { page = 1, skala = 1, tinggi = null, teliti = null } = {}) {
+// `kontras`: perjelas kontras halaman scan pudar/dot-matrix (dipakai hanya pada percobaan ulang halaman PERIKSA).
+async function bacaKanvas(w, kanvas, { page = 1, skala = 1, tinggi = null, teliti = null, kontras = false } = {}) {
   const W = kanvas.width, H = kanvas.height, ctx = kanvas.getContext('2d', { willReadFrequently: true })
   const img = ctx.getImageData(0, 0, W, H), px = img.data
   let g = new Uint8Array(W * H)
@@ -65,8 +66,16 @@ async function bacaKanvas(w, kanvas, { page = 1, skala = 1, tinggi = null, telit
     const { data } = await w.recognize(kanvas, rect ? { rectangle: rect } : {}, { blocks: true })
     return kataDariBaris((data.blocks || []).flatMap(b => b.paragraphs.flatMap(p => p.lines)), opsi)
   }
-  // Halaman tanpa tabel berbingkai dibaca apa adanya (pelurusan dan hapus garis justru memperburuk hasilnya).
-  if (!garis) return baca()
+  // Halaman tanpa tabel berbingkai: percobaan pertama dibaca apa adanya; percobaan ulang (`kontras`) diperjelas
+  // kontrasnya agar cetakan pudar/dot-matrix lebih terbaca.
+  if (!garis) {
+    if (kontras) {
+      const p = perjelasGambar(g, W, H)
+      for (let i = 0; i < p.length; i++) { px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = p[i]; px[i * 4 + 3] = 255 }
+      ctx.putImageData(img, 0, 0)
+    }
+    return baca()
+  }
   hapusGaris(g, W, H)
   for (let i = 0; i < g.length; i++) { px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = g[i]; px[i * 4 + 3] = 255 }
   ctx.putImageData(img, 0, 0)

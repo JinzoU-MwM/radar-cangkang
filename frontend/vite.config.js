@@ -18,13 +18,13 @@ try { BUILD = execSync('git rev-parse --short=7 HEAD', { stdio: ['ignore', 'pipe
 // ke dist/assets/ocr-<versi>/ dengan nama tetap karena tesseract.js menyusun nama berkasnya sendiri; versi di nama
 // folder membuat berkas boleh disimpan permanen di browser. Hanya tersedia di hasil build (bukan `vite dev`).
 const require = createRequire(import.meta.url)
-const OCR = `assets/ocr-${require('tesseract.js/package.json').version}-${require('tesseract.js-core/package.json').version}`
+const OCR = `assets/ocr-${require('tesseract.js/package.json').version}-${require('tesseract.js-core/package.json').version}-best`
 const OCR_BERKAS = {
   'worker.min.js': 'tesseract.js/dist/worker.min.js',
   'tesseract-core-lstm.wasm.js': 'tesseract.js-core/tesseract-core-lstm.wasm.js',
   'tesseract-core-simd-lstm.wasm.js': 'tesseract.js-core/tesseract-core-simd-lstm.wasm.js',
   'tesseract-core-relaxedsimd-lstm.wasm.js': 'tesseract.js-core/tesseract-core-relaxedsimd-lstm.wasm.js',
-  'eng.traineddata.gz': '@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz',
+  'eng.traineddata.gz': '@tesseract.js-data/eng/4.0.0/eng.traineddata.gz',
 }
 const salinOcr = {
   name: 'salin-ocr',

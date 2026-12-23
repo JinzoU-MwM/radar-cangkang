@@ -180,3 +180,23 @@ export function pecahBaris(batas, kata) {
   }
   return out
 }
+
+// Perjelas kontras halaman scan pudar/dot-matrix: regangkan rentang keabuan dari persentil gelap–terang dan
+// gelapkan goresan tipis di bawah latar lokal agar huruf/angka tipis lebih terbaca OCR.
+export function perjelasGambar(g) {
+  const hist = new Uint32Array(256)
+  for (let i = 0; i < g.length; i++) hist[g[i]]++
+  const total = g.length || 1
+  let lo = 0, hi = 255, acc = 0
+  for (let i = 0; i < 256; i++) { acc += hist[i]; if (acc >= total * 0.01) { lo = i; break } }
+  acc = 0
+  for (let i = 255; i >= 0; i--) { acc += hist[i]; if (acc >= total * 0.05) { hi = i; break } }
+  const span = Math.max(20, hi - lo)
+  const out = new Uint8Array(g.length)
+  for (let i = 0; i < g.length; i++) {
+    const norm = Math.max(0, Math.min(1, (g[i] - lo) / span))
+    // Gamma > 1 menggelapkan tinta abu-abu pudar tanpa menghitamkan latar putih bersih.
+    out[i] = norm >= 0.88 ? 255 : Math.round(Math.pow(norm / 0.88, 1.8) * 240)
+  }
+  return out
+}

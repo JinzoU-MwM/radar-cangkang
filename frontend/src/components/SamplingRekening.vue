@@ -8,7 +8,7 @@ import { computed, markRaw, ref, watch } from 'vue'
 import { bacaBerkasRekening, pesanGagalPdf, JENIS_DITERIMA, AKSEN_TERIMA } from '../lib/bacaBerkas.js'
 import { kelompokBerkas, lengkapiDariFolder, perluPeriksa, teksCatatan, teksRingkas, namaPtDariJalur, namaUnduhan } from '../lib/daftarBerkas.js'
 import { teksHaji, SAMPLING, KATEGORI_HPP, KATEGORI_BEBAN, POLA_BULAT, akunDari, saldoTahun, cocokLapkeu,
-  saringSampling, pilihPerPos, pilihPerNama, BATAS_SATU_NAMA, urutkan, notepadSampling, berkasXlsx, periksaRekening, barisTerlewat, deteksiBank, ringkasPeriksa, butirPeriksa, teksSelisih, rincianBuang, buangGanda, bulanKosong, namaBulan, rupiah, parseAngka } from '../lib/rekeningKoran.js'
+  saringSampling, pilihPerPos, pilihPerNama, BATAS_SATU_NAMA, urutkan, notepadSampling, berkasXlsx, periksaRekening, barisTerlewat, deteksiBank, ringkasPeriksa, butirPeriksa, teksSelisih, saranSelisih, rincianBuang, buangGanda, bulanKosong, namaBulan, rupiah, parseAngka } from '../lib/rekeningKoran.js'
 import { cekTransferSendiri } from '../lib/penggabungan.js'
 import { kunciPt, kunciBerkas, rencanaPembaruan, teksPembaruan, dataSimpan, isiFolder as isiFolderTersambung, dukungFolder, izinBaca, ambilPt, simpanPt, hapusPt, daftarPt } from '../lib/folderTersambung.js'
 
@@ -138,6 +138,16 @@ async function lepas(e) {
 function ubahTrx(b, t, kunci, v) {
   t[kunci] = kunci === 'nominal' ? parseAngka(v) || 0 : v
   t.dibetulkan = true
+  versi.value++
+  b.periksa = periksaRekening(b.trx, b.info)
+}
+// 1-klik samakan nominal dan arah baris yang putus dengan selisih saldo tercetak terhadap saldo sebelumnya.
+function pakaiSelisih(b, t) {
+  const s = saranSelisih(t)
+  if (!s) return
+  t.asal.nominal = s.nominal
+  t.asal.arah = s.arah
+  t.asal.dibetulkan = true
   versi.value++
   b.periksa = periksaRekening(b.trx, b.info)
 }
@@ -551,6 +561,7 @@ async function salin() {
                         <input :value="t.asal.nominal.toLocaleString('id-ID')" class="field angka" inputmode="numeric" :aria-label="`Nominal ${t.tgl}`" @change="ubahTrx(b, t.asal, 'nominal', $event.target.value)">
                         <select :value="t.asal.arah" class="field pilih" :aria-label="`Arah ${t.tgl}`" @change="ubahTrx(b, t.asal, 'arah', $event.target.value)"><option value="K">kredit</option><option value="D">debit</option></select>
                         <span class="muted">saldo tercetak {{ rupiah(t.saldo) }}, seharusnya {{ rupiah(t.harap) }} (tercetak {{ teksSelisih(t.selisih) }})</span>
+                        <button v-if="saranSelisih(t)" type="button" class="btn kecil" title="Isi nominal dan arah otomatis dari selisih saldo tercetak terhadap saldo sebelumnya" @click="pakaiSelisih(b, t)">Pakai {{ saranSelisih(t).arah === 'K' ? 'kredit' : 'debit' }} {{ rupiah(saranSelisih(t).nominal) }}</button>
                         <button v-if="barisTerlewat(b.trx, b.info, t)" type="button" class="btn kecil" @click="tambahTerlewat(b, t)">Tambah baris terlewat{{ (r => (r.baris.no ? ` No ${r.baris.no}` : '') + ` (${r.baris.tgl === r.baris.tglSampai ? r.baris.tgl : `${r.baris.tgl.slice(0, 5)}–${r.baris.tglSampai}`})`)(barisTerlewat(b.trx, b.info, t)) }}: {{ t.selisih > 0 ? 'kredit' : 'debit' }} {{ rupiah(Math.abs(t.selisih)) }}</button>
                       </li>
                       <li v-if="b.periksa.putus.length > 15">dan {{ b.periksa.putus.length - 15 }} baris lain</li>
