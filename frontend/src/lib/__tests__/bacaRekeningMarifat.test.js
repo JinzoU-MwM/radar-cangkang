@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { bacaRekening, trxDariTabel, deteksiBank, periksaRekening } from '../rekeningKoran.js'
+import { bacaRekening, trxDariTabel, deteksiBank, periksaRekening, koreksiSaldo } from '../rekeningKoran.js'
 import { tabelDariItems } from '../bacaKolom.js'
 
 describe('perbaikan baca rekening (BJB, Mandiri ekspor, BCA/BSI)', () => {
@@ -97,5 +97,22 @@ describe('perbaikan baca rekening (BJB, Mandiri ekspor, BCA/BSI)', () => {
     const trx = trxDariTabel(tab.rows, { tahun: 2025 })
     expect(trx[0].nominal).toBe(11000000)
     expect(trx[0].saldo).toBe(5000000)
+  })
+
+  it('koreksiSaldo: otomatis perbaiki saldo hilang ribuan (×1000), nominal terpotong (10→10jt), dan arah DB/CR terbalik', () => {
+    const trx = [
+      { tgl: '09/01/2025', ket: 'AWAL', nominal: 275000, arah: 'D', saldo: 464404000 },
+      { tgl: '10/01/2025', ket: 'TRSF CR', nominal: 32000000, arah: 'K', saldo: 496404 }, // hilang ,000
+      { tgl: '13/01/2025', ket: 'TRSF DB', nominal: 428000000, arah: 'D', saldo: 428496404, saldoHitung: true },
+      { tgl: '13/01/2025', ket: 'BIAYA', nominal: 25000, arah: 'D', saldo: 68379000 },
+      { tgl: '26/01/2025', ket: 'SWITCHING CR 0,000.00', nominal: 10, arah: 'K', saldo: 78379000 }, // terpotong 10jt -> 10
+      { tgl: '30/01/2025', ket: 'TRSF DB', nominal: 30000000, arah: 'K', saldo: 48379000 }, // arah terbalik K padahal D
+    ]
+    const hasil = koreksiSaldo(trx, { saldoAwal: 464679000 })
+    expect(hasil[1].saldo).toBe(496404000)
+    expect(hasil[2].saldo).toBe(68404000)
+    expect(hasil[4].nominal).toBe(10000000)
+    expect(hasil[5].arah).toBe('D')
+    expect(periksaRekening(hasil, { saldoAwal: 464679000 }).status).toBe('cocok')
   })
 })
