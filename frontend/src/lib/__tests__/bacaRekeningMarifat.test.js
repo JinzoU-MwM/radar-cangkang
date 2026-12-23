@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { bacaRekening, trxDariTabel, deteksiBank, periksaRekening, butirPeriksa, koreksiSaldo, saranSelisih, terapkanSemuaSaran, hanyaHilangTakTertebak, saringPutusBesar, tebakTahun, parseAngka, tanggalMustahil, betulTahunMustahil } from '../rekeningKoran.js'
+import { bacaRekening, trxDariTabel, deteksiBank, periksaRekening, butirPeriksa, koreksiSaldo, saranSelisih, terapkanSemuaSaran, terapkanSaranOtomatis, hanyaHilangTakTertebak, lengkapiBankDariDaftar, saringPutusBesar, tebakTahun, parseAngka, tanggalMustahil, betulTanggalMustahil, betulTahunMustahil } from '../rekeningKoran.js'
 import { invoiceManual } from '../invoice.js'
 import { tabelDariItems } from '../bacaKolom.js'
 import { perjelasGambar } from '../garisTabel.js'
@@ -270,5 +270,42 @@ describe('perbaikan baca rekening (BJB, Mandiri ekspor, BCA/BSI)', () => {
       { tgl: '01/02/2025', ket: 'A', nominal: 10_000_000, arah: 'K', saldo: 50_000_000 },
     ], { saldoAwal: 0 })
     expect(hanyaHilangTakTertebak(putusBesar)).toBe(false)
+  })
+
+  it('terapkanSaranOtomatis: betulkan baris putus yang saldonya terverifikasi baris berikutnya tanpa melawan DB/CR', () => {
+    const trx = [
+      { tgl: '01/03/2025', ket: 'TRF MASUK', nominal: 10_000_000, arah: 'K', saldo: 100_000_000 },
+      { tgl: '07/03/2025', ket: 'BI-FAST CR ADE', nominal: 14_550_000, arah: 'K', saldo: 114_269_800 }, // seharusnya 14.269.800
+      { tgl: '08/03/2025', ket: 'TRF KELUAR', nominal: 4_269_800, arah: 'D', saldo: 110_000_000 },
+    ]
+    const n = terapkanSaranOtomatis(trx, { saldoAwal: 90_000_000, saldoAkhir: 110_000_000 })
+    expect(n).toBe(1)
+    expect(trx[1].nominal).toBe(14_269_800)
+    expect(periksaRekening(trx, { saldoAwal: 90_000_000, saldoAkhir: 110_000_000 }).status).toBe('cocok')
+  })
+
+  it('betulTanggalMustahil: perbaiki 30/02/2025 dan 31/04/2025 dari baris tetangga dan catat koreksi', () => {
+    const trx = [
+      { tgl: '20/02/2025', ket: 'A', nominal: 1_000_000, arah: 'K', saldo: 1_000_000 },
+      { tgl: '30/02/2025', ket: 'B', nominal: 1_000_000, arah: 'K', saldo: 2_000_000 },
+      { tgl: '25/02/2025', ket: 'C', nominal: 1_000_000, arah: 'K', saldo: 3_000_000 },
+      { tgl: '31/04/2025', ket: 'D', nominal: 1_000_000, arah: 'K', saldo: 4_000_000 },
+    ]
+    const rapi = betulTanggalMustahil(trx)
+    expect(rapi[1].tgl).toBe('25/02/2025')
+    expect(rapi[1].koreksi).toContain('30/02/2025')
+    expect(rapi[3].tgl).toBe('30/04/2025')
+    expect(periksaRekening(rapi, { saldoAwal: 0 }).status).toBe('cocok')
+  })
+
+  it('lengkapiBankDariDaftar: isi bank/rekening kosong dari nomor rekening sama atau transaksi cocok', () => {
+    const daftar = [
+      { nama: 'full.pdf', bank: 'MANDIRI', rekening: '1630001073777', trx: [{ tgl: '15/05/2025', nominal: 10_000_000, saldo: 50_000_000 }] },
+      { nama: 'tanpa-bank.pdf', bank: '', rekening: '163-00-0107377-7', trx: [] },
+      { nama: 'tanpa-keduanya.pdf', bank: '', rekening: '', trx: [{ tgl: '15/05/2025', nominal: 10_000_000, saldo: 50_000_000 }] },
+    ]
+    expect(lengkapiBankDariDaftar(daftar)).toBeGreaterThanOrEqual(3)
+    expect(daftar[1].bank).toBe('MANDIRI')
+    expect(daftar[2]).toMatchObject({ bank: 'MANDIRI', rekening: '1630001073777' })
   })
 })

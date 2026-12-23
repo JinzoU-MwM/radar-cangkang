@@ -915,6 +915,52 @@ function cariBerkasTercakup(daftar, perBerkas, ganda, akun) {
   })
 }
 
+// Isi bank atau nomor rekening yang kosong dari berkas lain dalam daftar yang sama:
+// 1. Nomor rekening sama (hanya angkanya) dan hanya mengarah ke satu bank → isi bank.
+// 2. Transaksi (tanggal + nominal bulat + saldo bulat) cocok tunggal dengan berkas lain yang bank/rekeningnya terisi.
+export function lengkapiBankDariDaftar(daftar) {
+  if (!daftar?.length) return 0
+  const bankPerRek = new Map(), trxInfo = new Map()
+  for (const b of daftar) {
+    const bank = String(b.bank || '').trim().toUpperCase()
+    const rek = String(b.rekening || '').replace(/\D/g, '')
+    if (bank && rek) {
+      if (!bankPerRek.has(rek)) bankPerRek.set(rek, new Set())
+      bankPerRek.get(rek).add(bank)
+    }
+    if (bank || rek) {
+      for (const t of b.trx || []) {
+        if (t.saldo == null || !t.tgl) continue
+        const k = `${tglKunci(t.tgl)}|${Math.trunc(t.nominal || 0)}|${Math.trunc(t.saldo)}`
+        if (!trxInfo.has(k)) trxInfo.set(k, new Map())
+        trxInfo.get(k).set(`${bank}|${rek}`, { bank: b.bank?.trim() || '', rekening: b.rekening?.trim() || '' })
+      }
+    }
+  }
+  let diubah = 0
+  for (const b of daftar) {
+    const punyaBank = !!String(b.bank || '').trim(), punyaRek = !!String(b.rekening || '').replace(/\D/g, '')
+    if (punyaBank && punyaRek) continue
+    const rek = String(b.rekening || '').replace(/\D/g, '')
+    if (!punyaBank && rek && bankPerRek.get(rek)?.size === 1) {
+      b.bank = [...bankPerRek.get(rek)][0]; diubah++; continue
+    }
+    const cocok = new Map()
+    for (const t of b.trx || []) {
+      if (t.saldo == null || !t.tgl) continue
+      const k = `${tglKunci(t.tgl)}|${Math.trunc(t.nominal || 0)}|${Math.trunc(t.saldo)}`
+      const m = trxInfo.get(k)
+      if (m?.size === 1) { const [key, val] = [...m.entries()][0]; cocok.set(key, val) }
+    }
+    if (cocok.size === 1) {
+      const val = [...cocok.values()][0]
+      if (!punyaBank && val.bank) { b.bank = val.bank; diubah++ }
+      if (!punyaRek && val.rekening) { b.rekening = val.rekening; diubah++ }
+    }
+  }
+  return diubah
+}
+
 const NAMA_BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
 export const namaBulan = ym => `${NAMA_BULAN[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`
 // Bulan dalam periode (ISO 'YYYY-MM-DD') yang tidak punya satu pun transaksi terbaca: tanda rekening koran bulan itu
@@ -1552,6 +1598,43 @@ export function terapkanSemuaSaran(trx, info) {
   return n
 }
 
+// Terapkan saran selisih saldo secara otomatis saat baca OCR hanya pada baris yang aman:
+// - saldo baris ini terverifikasi oleh baris berikutnya (nyambung tepat) atau sama dengan saldo akhir kop,
+// - bukan baris yang memiliki lompatan nomor urut,
+// - arah baru tidak bertentangan dengan tanda eksplisit DB/CR di keterangan.
+export function terapkanSaranOtomatis(trx, info) {
+  if (!trx?.length) return 0
+  const sudah = new Set()
+  let n = 0
+  for (let pass = 0; pass < trx.length; pass++) {
+    const p = periksaRekening(trx, info)
+    const lompatSet = new Set((p.lompat || []).filter(l => !l.salahBaca).map(l => l.asal))
+    const target = (p.putus || []).find(x => {
+      if (!x.asal || sudah.has(x.asal) || lompatSet.has(x.asal) || x.asal.saldo == null) return false
+      const s = saranSelisih(x)
+      if (!s) return false
+      const ket = String(x.asal.ket || '')
+      if (/\b(?:DB|DEBIT)\b/i.test(ket) && !/\b(?:CR|KREDIT|CREDIT)\b/i.test(ket) && s.arah === 'K') return false
+      if (/\b(?:CR|KREDIT|CREDIT)\b/i.test(ket) && !/\b(?:DB|DEBIT)\b/i.test(ket) && s.arah === 'D') return false
+      const idx = trx.indexOf(x.asal)
+      const next = trx.slice(idx + 1).find(y => y.saldo != null && y.nominal != null && y.arah)
+      const terverifikasi = next
+        ? Math.abs(x.asal.saldo + (next.arah === 'K' ? next.nominal : -next.nominal) - next.saldo) < 1
+        : info?.saldoAkhir != null && Math.abs(x.asal.saldo - info.saldoAkhir) < 1
+      return terverifikasi
+    })
+    if (!target) break
+    const s = saranSelisih(target)
+    const teks = `nominal terbaca ${rupiah(target.asal.nominal ?? 0)}, dari selisih saldo ${rupiah(s.nominal)}`
+    target.asal.koreksi = target.asal.koreksi ? `${target.asal.koreksi}; ${teks}` : teks
+    target.asal.nominal = s.nominal
+    target.asal.arah = s.arah
+    sudah.add(target.asal)
+    n++
+  }
+  return n
+}
+
 // Berkas PERIKSA yang hanya bermasalah karena baris hilang/terpotong di scan (tidak ada baris putus >= Rp5 jt,
 // tidak ada tahun/tanggal mustahil atau arah kosong): tidak bisa ditebak otomatis dan tidak perlu dipaksa input manual.
 export function hanyaHilangTakTertebak(periksa) {
@@ -1581,12 +1664,12 @@ export function butirPeriksa(p) {
   for (const c of p.cek) {
     const nama = NAMA_CEK[c.k][0].toUpperCase() + NAMA_CEK[c.k].slice(1)
     const teks = c.ragu === 'mirip' ? `cocok dengan rantai saldo ${rupiah(c.hitung)} (angka kop terbaca ${rupiah(c.tertulis)}, kemungkinan salah baca)`
-      : c.ragu ? `terbaca ${rupiah(c.hitung)}, tidak bisa dicek (angka kop terbaca ${rupiah(c.tertulis)} tidak selaras dengan saldo kop; cocokkan manual)`
+      : c.ragu ? `terbaca ${rupiah(c.hitung)}, tidak bisa dicek (angka kop terbaca ${rupiah(c.tertulis)} tidak selaras dengan saldo kop)`
       : c.ok ? 'cocok' : `TIDAK cocok (terbaca ${rupiah(c.hitung)}, tercetak ${rupiah(c.tertulis)}; ${teksSelisih(c.hitung - c.tertulis)})`
     out.push({ teks: `${nama}: ${teks}`, ok: c.ok })
   }
-  if (p.tahunAneh) out.push({ teks: `${p.tahunAneh} transaksi bertahun di masa depan (tahun salah baca; baca scan yang lebih jelas atau cek dokumen asli)`, ok: false })
-  if (p.tglAneh?.length) out.push({ teks: `${p.tglAneh.length} transaksi bertanggal mustahil (${[...new Set(p.tglAneh)].slice(0, 3).join(', ')}; kemungkinan salah baca OCR, cek dokumen asli)`, ok: false })
+  if (p.tahunAneh) out.push({ teks: `${p.tahunAneh} transaksi bertahun di masa depan (tahun salah baca OCR)`, ok: false })
+  if (p.tglAneh?.length) out.push({ teks: `${p.tglAneh.length} transaksi bertanggal mustahil (${[...new Set(p.tglAneh)].slice(0, 3).join(', ')}; salah baca OCR)`, ok: false })
   if (p.tanpaArah.length) out.push({ teks: `${p.tanpaArah.length} transaksi arah tak terbaca`, ok: false })
   if (p.ditambah?.length) out.push({ teks: `${p.ditambah.length} baris tidak ada di scan (ditambahkan dari selisih saldo; cek dokumen asli)`, ok: false })
   for (const l of p.lompat || []) {
@@ -1654,6 +1737,41 @@ export function tanggalMustahil(tgl) {
   const [d, mo, y] = [+m[1], +m[2], +m[3]]
   if (mo < 1 || mo > 12 || d < 1) return true
   return d > new Date(y, mo, 0).getDate()
+}
+// Perbaiki otomatis tanggal kalender mustahil hasil OCR (mis. 30/02/2025, 31/04/2025) berdasarkan baris sebelum &
+// sesudahnya (mutasi urut tanggal), lalu catat di `koreksi`.
+export function betulTanggalMustahil(trx) {
+  if (!trx?.some(t => tanggalMustahil(t.tgl))) return trx
+  const pecah = s => {
+    const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(s || '').trim())
+    return m ? [+m[1], +m[2], +m[3]] : null
+  }
+  const fmt = (d, mo, y) => `${String(d).padStart(2, '0')}/${String(mo).padStart(2, '0')}/${y}`
+  return trx.map((t, i) => {
+    if (!tanggalMustahil(t.tgl)) return t
+    const p = pecah(t.tgl)
+    if (!p) return t
+    const [d, mo, y] = p
+    let prev = null, next = null
+    for (let k = i - 1; k >= 0 && !prev; k--) if (!tanggalMustahil(trx[k].tgl) && pecah(trx[k].tgl)) prev = pecah(trx[k].tgl)
+    for (let k = i + 1; k < trx.length && !next; k++) if (!tanggalMustahil(trx[k].tgl) && pecah(trx[k].tgl)) next = pecah(trx[k].tgl)
+    let baru = ''
+    if (prev && next && prev[1] === next[1] && prev[2] === next[2]) {
+      const maks = new Date(prev[2], prev[1], 0).getDate()
+      const hari = Math.min(maks, Math.max(prev[0], Math.min(next[0], d)))
+      baru = fmt(hari, prev[1], prev[2])
+    } else if (mo >= 1 && mo <= 12 && y >= 2000) {
+      const maks = new Date(y, mo, 0).getDate()
+      baru = fmt(Math.max(1, Math.min(maks, d)), mo, y)
+    } else if (prev) {
+      baru = fmt(prev[0], prev[1], prev[2])
+    } else if (next) {
+      baru = fmt(next[0], next[1], next[2])
+    }
+    if (!baru || baru === t.tgl) return t
+    const teks = `tanggal terbaca ${t.tgl}, disesuaikan ${baru}`
+    return { ...t, tgl: baru, tglTerbaca: t.tgl, koreksi: t.koreksi ? `${t.koreksi}; ${teks}` : teks }
+  })
 }
 export function betulTahunMustahil(trx, info, kini = new Date().getFullYear(), tahunCadangan = null) {
   const wajar = y => y != null && y <= kini

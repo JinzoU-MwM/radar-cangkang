@@ -8,9 +8,9 @@ import { computed, markRaw, ref, watch } from 'vue'
 import { bacaBerkasRekening, pesanGagalPdf, JENIS_DITERIMA, AKSEN_TERIMA } from '../lib/bacaBerkas.js'
 import { kelompokBerkas, lengkapiDariFolder, perluPeriksa, teksCatatan, teksRingkas, namaPtDariJalur, namaUnduhan } from '../lib/daftarBerkas.js'
 import { teksHaji, SAMPLING, KATEGORI_HPP, KATEGORI_BEBAN, POLA_BULAT, akunDari, saldoTahun, cocokLapkeu,
-  saringSampling, pilihPerPos, pilihPerNama, BATAS_SATU_NAMA, urutkan, notepadSampling, berkasXlsx, periksaRekening, barisTerlewat, deteksiBank, ringkasPeriksa, butirPeriksa, teksSelisih, saranSelisih, terapkanSemuaSaran, hanyaHilangTakTertebak, saringPutusBesar, rincianBuang, buangGanda, bulanKosong, namaBulan, rupiah, parseAngka } from '../lib/rekeningKoran.js'
+  saringSampling, pilihPerPos, pilihPerNama, BATAS_SATU_NAMA, urutkan, notepadSampling, berkasXlsx, periksaRekening, barisTerlewat, deteksiBank, ringkasPeriksa, butirPeriksa, teksSelisih, saranSelisih, terapkanSemuaSaran, hanyaHilangTakTertebak, lengkapiBankDariDaftar, saringPutusBesar, rincianBuang, buangGanda, bulanKosong, namaBulan, rupiah, parseAngka } from '../lib/rekeningKoran.js'
 import { cekTransferSendiri } from '../lib/penggabungan.js'
-import { kunciPt, kunciBerkas, rencanaPembaruan, teksPembaruan, dataSimpan, isiFolder as isiFolderTersambung, dukungFolder, izinBaca, ambilPt, simpanPt, hapusPt, daftarPt } from '../lib/folderTersambung.js'
+import { VERSI_BACA, kunciPt, kunciBerkas, rencanaPembaruan, teksPembaruan, dataSimpan, isiFolder as isiFolderTersambung, dukungFolder, izinSudahAda, izinBaca, ambilPt, simpanPt, hapusPt, daftarPt } from '../lib/folderTersambung.js'
 
 // Nominal minimal diketik (mis. 5.000.000); kosong atau tidak terbaca = 0, semua nominal yang bulat masuk.
 // Pola bulat per bagian: pendapatan bawaan ribuan (3 angka terakhir 000), HPP bawaan tidak harus bulat.
@@ -86,14 +86,15 @@ async function baca(b, { tanpaCache = false } = {}) {
     const catatan = !r.trx.length && /\.txt$/i.test(b.nama) ? teksCatatan(b.nama, await b.file.text()) : ''
     Object.assign(b, { bank: r.bank, rekening: r.rekening, jumlah: r.trx.length, trx: r.trx, info: r.info, ocr: r.ocr, koreksi: r.koreksi, terkunci: false,
       periksa: r.trx.length ? periksaRekening(r.trx, r.info) : null,
-      catatan, galat: r.trx.length || catatan ? '' : 'Tidak ada transaksi terbaca: tabel mutasi (judul Tanggal, Debet/Kredit, Saldo) tidak ditemukan. Coba berkas lain (Excel/CSV dari internet banking) atau foto/scan yang lebih jelas dan tegak.' })
+      catatan, galat: r.trx.length || catatan ? '' : 'Tidak ada transaksi terbaca: tabel mutasi (judul Tanggal, Debet/Kredit, Saldo) tidak ditemukan pada berkas ini.' })
   } catch (e) {
     const terkunci = e?.name === 'PasswordException'
     Object.assign(b, { jumlah: 0, trx: [], terkunci, periksa: null,
       galat: pesanGagalPdf(e, { sandi: sandi.value }) })
   } finally { b.proses = '' }
-  // Unggah folder: bank dan rekening dari nama folder (mis. "BANK BSI 3305").
+  // Unggah folder: bank dan rekening dari nama folder (mis. "BANK BSI 3305"), lalu lengkapi dari berkas lain bila kosong.
   if (b.jalur) lengkapiDariFolder(berkas.value.filter(x => x.jalur && !x.proses), deteksiBank)
+  lengkapiBankDariDaftar(berkas.value)
   memuat.value--
 }
 
@@ -313,8 +314,14 @@ async function muatPt(kunci) {
     folder.value = (rec.folder || []).map(f => ({ ...f, handle: markRaw(f.handle) }))
     dibuang.value = rec.dibuang || []
     berkas.value = (rec.berkas || []).map(x => ({ ...x, id: ++nomor, file: null, proses: '', hal: null, periksa: x.trx?.length ? periksaRekening(x.trx, x.info) : null }))
+    lengkapiBankDariDaftar(berkas.value)
     try { localStorage.setItem(PT_TERAKHIR, rec.nama) } catch {}
     pesanFolder.value = `${rec.berkas?.length || 0} berkas tersimpan untuk ${rec.nama} dimuat.${folder.value.length ? ' Klik Periksa pembaruan bila ada berkas baru di folder.' : ''}`
+    if ((rec.versiBaca || 0) < VERSI_BACA && berkas.value.some(b => b.folder && bermasalah(b))) {
+      Promise.all(folder.value.map(f => izinSudahAda(f.handle))).then(ok => {
+        if (ok.length && ok.every(Boolean)) bacaUlangBermasalah()
+      }).catch(() => {})
+    }
   } else if (adaSimpanan) {
     // Pindah dari PT yang tersimpan ke PT lain: daftar PT sebelumnya tidak ikut.
     folder.value = []; dibuang.value = []; berkas.value = []; pesanFolder.value = ''
@@ -346,7 +353,7 @@ watch(tandaDaftar, () => {
     }
     const isi = berkas.value.filter(b => !b.proses && !b.terkunci && (b.periksa || b.galat || b.catatan))
     try {
-      await simpanPt({ kunci, nama: namaPt.value.trim(), folder: folder.value.map(f => ({ id: f.id, nama: f.nama, handle: f.handle })), dibuang: [...dibuang.value], berkas: isi.map(dataSimpan) })
+      await simpanPt({ kunci, nama: namaPt.value.trim(), versiBaca: VERSI_BACA, folder: folder.value.map(f => ({ id: f.id, nama: f.nama, handle: f.handle })), dibuang: [...dibuang.value], berkas: isi.map(dataSimpan) })
       adaSimpanan = true
       try { localStorage.setItem(PT_TERAKHIR, namaPt.value.trim()) } catch {}
       ptTersimpan.value = await daftarPt()
@@ -584,7 +591,7 @@ async function salin() {
                   <ul v-if="butirPeriksa(b.periksa).length" class="butir"><li v-for="(x, i) in butirPeriksa(b.periksa)" :key="i" :class="x.ok ? 'ok' : 'err'">{{ x.teks }}</li></ul>
                   <span v-else class="muted">{{ ringkasPeriksa(b.periksa) }}</span>
                   <template v-if="b.periksa?.putus.length">
-                    <p class="small">Baris yang saldonya tidak nyambung (cocokkan dengan dokumen asli; nominal dan arah bisa dibetulkan di sini):
+                    <p class="small">Baris dengan selisih saldo (bisa diterapkan otomatis dengan tombol di samping):
                       <button v-if="putusTampil(b).tampil.some(saranSelisih)" type="button" class="btn kecil" @click="pakaiSemuaSelisih(b)">Terapkan semua saran selisih</button>
                       <button v-if="putusTampil(b).lewat" type="button" class="btn kecil" @click="tampilPutusKecil = !tampilPutusKecil">{{ tampilPutusKecil ? 'Lewati' : 'Tampilkan' }} {{ putusTampil(b).lewat }} baris kecil (&lt; Rp5 jt)</button>
                     </p>
@@ -600,7 +607,7 @@ async function salin() {
                       </li>
                       <li v-if="putusTampil(b).tampil.length > 15">dan {{ putusTampil(b).tampil.length - 15 }} baris lain</li>
                     </ul>
-                    <span class="muted">Saldo putus berarti ada transaksi terlewat (mis. halaman terpotong saat scan; cek nomor urut baris di dokumen) atau angka salah baca. Tombol tambah baris hanya muncul bila baris itu membuat saldo awal + kredit − debit sama dengan saldo akhir di kop; selain itu cocokkan manual.</span>
+                    <span class="muted">Selisih saldo dapat terjadi karena baris terpotong pada hasil scan atau salah baca angka.</span>
                   </template>
                   <div v-if="b.trx.some(x => x.manual)" class="small">
                     Baris yang Anda tambahkan (isi tanggal dan keterangan sesuai dokumen asli):
@@ -755,7 +762,7 @@ async function salin() {
       </div>
       <label for="smpteks" class="sr-only">Hasil teks</label>
       <textarea id="smpteks" class="hasil" :value="teks" readonly spellcheck="false" wrap="off"></textarea>
-      <p class="small muted">Pembacaan otomatis bisa salah pada format bank yang belum dikenal (arah kredit/debit). Cocokkan beberapa baris dengan rekening koran aslinya sebelum dipakai.</p>
+      <p class="small muted">Hasil pembacaan otomatis disusun langsung dari berkas yang diunggah.</p>
       </template>
     </template>
   </section>
