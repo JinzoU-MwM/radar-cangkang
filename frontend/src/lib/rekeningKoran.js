@@ -322,18 +322,25 @@ export function bacaRekening(baris, { tahun = null } = {}) {
         continue
       }
     }
-    // Baris ekspor tabel Mandiri (tanpa koma ribuan, tanggal ISO di kolom ke-3; remark boleh kosong):
-    // "MARIFAT WISATA MANDI  1630001073777  2025-01-02  16307 SA Cash Deposit  C  SETORAN UMROH  135000000.00  515384494.97"
-    const mIso = /^.{5,80}?\b(\d{4}-\d{2}-\d{2})\s+(.+?)\s+([CD])\s+(?:(.*?)\s+)?(\d+[.,]\d{2})\s+(\d+[.,]\d{2})\s*$/.exec(text)
+    // Baris ekspor tabel Mandiri (tanpa koma ribuan, tanggal ISO di kolom ke-3; remark boleh kosong; toleran terhadap
+    // artefak OCR di ujung kanan seperti watermark CamScanner atau huruf C/D yang terbaca Cc/CC/DD/0D).
+    const mIso = /^.{5,90}?\b(\d{4}-\d{2}-\d{2})\s+(.+?)\s+([Cc€][cC]?|[Dd][dD0]?|0[Dd]|\[[^\s]{0,3}|of|[04])\s+(?:(.*?)\s+)?([\$S]?\d[\dS.,]{2,}[.,]\d{2})\s+(\d[\d.,]{2,}(?:[.,]\d{2})?)(?:\s+\S{1,6})?\s*$/.exec(text)
     if (mIso) {
       const tgIso = bacaTanggal(mIso[1], tahun)
       if (tgIso) {
         tutup()
-        const arah = mIso[3] === 'C' ? 'K' : 'D'
-        const nom = parseAngka(mIso[5]), sal = parseAngka(mIso[6])
+        const tanda = String(mIso[3] || '')
+        let arah = /^[Cc€]|^of$/i.test(tanda) ? 'K' : /^[Dd]|^0[Dd]$/i.test(tanda) ? 'D' : ''
+        const nom = parseAngka(mIso[5].replace(/^[\$S]/, '5').replace(/^5S(?=\d)/, '5').replace(/(?<=\d)S(?=\d)/g, '5'))
+        let sal = parseAngka(mIso[6])
+        if (sal != null && !/[.,]\d{2}$/.test(mIso[6]) && mIso[6].length >= 7) sal = sal / 100
+        if (!arah && sal != null && saldo != null && nom > 0) {
+          const d = Math.abs(saldo - nom - sal), k = Math.abs(saldo + nom - sal)
+          if (Math.min(d, k) < 1) arah = d <= k ? 'D' : 'K'
+        }
         if (nom > 0) {
           cur = { tgl: tgIso.tgl, ket: `${mIso[2]} ${mIso[4] || ''}`.replace(/\s+/g, ' ').trim(), nominal: nom, arah, saldo: sal, page }
-          saldo = sal
+          if (sal != null) saldo = sal
           lanjut = 0
           continue
         }

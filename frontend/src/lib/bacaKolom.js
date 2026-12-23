@@ -244,6 +244,7 @@ export function tabelDariItems(items, { tahun = null } = {}) {
     if (!kolom) continue
     const awal = rows.length
     const iTgl = kolom.findIndex(k => k.kunci === 'tgl'), iSaldo = kolom.findIndex(k => k.kunci === 'saldo')
+    const iNom = kolom.map((k, idx) => (k.kunci === 'db' || k.kunci === 'cr' || k.kunci === 'mutasi' ? idx : -1)).filter(idx => idx >= 0)
     // Baris data halaman ini (judul terulang dan baris penutup dilewati).
     const data = []
     for (let i = j ? j.i + 1 : 0; i < baris.length; i++) {
@@ -254,7 +255,7 @@ export function tabelDariItems(items, { tahun = null } = {}) {
       // Garis tabel yang terbaca OCR sebagai "|", "!", "~" dibuang supaya tidak menempel di depan tanggal.
       for (const p of gabungPecahan(b.parts, h)) { if (!/[A-Za-z0-9]/.test(p.str)) continue; const k = kolomKata(p, kolom, h); if (k >= 0) isi[k].push(String(p.str).trim()) }
       const teks = isi.map(a => a.join(' '))
-      data.push({ y: b.y, teks, tgl: !!tanggalSel(teks[iTgl], tahun), saldo: iSaldo >= 0 && /\d/.test(teks[iSaldo]) })
+      data.push({ y: b.y, teks, tgl: !!tanggalSel(teks[iTgl], tahun), saldo: iSaldo >= 0 && /\d/.test(teks[iSaldo]), nom: iNom.some(idx => /[1-9]/.test(teks[idx])) })
     }
     const gabung = (cells, teks) => teks.forEach((t, k) => { if (t) cells[k] = cells[k] ? `${cells[k]} ${t}` : t })
     const bertgl = data.filter(d => d?.tgl)
@@ -289,10 +290,12 @@ export function tabelDariItems(items, { tahun = null } = {}) {
         }
         awalHal = false
         // Lanjutan sel bertumpuk: hanya baris yang rapat di bawah baris sebelumnya.
-        // Baris bersaldo sendiri padahal transaksi ini sudah bersaldo: transaksi baru yang tanggalnya tak terbaca (OCR),
-        // tanggalnya ikut baris sebelumnya.
-        if (cur && d.saldo && /\d/.test(cur[iSaldo]) && yAkhir - d.y < h * 6) { rows.push(cur); cur = [...d.teks]; cur[iTgl] = rows.at(-1)[iTgl]; yAkhir = d.y }
-        else if (cur && yAkhir - d.y < h * 3.2) { gabung(cur, d.teks); yAkhir = d.y } else if (cur) { rows.push(cur); cur = null }
+        // Baris bersaldo sendiri padahal transaksi ini sudah bersaldo (atau cur kosong setelah baris sebelumnya selesai):
+        // transaksi baru yang tanggalnya tak terbaca (OCR), tanggalnya ikut baris sebelumnya.
+        if (d.saldo && ((cur && /\d/.test(cur[iSaldo]) && (yAkhir - d.y < h * 6 || d.nom)) || (!cur && d.nom && tglLalu))) {
+          if (cur) rows.push(cur)
+          cur = [...d.teks]; cur[iTgl] = (cur && rows.at(-1) ? (Array.isArray(rows.at(-1)) ? rows.at(-1)[iTgl] : rows.at(-1)?.tgl) : tglLalu) || tglLalu; yAkhir = d.y
+        } else if (cur && yAkhir - d.y < h * 3.2) { gabung(cur, d.teks); yAkhir = d.y } else if (cur) { rows.push(cur); cur = null }
       }
       if (cur) rows.push(cur)
     }
@@ -308,10 +311,17 @@ export function tabelDariItems(items, { tahun = null } = {}) {
   // Tabel baku: kolom dikenali + kolom teks lain (nama pengirim/penerima, bank, referensi) digabung ke Keterangan bila
   // tidak ada kolom keterangan.
   const kunci = ['no', 'tgl', 'ket', 'db', 'cr', 'mutasi', 'tanda', 'saldo'].filter(k => k === 'ket' || rows.some(r => k in r))
-  const angkaSel = s => String(s || '').replace(/(\d)\s+(?=[\d.,])/g, '$1')   // "343 565,040.77" (OCR memisah angka)
+  // Hanya satukan pecahan ribuan ("343 565,040.77"), jangan satukan dua nominal utuh yang sudah berdesimal
+  // ("11,000,000.00 0.00" → kalau disatukan jadi kuadriliun).
+  const angkaSel = (s, k) => {
+    const t = String(s || '').trim().replace(/(?<![.,]\d{2})\b(\d{1,3})\s+(?=\d{3}(?:[.,]\d{3})*(?:[.,]\d{2})?\b)/g, '$1')
+    const daftar = t.split(/\s+/).filter(x => /\d/.test(x))
+    if (daftar.length <= 1) return t
+    return k === 'saldo' ? daftar.at(-1) : (daftar.find(x => /[1-9]/.test(x)) || daftar[0])
+  }
   const baku = rows.map(r => kunci.map(k => {
     if (k === 'ket') return 'ket' in r ? r.ket : r._lain.join(' ')
-    return ANGKA.has(k) ? angkaSel(r[k] ?? '') : r[k] ?? ''
+    return ANGKA.has(k) ? angkaSel(r[k] ?? '', k) : r[k] ?? ''
   }))
   return { rows: [kunci.map(k => NAMA_KOLOM[k]), ...baku], kolom }
 }

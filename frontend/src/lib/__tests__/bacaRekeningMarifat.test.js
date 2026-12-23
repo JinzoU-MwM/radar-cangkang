@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { bacaRekening, trxDariTabel, deteksiBank, periksaRekening } from '../rekeningKoran.js'
+import { tabelDariItems } from '../bacaKolom.js'
 
 describe('perbaikan baca rekening (BJB, Mandiri ekspor, BCA/BSI)', () => {
   it('trxDariTabel: kolom DB/CR tidak tertukar dengan kolom Debet dan menerima D/K serta C/D', () => {
@@ -63,5 +64,38 @@ describe('perbaikan baca rekening (BJB, Mandiri ekspor, BCA/BSI)', () => {
   it('deteksiBank: nama nasabah PT ... MANDIRI tidak salah terbaca sebagai bank MANDIRI', () => {
     expect(deteksiBank('Nama Nasabah : PT CONTOH WISATA MANDIRI\nNama Produk : TABUNGAN IB MASLAHAH')).toBe('BJB')
     expect(deteksiBank('PT BANK MANDIRI (PERSERO) TBK\nREKENING KORAN')).toBe('MANDIRI')
+  })
+
+  it('bacaRekening: baris Mandiri scan tetap terbaca walau ada watermark CamScanner dan salah baca huruf C/D/5', () => {
+    const { trx } = bacaRekening([
+      'PT CONTOH WISATA  1630001000001  2025-01-02  16307 SA Cash Deposit  Cc  SETORAN UMROH  135000000.00  51538449497  3',
+      'PT CONTOH WISATA  1630001000001  2025-01-27  99105 ATM-MP Iss Dr Tfr  D  REF123  5S000000.00  510384494.97  (@)',
+      'PT CONTOH WISATA  1630001000001  2025-05-16  99105 PRMA CR Transfer  [  20000000.00  530384494.97',
+    ])
+    expect(trx).toHaveLength(3)
+    expect(trx.map(x => [x.arah, x.nominal, x.saldo])).toEqual([
+      ['K', 135000000, 515384494.97],
+      ['D', 5000000, 510384494.97],
+      ['K', 20000000, 530384494.97],
+    ])
+    expect(periksaRekening(trx, {}).status).toBe('cocok')
+  })
+
+  it('tabelDariItems: dua nominal utuh dalam satu sel tidak digabung menjadi kuadriliun', () => {
+    const items = [
+      { str: 'Tanggal', x: 10, w: 40, y: 200, h: 10, page: 1 },
+      { str: 'Keterangan', x: 120, w: 60, y: 200, h: 10, page: 1 },
+      { str: 'Debet', x: 300, w: 40, y: 200, h: 10, page: 1 },
+      { str: 'Saldo', x: 420, w: 40, y: 200, h: 10, page: 1 },
+      { str: '01/01/2025', x: 10, w: 50, y: 180, h: 10, page: 1 },
+      { str: 'BAYAR', x: 120, w: 40, y: 180, h: 10, page: 1 },
+      { str: '11,000,000.00', x: 295, w: 50, y: 180, h: 10, page: 1 },
+      { str: '0.00', x: 350, w: 20, y: 180, h: 10, page: 1 },
+      { str: '5,000,000.00', x: 415, w: 50, y: 180, h: 10, page: 1 },
+    ]
+    const tab = tabelDariItems(items, { tahun: 2025 })
+    const trx = trxDariTabel(tab.rows, { tahun: 2025 })
+    expect(trx[0].nominal).toBe(11000000)
+    expect(trx[0].saldo).toBe(5000000)
   })
 })
