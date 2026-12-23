@@ -392,6 +392,15 @@ async function periksaPembaruan(daftar = folder.value) {
   } finally { memeriksa.value = false }
   await bacaSemua(antre)
 }
+const perluBacaUlang = computed(() => berkas.value.filter(b => b.folder && (b.galat || b.periksa?.status === 'periksa')))
+async function bacaUlangBermasalah() {
+  if (memeriksa.value || memuat.value || !perluBacaUlang.value.length) return
+  const antre = perluBacaUlang.value
+  for (const b of antre) Object.assign(b, { file: null, trx: [], jumlah: 0, periksa: null, galat: '', catatan: '', hal: null })
+  pesanFolder.value = `Membaca ulang ${antre.length} berkas yang gagal/PERIKSA…`
+  await bacaSemua(antre)
+  pesanFolder.value = `Selesai membaca ulang ${antre.length} berkas.`
+}
 // Ringkasan untuk tab langkah di halaman induk, mis. "12 berkas · 2 PERIKSA".
 watch(() => teksRingkas(berkas.value), v => emit('ringkas', v), { immediate: true })
 watch(() => (berkas.value.length && siap.value ? bagian.value : null), v => emit('hasil', v), { immediate: true })
@@ -459,6 +468,7 @@ async function salin() {
         <b>Folder tersambung:</b>
         <span v-for="f in folder" :key="f.id" class="chip">{{ f.nama }} <button type="button" class="btn kecil" :aria-label="`Lepas folder ${f.nama}`" @click="lepasFolder(f)">Lepas</button></span>
         <button type="button" class="btn" :disabled="memeriksa" @click="periksaPembaruan()">{{ memeriksa ? 'Memeriksa…' : 'Periksa pembaruan' }}</button>
+        <button v-if="perluBacaUlang.length" type="button" class="btn" :disabled="memeriksa || memuat > 0" title="Baca ulang berkas folder tersambung yang gagal atau berstatus PERIKSA (mis. setelah pembaruan pembaca)" @click="bacaUlangBermasalah">Baca ulang PERIKSA ({{ perluBacaUlang.length }})</button>
         <button v-if="bisaFolder" type="button" class="btn" title="Lepas semua folder lalu pilih folder lain (mis. tahun lain)" @click="gantiFolder">Ganti folder</button>
         <button type="button" class="btn" @click="lepasSemuaFolder()">Lepas semua</button>
       </template>
