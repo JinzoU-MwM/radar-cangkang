@@ -23,14 +23,16 @@ describe('perbaikan baca rekening (BJB, Mandiri ekspor, BCA/BSI)', () => {
     ])
   })
 
-  it('bacaRekening: baris ekspor tabel Mandiri tanpa koma ribuan dan tanggal ISO di tengah', () => {
+  it('bacaRekening: baris ekspor tabel Mandiri tanpa koma ribuan dan tanggal ISO di tengah (termasuk remark kosong)', () => {
     const { trx } = bacaRekening([
       'PT CONTOH WISATA  1630001000001  2025-01-02  16307 SA Cash Deposit  C  SETORAN UMROH  135000000.00  515384494.97',
       'PT CONTOH WISATA  1630001000001  2025-01-02  16307 SA Overbooking CA  D  PEMBAYARAN TIKET  212000000.00  303384494.97',
+      'PT CONTOH WISATA  1630001000001  2025-01-19  99105 ATMLINK DR Transfer  D  6500.00  303377994.97',
     ])
-    expect(trx).toHaveLength(2)
+    expect(trx).toHaveLength(3)
     expect(trx[0]).toMatchObject({ tgl: '02/01/2025', nominal: 135000000, arah: 'K', saldo: 515384494.97 })
     expect(trx[1]).toMatchObject({ tgl: '02/01/2025', nominal: 212000000, arah: 'D', saldo: 303384494.97 })
+    expect(trx[2]).toMatchObject({ tgl: '19/01/2025', nominal: 6500, arah: 'D', saldo: 303377994.97 })
     expect(periksaRekening(trx, {}).status).toBe('cocok')
   })
 

@@ -322,9 +322,9 @@ export function bacaRekening(baris, { tahun = null } = {}) {
         continue
       }
     }
-    // Baris ekspor tabel Mandiri (tanpa koma ribuan, tanggal ISO di kolom ke-3):
+    // Baris ekspor tabel Mandiri (tanpa koma ribuan, tanggal ISO di kolom ke-3; remark boleh kosong):
     // "MARIFAT WISATA MANDI  1630001073777  2025-01-02  16307 SA Cash Deposit  C  SETORAN UMROH  135000000.00  515384494.97"
-    const mIso = /^.{5,80}?\b(\d{4}-\d{2}-\d{2})\s+(.+?)\s+([CD])\s+(.*?)\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s*$/.exec(text)
+    const mIso = /^.{5,80}?\b(\d{4}-\d{2}-\d{2})\s+(.+?)\s+([CD])\s+(?:(.*?)\s+)?(\d+[.,]\d{2})\s+(\d+[.,]\d{2})\s*$/.exec(text)
     if (mIso) {
       const tgIso = bacaTanggal(mIso[1], tahun)
       if (tgIso) {
@@ -332,7 +332,7 @@ export function bacaRekening(baris, { tahun = null } = {}) {
         const arah = mIso[3] === 'C' ? 'K' : 'D'
         const nom = parseAngka(mIso[5]), sal = parseAngka(mIso[6])
         if (nom > 0) {
-          cur = { tgl: tgIso.tgl, ket: `${mIso[2]} ${mIso[4]}`.replace(/\s+/g, ' ').trim(), nominal: nom, arah, saldo: sal, page }
+          cur = { tgl: tgIso.tgl, ket: `${mIso[2]} ${mIso[4] || ''}`.replace(/\s+/g, ' ').trim(), nominal: nom, arah, saldo: sal, page }
           saldo = sal
           lanjut = 0
           continue
