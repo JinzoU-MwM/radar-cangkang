@@ -37,20 +37,32 @@ export function trxDariPotongan(items, { ocr = false } = {}) {
   return { trx: betulTahun(ocr ? betulTanggal(lengkapiTerlewat(trx, info), info) : trx, info), info, baris }
 }
 
-// Halaman tabel berbingkai: hasil cepat dipakai dulu. Bila hasilnya belum COCOK, halaman berbingkai dibaca ulang
-// dengan cara teliti (bersamaan) lalu tiap halaman ditukar bila rantai saldo dan total kop jadi lebih cocok.
+// Halaman scan/berbingkai: hasil cepat dipakai dulu. Bila hasilnya belum COCOK, hanya halaman yang punya baris
+// putus/tanpa arah (plus halaman sebelumnya, jaga-jaga ada baris terlewat di batas halaman) yang dibaca ulang lebih
+// teliti, lalu tiap halaman ditukar bila rantai saldo dan total kop jadi lebih cocok.
 const hasilPotongan = items => {
   const { trx, info } = trxDariPotongan(items, { ocr: true })
   const p = periksaRekening(trx, info)
-  return { skor: nilai(trx, info) + p.cek.filter(c => c.ok && !c.ragu).length * 5 - (p.lompat?.filter(l => !l.salahBaca).length || 0) * 3, cocok: p.status === 'cocok' }
+  const halamanPutus = new Set()
+  for (const x of [...(p.putus || []), ...(p.tanpaArah || [])]) {
+    if (x.page > 0) { halamanPutus.add(x.page); if (x.page > 1) halamanPutus.add(x.page - 1) }
+  }
+  return { skor: nilai(trx, info) + p.cek.filter(c => c.ok && !c.ragu).length * 5 - (p.lompat?.filter(l => !l.salahBaca).length || 0) * 3, cocok: p.status === 'cocok', halamanPutus }
 }
 export async function pilihHalaman(halaman, lapor) {
   const pilih = halaman.map(h => h.dasar)
-  const ulang = halaman.map((h, i) => i).filter(i => halaman[i].bacaSel)
   let terbaik = hasilPotongan(pilih.flat())
-  if (!ulang.length || terbaik.cocok) return pilih.flat()
-  lapor?.(`Membaca ulang ${ulang.length} halaman lebih teliti…`)
-  const sel = await Promise.all(ulang.map(i => halaman[i].bacaSel()))
+  if (terbaik.cocok) return pilih.flat()
+  const semuaCalon = halaman.map((h, i) => i).filter(i => halaman[i].bacaSel)
+  const ulang = terbaik.halamanPutus.size ? semuaCalon.filter(i => terbaik.halamanPutus.has(i + 1)) : semuaCalon
+  if (!ulang.length) return pilih.flat()
+  let selesai = 0
+  lapor?.(`Membaca ulang 0/${ulang.length} halaman bermasalah…`)
+  const sel = await Promise.all(ulang.map(async i => {
+    const r = await halaman[i].bacaSel()
+    lapor?.(`Membaca ulang ${++selesai}/${ulang.length} halaman bermasalah…`)
+    return r
+  }))
   ulang.forEach((i, n) => {
     const coba = pilih.map((x, j) => (j === i ? sel[n] : x))
     const h = hasilPotongan(coba.flat())
