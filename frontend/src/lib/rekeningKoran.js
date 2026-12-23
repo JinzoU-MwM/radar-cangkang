@@ -789,12 +789,18 @@ export function alasanHaji(sampel, target, haji) {
 // dibuang supaya tidak terhitung dua kali. Dalam satu berkas tidak disentuh (dua transaksi sama di hari yang sama
 // bisa sah). daftar: [{ nama, trx }] → { perBerkas: [trx unik per berkas], ganda: [{ ...t, berkas, sama }] }.
 // Buang transaksi ganda antar berkas (mis. dua file periode bertumpuk, atau cetakan dot-matrix dan ekspor tabel dari
-// rekening yang sama). Bila saldo terbaca, kecocokan akun + tanggal + nominal + saldo sudah cukup tanpa menuntut
-// keterangan persis sama (tahan perbedaan ejaan/OCR). Transaksi identik di dalam satu berkas tidak dibuang.
+// rekening yang sama). Bila saldo terbaca, kecocokan akun (nomor rekening hanya dari angkanya) + tanggal + nominal +
+// saldo sudah cukup tanpa menuntut keterangan persis sama (tahan perbedaan ejaan/OCR). Bila salah satu berkas tidak
+// mencetak sen (`.00`), saldo dibandingkan tanpa sen. Transaksi identik di dalam satu berkas tidak dibuang.
 export function buangGanda(daftar) {
-  const akun = b => akunDari({ bank: b.bank?.trim(), rekening: b.rekening?.trim() })
+  const akun = b => {
+    const bank = String(b.bank || '').trim().toUpperCase()
+    const rek = String(b.rekening || '').replace(/\D/g, '')
+    return [bank, rek].filter(Boolean).join(' ')
+  }
+  const tanpaSen = v => Math.abs(v - Math.trunc(v)) < 0.001
   const kunciKet = (b, t) => [akun(b), tglKunci(t.tgl), t.arah, t.nominal, t.saldo ?? '', String(t.ket || '').toUpperCase().replace(/\s+/g, ' ').trim()].join('|')
-  const kunciSaldo = (b, t) => (t.saldo != null ? [akun(b), tglKunci(t.tgl), t.nominal, Math.round(t.saldo * 100)].join('|') : null)
+  const kunciSaldo = (b, t) => (t.saldo != null ? [akun(b), tglKunci(t.tgl), Math.trunc(t.nominal), Math.trunc(t.saldo)].join('|') : null)
   const dilihat = new Map(), dilihatSaldo = new Map(), ganda = []
   // Berkas yang saldonya lebih banyak nyambung didahulukan supaya transaksi versi paling bersih yang dipertahankan.
   const indeks = (daftar || []).map((_, i) => i).sort((a, b) => ((daftar[b].periksa?.cocok || 0) - (daftar[a].periksa?.cocok || 0)) || (a - b))
@@ -806,16 +812,18 @@ export function buangGanda(daftar) {
       const k = kunciKet(b, t), ks = kunciSaldo(b, t)
       const asal = dilihat.get(k)
       const asalS = ks ? dilihatSaldo.get(ks) : null
-      const cocokS = asalS && asalS.berkas !== b.nama && (!t.arah || !asalS.arah || t.arah === asalS.arah)
+      const senCocok = asalS && (Math.round(asalS.saldo * 100) === Math.round(t.saldo * 100) || tanpaSen(asalS.saldo) || tanpaSen(t.saldo))
+      const nomCocok = asalS && (Math.round(asalS.nominal * 100) === Math.round(t.nominal * 100) || tanpaSen(asalS.nominal) || tanpaSen(t.nominal))
+      const cocokS = asalS && asalS.berkas !== b.nama && senCocok && nomCocok && (!t.arah || !asalS.arah || t.arah === asalS.arah)
       if ((asal != null && asal !== b.nama) || cocokS) {
         ganda.push({ ...t, berkas: b.nama, sama: asal != null && asal !== b.nama ? asal : asalS.berkas })
       } else {
         unik.push(t); milik.add(k)
-        if (ks && !milikSaldo.has(ks)) milikSaldo.set(ks, t.arah || '')
+        if (ks && !milikSaldo.has(ks)) milikSaldo.set(ks, { arah: t.arah || '', saldo: t.saldo, nominal: t.nominal })
       }
     }
     for (const k of milik) if (!dilihat.has(k)) dilihat.set(k, b.nama)
-    for (const [ks, arah] of milikSaldo) if (!dilihatSaldo.has(ks)) dilihatSaldo.set(ks, { berkas: b.nama, arah })
+    for (const [ks, info] of milikSaldo) if (!dilihatSaldo.has(ks)) dilihatSaldo.set(ks, { berkas: b.nama, ...info })
     perBerkas[idx] = unik
   }
   return { perBerkas, ganda }

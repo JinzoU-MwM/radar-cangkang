@@ -348,16 +348,18 @@ describe('kelengkapan: dibuang, ganda, bulan kosong', () => {
   })
   it('ganda antar berkas rekening sama tetap terdeteksi walau keterangan beda format atau arah kosong', () => {
     const g = buangGanda([
-      { nama: 'dotmatrix.pdf', bank: 'MANDIRI', rekening: '1630001073777', periksa: { cocok: 5 }, trx: [
+      { nama: 'dotmatrix.pdf', bank: 'MANDIRI', rekening: '163-00-0107377-7', periksa: { cocok: 5 }, trx: [
         t('15/05/2025', 'AGF-OtoGrabFnd', 79735279.87, '', 10000),
+        t('16/05/2025', 'AGF-OtoGrabFnd', 18998412.00, '', 1011587.00), // tanpa sen
       ] },
       { nama: 'full.pdf', bank: 'MANDIRI', rekening: '1630001073777', periksa: { cocok: 180 }, trx: [
         t('15/05/2025', '16307 AGF (Auto Grab Fund) Dari 1630001073777', 79735279.87, 'D', 10000),
+        t('16/05/2025', '16307 AGF (Auto Grab Fund)', 18998412.35, 'D', 1011587.65),
       ] },
     ])
-    // Versi berkas yang lebih bersih (cocok: 180) dipertahankan; versi dotmatrix dibuang.
-    expect(g.perBerkas.map(x => x.length)).toEqual([0, 1])
-    expect(g.ganda).toHaveLength(1)
+    // Versi berkas yang lebih bersih (cocok: 180) dipertahankan; versi dotmatrix (rekening ber-strip & tanpa sen) dibuang.
+    expect(g.perBerkas.map(x => x.length)).toEqual([0, 2])
+    expect(g.ganda).toHaveLength(2)
     expect(g.ganda[0]).toMatchObject({ berkas: 'dotmatrix.pdf', sama: 'full.pdf' })
   })
   it('bulan kosong dalam periode', () => {
