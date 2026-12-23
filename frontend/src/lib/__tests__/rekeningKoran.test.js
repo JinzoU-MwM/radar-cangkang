@@ -371,6 +371,68 @@ describe('kelengkapan: dibuang, ganda, bulan kosong', () => {
     expect(g.perBerkas.map(x => x.length)).toEqual([1, 1])
     expect(g.ganda).toHaveLength(0)
   })
+  it('dua berkas bernama sama dari rekening sama dengan transaksi identik: ganda tetap dibuang (berdasarkan indeks)', () => {
+    const a = t('15/05/2025', 'TRF MASUK', 10e6, 'K', 50e6)
+    const g = buangGanda([
+      { nama: '1.pdf', bank: 'MANDIRI', rekening: '1630001073777', trx: [a] },
+      { nama: '1.pdf', bank: 'MANDIRI', rekening: '163-00-0107377-7', trx: [{ ...a }] },
+    ])
+    expect(g.perBerkas.map(x => x.length)).toEqual([1, 0])
+    expect(g.ganda).toHaveLength(1)
+  })
+  it('rekening sama tetapi bank kosong di satu berkas: ganda tetap dibuang; bank berbeda tetap dipisah', () => {
+    const a = t('15/05/2025', 'TRF MASUK', 10e6, 'K', 50e6)
+    const g1 = buangGanda([
+      { nama: 'a.pdf', bank: 'MANDIRI', rekening: '1630001073777', trx: [a] },
+      { nama: 'b.pdf', bank: '', rekening: '163-00-0107377-7', trx: [{ ...a }] },
+    ])
+    expect(g1.perBerkas.map(x => x.length)).toEqual([1, 0])
+    expect(g1.ganda).toHaveLength(1)
+    expect(g1.ganda[0]).toMatchObject({ berkas: 'b.pdf', sama: 'a.pdf' })
+    const g2 = buangGanda([
+      { nama: 'a.pdf', bank: 'MANDIRI', rekening: '1630001073777', trx: [a] },
+      { nama: 'c.pdf', bank: 'BCA', rekening: '1630001073777', trx: [{ ...a }] },
+    ])
+    expect(g2.perBerkas.map(x => x.length)).toEqual([1, 1])
+    expect(g2.ganda).toHaveLength(0)
+  })
+  it('bacaRekening: ganda antar periode kop tumpang tindih dalam satu PDF dibuang; kembar di periode sama tetap dihitung', () => {
+    const baris = [
+      'PERIODE : 01/01/2025 s/d 31/01/2025',
+      'SALDO AWAL 100,000,000.00',
+      '10/01/2025 TRF MASUK A 10,000,000.00 CR 110,000,000.00',
+      '10/01/2025 TRF MASUK A 10,000,000.00 CR 110,000,000.00',
+      '30/01/2025 TRF MASUK B 5,000,000.00 CR 115,000,000.00',
+      'PERIODE : 25/01/2025 s/d 28/02/2025',
+      '30/01/2025 TRF MASUK B 5,000,000.00 CR 115,000,000.00',
+      '05/02/2025 TRF MASUK C 8,000,000.00 CR 123,000,000.00',
+    ]
+    const { trx } = bacaRekening(baris, { tahun: 2025 })
+    // Dua baris 10/01 di periode yang sama tetap dihitung; baris 30/01 yang muncul lagi di periode kedua dibuang.
+    expect(trx.map(x => [x.tgl, x.nominal])).toEqual([
+      ['10/01/2025', 10_000_000],
+      ['10/01/2025', 10_000_000],
+      ['30/01/2025', 5_000_000],
+      ['05/02/2025', 8_000_000],
+    ])
+  })
+  it('saringan: Overbooking pembelian/pelunasan/PLNSN ditandai perluCek, Cash Dep jadi setoran tunai', () => {
+    const rows = [
+      t('10/02/2025', 'SA Overbooking CA PEMBELIAN DOLAR', 20e6, 'D'),
+      t('11/02/2025', 'Overbooking PELUNASAN HOTEL', 15e6, 'D'),
+      t('12/02/2025', 'SA Overbooking PLNSN TIKET', 12e6, 'D'),
+      t('13/02/2025', 'SA Overbooking CA ANTAR REKENING', 25e6, 'D'),
+      t('14/02/2025', 'SA Cash Dep NoBook TABUNGAN', 10e6, 'K'),
+    ]
+    expect(alasanBuang(rows[0])).toBe('')
+    expect(alasanBuang(rows[1])).toBe('')
+    expect(alasanBuang(rows[2])).toBe('')
+    expect(alasanBuang(rows[3])).toBe('pindah buku')
+    expect(alasanBuang(rows[4])).toBe('setoran tunai')
+    const lolos = saringSampling(rows)
+    expect(lolos).toHaveLength(3)
+    expect(lolos.every(r => r.perluCek === 'overbooking')).toBe(true)
+  })
   it('bulan kosong dalam periode', () => {
     const trx = ['15/01/2025', '02/02/2025', '30/04/2025'].map(d => t(d, 'X', 1))
     expect(bulanKosong(trx, '2025-01-01', '2025-05-31')).toEqual(['2025-03', '2025-05'])
@@ -633,7 +695,8 @@ describe('nomor rekening (angka rekaan)', () => {
   it('hasil dipisah per bank + rekening', () => {
     const t = (tgl, bank, rekening, nominal) => ({ tgl, ket: 'Transfer Dari Budi Santoso via BRImo 8888301', nominal, arah: 'K', bank, rekening })
     const rows = saringSampling([t('05/01/2025', 'BRI', '0123-01-000123-30-1', 10_000_000), t('06/01/2025', 'BRI', '0456-01-000456-30-2', 20_000_000)])
-    expect(akunDari(rows[0])).toBe('BRI 0123-01-000123-30-1')
+    expect(akunDari(rows[0])).toBe('BRI 012301000123301')
+    expect(akunDari({ bank: 'MANDIRI', rekening: '163-00-0107377-7' })).toBe(akunDari({ bank: 'MANDIRI', rekening: '1630001073777' }))
     const txt = notepadSampling({ pendapatan: { rows } }, { berkas: [{ nama: 'a.pdf', bank: 'BRI', rekening: '0123-01-000123-30-1', jumlah: 1 }] })
     expect(txt).toContain('Berkas   : a.pdf (Bank Rakyat Indonesia (BRI), rekening 0123-01-000123-30-1), 1 transaksi terbaca')
     expect(txt).toContain('--- PENDAPATAN Bank Rakyat Indonesia (BRI), rekening 0123-01-000123-30-1: 1 transaksi, total Rp10.000.000 ---')

@@ -113,7 +113,6 @@ export function susunInvoice(rows, { pola = 'INV/{n}/{bln}/{thn}', mulai = 1, ur
       harga: Math.round(subtotal / pax),
       subtotal,
       diskon,
-      diskonBerlebih: diskon > 0 && diskon > subtotal,
       total,
       bayar: g.rows.map(r => ({ tanggal: tanggalPendek(r.tgl), bank: namaBank(r.bank), nominal: r.nominal })),
       terbilang: terbilang(total),
@@ -127,12 +126,18 @@ export function susunInvoice(rows, { pola = 'INV/{n}/{bln}/{thn}', mulai = 1, ur
 // Invoice terbit saat pembayaran: bila ada note pembayaran bertanggal, tanggal invoice (dan bulan/tahun di nomor) =
 // tanggal pembayaran paling awal; tanpa itu, tanggal yang diisi.
 const angka = v => Math.max(0, Math.round(parseAngka(v) || 0))
+const SATUAN_NOMINAL_RX = /\b(?:juta|jt|ribu|rb|miliar|milyar|triliun)\b|\d\s*(?:juta|jt|ribu|rb|miliar|milyar|triliun)\b/i
+export const nominalBersatuan = v => SATUAN_NOMINAL_RX.test(String(v ?? ''))
 export function invoiceManual(list, { pola = '{n}/RK/{bln}/{thn}', mulai = 1 } = {}) {
   return (list || []).map((x, i) => {
     const bayarTgl = (x.bayar || []).filter(b => angka(b.nominal) > 0).map(b => String(b.tanggal || '')).filter(t => /^\d{4}-\d{2}-\d{2}$/.test(t)).sort()
     const tgl = dariIso(bayarTgl[0] || x.tanggal)
     const pax = bulatPositif(x.pax, 1), harga = angka(x.harga), diskon = angka(x.diskon)
     const subtotal = pax * harga, total = Math.max(0, subtotal - diskon)
+    const nominalPeringatan = []
+    if (nominalBersatuan(x.harga)) nominalPeringatan.push(`harga "${String(x.harga).trim()}"`)
+    if (nominalBersatuan(x.diskon)) nominalPeringatan.push(`diskon "${String(x.diskon).trim()}"`)
+    for (const b of x.bayar || []) if (nominalBersatuan(b.nominal)) nominalPeringatan.push(`pembayaran "${String(b.nominal).trim()}"`)
     return {
       kunci: x.id,
       nomor: String(x.nomor || '').trim() || nomorInvoice(pola, (Number(mulai) || 1) + i, tgl),
@@ -145,6 +150,7 @@ export function invoiceManual(list, { pola = '{n}/RK/{bln}/{thn}', mulai = 1 } =
       subtotal,
       diskon,
       diskonBerlebih: diskon > 0 && diskon > subtotal,
+      nominalPeringatan,
       total,
       // Note pembayaran urut tanggal (baris tanpa tanggal di akhir, urutan isian dipertahankan).
       bayar: (x.bayar || []).filter(b => angka(b.nominal) > 0)

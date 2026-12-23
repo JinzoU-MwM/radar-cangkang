@@ -169,6 +169,19 @@ describe('invoice', () => {
     expect([a.tgl, a.nomor]).toEqual(['17/02/2025', 'INV/001/II/2025'])
     expect([b.tgl, b.nomor]).toEqual(['06/04/2025', 'INV/002/IV/2025'])
   })
+
+  it('susunInvoice tanpa diskonBerlebih; invoiceManual tandai diskonBerlebih dan nominal berisi kata satuan seperti juta', () => {
+    const [dariRek] = susunInvoice([trx('23/06/2025', 'Grup Contoh', 10_000_000)])
+    expect('diskonBerlebih' in dariRek).toBe(false)
+    const [lebih, satuan, normal] = invoiceManual([
+      { id: '1', kepada: 'A', tanggal: '2025-06-20', pax: 1, harga: '200', diskon: '500' },
+      { id: '2', kepada: 'B', tanggal: '2025-06-20', pax: 1, harga: '10 juta', diskon: '500 ribu', bayar: [{ tanggal: '2025-06-20', ket: 'BCA', nominal: '5jt' }] },
+      { id: '3', kepada: 'C', tanggal: '2025-06-20', pax: 1, harga: '1.250.000,00', diskon: '250.000', bayar: [{ tanggal: '2025-06-20', ket: 'BCA', nominal: '1.000.000' }] },
+    ])
+    expect(lebih).toMatchObject({ total: 0, diskonBerlebih: true, nominalPeringatan: [] })
+    expect(satuan.nominalPeringatan).toEqual(['harga "10 juta"', 'diskon "500 ribu"', 'pembayaran "5jt"'])
+    expect(normal).toMatchObject({ harga: 1_250_000, total: 1_000_000, diskonBerlebih: false, nominalPeringatan: [] })
+  })
 })
 
 describe('kop berbingkai', () => {
