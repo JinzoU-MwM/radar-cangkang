@@ -444,7 +444,7 @@ export function bacaRekening(baris, { tahun = null } = {}) {
   // tanpa tanda adalah kredit; rantai saldo yang dihitung lalu diulang dengan arah itu.
   const trx = out.filter(t => t.nominal > 0)
   if (trx.filter(t => t.tanda === 'D').length >= 5 && !trx.some(t => t.tanda === 'K')) {
-    for (const t of trx) if (!t.tanda) t.arah = 'K'
+    for (const t of trx) if (!t.tanda && !t.arah) t.arah = 'K'
     let s = info.saldoAwal
     for (const t of trx) {
       if (t.saldoHitung) delete t.saldo
@@ -1279,7 +1279,7 @@ function koreksiRantai(trx, info, hatiHati) {
   if (t.length > 1 && tglKunci(t[0].tgl) > tglKunci(t.at(-1).tgl)) t.reverse()
   const bulat = n => Math.round(n * 100) / 100
   const MAKS = 2, PUTUS = 5
-  const idx = t.map((x, i) => i).filter(i => t[i].saldo != null)
+  const idx = t.map((x, i) => i).filter(i => t[i].saldo != null && !t[i].saldoHitung)
   if (!idx.length) return t
   const arahDari = x => (x.arah ? [x.arah] : ['K', 'D'])
   const geser = (s, x, a, maju) => bulat(s + ((a === 'K') === maju ? x.nominal : -x.nominal))
@@ -1290,6 +1290,15 @@ function koreksiRantai(trx, info, hatiHati) {
     const d = bulat(s - p)
     if (x.nominal == null) return { c: 1, nominal: Math.abs(d), arah: d > 0 ? 'K' : 'D' }
     if (arahDari(x).some(a => Math.abs(geser(p, x, a, true) - s) < 1)) return { c: 0 }
+    // Arah terbalik akibat OCR (mis. "DB" terlepas ke keterangan sehingga terbaca kredit): lebih murah daripada putus.
+    if (x.arah) {
+      const lawan = x.arah === 'K' ? 'D' : 'K'
+      if (Math.abs(geser(p, x, lawan, true) - s) < 1) return { c: 1.5, nominal: x.nominal, arah: lawan }
+    }
+    // Nominal terpotong kelompok ribuan/jutaan oleh OCR (mis. "10,000,000.00" terpecah jadi "10" dan "0,000.00").
+    if (x.nominal > 0 && Math.abs(d) >= 1000 && (Math.abs(Math.abs(d) - x.nominal * 1000) < 1 || Math.abs(Math.abs(d) - x.nominal * 1e6) < 1)) {
+      return { c: 1.5, nominal: Math.abs(d), arah: d > 0 ? 'K' : 'D' }
+    }
     const b = Math.abs(d) >= 1 ? bedaNominal(x.nominal, d) : 99
     // Nominal sedikit lebih mahal diubah daripada saldo: saldo lebih panjang sehingga lebih sering salah baca.
     return b <= MAKS ? { c: b + 0.5, nominal: Math.abs(d), arah: d > 0 ? 'K' : 'D' } : { c: PUTUS }
@@ -1309,7 +1318,13 @@ function koreksiRantai(trx, info, hatiHati) {
     // Baris pertama tanpa saldo awal hanya diuji satu sambungan, jadi koreksinya dibatasi satu digit supaya tidak
     // menutupi baris yang terlewat.
     const batasIni = k === 0 && info?.saldoAwal == null ? 1 : MAKS
-    const tambah = s => { if (s == null || calon.has(s)) return; const b = bedaDigit(s, x.saldo); if (b <= batasIni) calon.set(s, b) }
+    const tambah = s => {
+      if (s == null || calon.has(s)) return
+      // OCR sering menghilangkan/menambah satu kelompok ribuan (",000"): 496,404 vs 496,404,000.
+      if (x.saldo > 0 && s > 0 && (Math.abs(s - x.saldo * 1000) < 1 || Math.abs(s * 1000 - x.saldo) < 1)) { calon.set(s, 1); return }
+      const b = bedaDigit(s, x.saldo)
+      if (b <= batasIni) calon.set(s, b)
+    }
     const maju = x.nominal == null ? [] : lapis.filter(p => p.s != null).flatMap(p => arahDari(x).map(a => geser(p.s + antara, x, a, true)))
     const mundur = n?.nominal != null ? arahDari(n).map(a => geser(n.saldo, n, a, false)) : !n && info?.saldoAkhir != null ? [info.saldoAkhir] : []
     maju.forEach(tambah); mundur.forEach(tambah)
@@ -1353,6 +1368,14 @@ function koreksiRantai(trx, info, hatiHati) {
       if (q != null && x.nominal != null) x.arah = Math.abs(q + x.nominal - p.s) < 1 ? 'K' : 'D' // (baris tanpa saldo di antara jarang)
     }
     j = p.dari
+  }
+  // Hitung ulang saldo baris yang saldonya hasil hitung (tanpa saldo tercetak) setelah rantai dikoreksi.
+  let sJalan = info?.saldoAwal ?? null
+  for (const x of t) {
+    if (x.saldoHitung) {
+      if (sJalan != null && x.nominal != null && x.arah) { sJalan = bulat(sJalan + (x.arah === 'K' ? x.nominal : -x.nominal)); x.saldo = sJalan }
+      else delete x.saldo
+    } else if (x.saldo != null) sJalan = x.saldo
   }
   return t
 }
