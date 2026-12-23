@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { bacaRekening, trxDariTabel, deteksiBank, periksaRekening, butirPeriksa, koreksiSaldo, saranSelisih, saranAman, terapkanSemuaSaran, terapkanSaranOtomatis, hanyaHilangTakTertebak, lengkapiBankDariDaftar, saringPutusBesar, tebakTahun, parseAngka, tanggalMustahil, betulTanggalMustahil, betulTahunMustahil, xlsxDariLembar } from '../rekeningKoran.js'
+import { bacaRekening, trxDariTabel, deteksiBank, periksaRekening, butirPeriksa, koreksiSaldo, saranSelisih, saranAman, terapkanSemuaSaran, terapkanSaranOtomatis, hanyaHilangTakTertebak, lengkapiBankDariDaftar, saringPutusBesar, tebakTahun, parseAngka, tanggalMustahil, betulTanggalMustahil, betulTahunMustahil, xlsxDariLembar, alasanBuang, remarkSingkat } from '../rekeningKoran.js'
 import { unzipSync, strFromU8 } from 'fflate'
 import { invoiceManual } from '../invoice.js'
 import { tabelDariItems } from '../bacaKolom.js'
@@ -361,5 +361,26 @@ describe('perbaikan baca rekening (BJB, Mandiri ekspor, BCA/BSI)', () => {
     expect(wb).toContain('name="HPP BCA 8998"')
     const s1 = strFromU8(zip['xl/worksheets/sheet1.xml'])
     expect(s1).not.toContain('NaN')
+  })
+
+  it('saringan & bacaRekening: tangkap salah baca OCR SETCRANTUNAI/SETORAN TUNA]/SALDGC AWAL, PEMBY ANGS/LNRp, ESB tanpa titik koma, ,0006,, dan :06:15 BRI', () => {
+    const t = (ket, arah = 'K') => ({ tgl: '15/05/2025', ket, nominal: 50_000_000, arah })
+    expect(alasanBuang(t('SETCRANTUNAI PEMBAYARAN UMRO 6057 H'))).toBe('setoran tunai')
+    expect(alasanBuang(t('SETORAN TUNA] JUAL EMAS H, AA'))).toBe('setoran tunai')
+    expect(alasanBuang(t(':14:32 ESB:INDS:0004Q00D:2e196ae2f08d 0080052'))).toBe('setoran tunai')
+    expect(alasanBuang(t(':18:49 PEMBY ANGS AN HOLILAH UJANG 0080051', 'D'))).toBe('pinjaman')
+    expect(alasanBuang(t('99888 LNRp MNSPLOVSAND', 'D'))).toBe('pinjaman')
+    expect(remarkSingkat(':06:15 Transfer BI-Fast dari BANK MANDIRI')).toBe('Transfer BI-Fast dari BANK MANDIRI')
+
+    const { trx } = bacaRekening([
+      '01/08/2025 SALDGC AWAL ,.G 644,171,000.00',
+      '21/07/2025 TRSF E-BANKING DB DP GRANIT 150,0006,000.00 DB 553,951,000.00',
+      '27/08/2025 TRSF E-BANKING DB SETORAN UMRAH 20,0006,000.00 DB 174,093,500.00',
+    ], { tahun: 2025 })
+    expect(trx).toHaveLength(2)
+    expect(trx.map(x => [x.arah, x.nominal, x.saldo])).toEqual([
+      ['D', 150_000_000, 553_951_000],
+      ['D', 20_000_000, 174_093_500],
+    ])
   })
 })
