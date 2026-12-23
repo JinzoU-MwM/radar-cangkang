@@ -776,21 +776,36 @@ export function alasanHaji(sampel, target, haji) {
 // Transaksi yang sama muncul di lebih dari satu berkas (periode berkas tumpang tindih): yang di berkas kemudian
 // dibuang supaya tidak terhitung dua kali. Dalam satu berkas tidak disentuh (dua transaksi sama di hari yang sama
 // bisa sah). daftar: [{ nama, trx }] → { perBerkas: [trx unik per berkas], ganda: [{ ...t, berkas, sama }] }.
+// Buang transaksi ganda antar berkas (mis. dua file periode bertumpuk, atau cetakan dot-matrix dan ekspor tabel dari
+// rekening yang sama). Bila saldo terbaca, kecocokan akun + tanggal + nominal + saldo sudah cukup tanpa menuntut
+// keterangan persis sama (tahan perbedaan ejaan/OCR). Transaksi identik di dalam satu berkas tidak dibuang.
 export function buangGanda(daftar) {
-  const kunci = t => [tglKunci(t.tgl), t.arah, t.nominal, t.saldo ?? '', String(t.ket || '').toUpperCase().replace(/\s+/g, ' ').trim()].join('|')
-  const dilihat = new Map(), ganda = []
-  const perBerkas = (daftar || []).map(b => {
-    const milik = new Set()
-    const unik = []
+  const akun = b => akunDari({ bank: b.bank?.trim(), rekening: b.rekening?.trim() })
+  const kunciKet = (b, t) => [akun(b), tglKunci(t.tgl), t.arah, t.nominal, t.saldo ?? '', String(t.ket || '').toUpperCase().replace(/\s+/g, ' ').trim()].join('|')
+  const kunciSaldo = (b, t) => (t.saldo != null ? [akun(b), tglKunci(t.tgl), t.nominal, Math.round(t.saldo * 100)].join('|') : null)
+  const dilihat = new Map(), dilihatSaldo = new Map(), ganda = []
+  // Berkas yang saldonya lebih banyak nyambung didahulukan supaya transaksi versi paling bersih yang dipertahankan.
+  const indeks = (daftar || []).map((_, i) => i).sort((a, b) => ((daftar[b].periksa?.cocok || 0) - (daftar[a].periksa?.cocok || 0)) || (a - b))
+  const perBerkas = new Array((daftar || []).length)
+  for (const idx of indeks) {
+    const b = daftar[idx]
+    const milik = new Set(), milikSaldo = new Map(), unik = []
     for (const t of b.trx || []) {
-      const k = kunci(t)
+      const k = kunciKet(b, t), ks = kunciSaldo(b, t)
       const asal = dilihat.get(k)
-      if (asal != null && asal !== b.nama) ganda.push({ ...t, berkas: b.nama, sama: asal })
-      else { unik.push(t); milik.add(k) }
+      const asalS = ks ? dilihatSaldo.get(ks) : null
+      const cocokS = asalS && asalS.berkas !== b.nama && (!t.arah || !asalS.arah || t.arah === asalS.arah)
+      if ((asal != null && asal !== b.nama) || cocokS) {
+        ganda.push({ ...t, berkas: b.nama, sama: asal != null && asal !== b.nama ? asal : asalS.berkas })
+      } else {
+        unik.push(t); milik.add(k)
+        if (ks && !milikSaldo.has(ks)) milikSaldo.set(ks, t.arah || '')
+      }
     }
     for (const k of milik) if (!dilihat.has(k)) dilihat.set(k, b.nama)
-    return unik
-  })
+    for (const [ks, arah] of milikSaldo) if (!dilihatSaldo.has(ks)) dilihatSaldo.set(ks, { berkas: b.nama, arah })
+    perBerkas[idx] = unik
+  }
   return { perBerkas, ganda }
 }
 

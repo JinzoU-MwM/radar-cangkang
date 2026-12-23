@@ -346,6 +346,20 @@ describe('kelengkapan: dibuang, ganda, bulan kosong', () => {
     expect(g.ganda).toHaveLength(1)
     expect(g.ganda[0]).toMatchObject({ berkas: 'mar-jun.pdf', sama: 'jan-mar.pdf' })
   })
+  it('ganda antar berkas rekening sama tetap terdeteksi walau keterangan beda format atau arah kosong', () => {
+    const g = buangGanda([
+      { nama: 'dotmatrix.pdf', bank: 'MANDIRI', rekening: '1630001073777', periksa: { cocok: 5 }, trx: [
+        t('15/05/2025', 'AGF-OtoGrabFnd', 79735279.87, '', 10000),
+      ] },
+      { nama: 'full.pdf', bank: 'MANDIRI', rekening: '1630001073777', periksa: { cocok: 180 }, trx: [
+        t('15/05/2025', '16307 AGF (Auto Grab Fund) Dari 1630001073777', 79735279.87, 'D', 10000),
+      ] },
+    ])
+    // Versi berkas yang lebih bersih (cocok: 180) dipertahankan; versi dotmatrix dibuang.
+    expect(g.perBerkas.map(x => x.length)).toEqual([0, 1])
+    expect(g.ganda).toHaveLength(1)
+    expect(g.ganda[0]).toMatchObject({ berkas: 'dotmatrix.pdf', sama: 'full.pdf' })
+  })
   it('bulan kosong dalam periode', () => {
     const trx = ['15/01/2025', '02/02/2025', '30/04/2025'].map(d => t(d, 'X', 1))
     expect(bulanKosong(trx, '2025-01-01', '2025-05-31')).toEqual(['2025-03', '2025-05'])
