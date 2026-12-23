@@ -131,10 +131,11 @@ export function deteksiBank(teks) {
   return best?.nama || ''
 }
 
-// "1,000,000.00", "1.000.000,00", "1.000.000", "500.00" → angka.
+// "1,000,000.00", "1.000.000,00", "1.000.000", "5.000.000,-", "500.00" → angka.
 export function parseAngka(s) {
   const asli = String(s ?? '').trim()
-  let v = asli.replace(/[^\d.,-]/g, '')
+  // Akhiran rupiah Indonesia "5.000.000,-" atau "5.000.000.-" bukan tanda minus (berbeda dengan "50,000.00-").
+  let v = asli.replace(/[.,]\s*-$/, '').replace(/[^\d.,-]/g, '')
   if (!v) return null
   const neg = v.startsWith('-') || v.endsWith('-') || /^\(.*\)$/.test(asli)
   v = v.replace(/-/g, '')
@@ -212,9 +213,17 @@ export const namaBankLengkap = kode => {
 export const labelAkun = r => `${namaBankLengkap(r?.bank) || '(bank belum diisi)'}${r?.rekening ? `, rekening ${r.rekening}` : ''}`
 
 export function tebakTahun(teks) {
-  const t = String(teks || '')
-  const m = /PERIODE[^\n]{0,60}?\b(20\d{2})\b/i.exec(t) || /\b(20\d{2})\b/.exec(t)
-  return m ? +m[1] : null
+  const t = String(teks || ''), maks = new Date().getFullYear()
+  const pilih = rx => {
+    const hit = new Map()
+    for (const m of t.matchAll(rx)) {
+      const y = +m[1]
+      if (y >= 2000 && y <= maks) hit.set(y, (hit.get(y) || 0) + 1)
+    }
+    if (!hit.size) return null
+    return [...hit.entries()].sort((a, b) => b[1] - a[1])[0][0]
+  }
+  return pilih(/PERIODE[^\n]{0,60}?\b(20\d{2})\b/gi) ?? pilih(/\b(20\d{2})\b/g)
 }
 
 // Nominal berformat (pemisah ribuan, atau ratusan dengan 2 desimal) plus penanda DB/CR di belakangnya.

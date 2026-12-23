@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { bacaRekening, trxDariTabel, deteksiBank, periksaRekening, koreksiSaldo, saranSelisih, saringPutusBesar } from '../rekeningKoran.js'
+import { bacaRekening, trxDariTabel, deteksiBank, periksaRekening, koreksiSaldo, saranSelisih, saringPutusBesar, tebakTahun, parseAngka } from '../rekeningKoran.js'
+import { invoiceManual } from '../invoice.js'
 import { tabelDariItems } from '../bacaKolom.js'
 import { perjelasGambar } from '../garisTabel.js'
 import { pilihHalaman } from '../bacaBerkas.js'
@@ -188,5 +189,19 @@ describe('perbaikan baca rekening (BJB, Mandiri ekspor, BCA/BSI)', () => {
     const { besar, kecil } = saringPutusBesar(putus)
     expect(kecil.map(x => x.tgl)).toEqual(['08/01/2025'])
     expect(besar.map(x => x.tgl)).toEqual(['26/01/2025', '30/03/2025'])
+  })
+
+  it('tebakTahun: menolak tahun masa depan hasil salah baca OCR (2028) dan memilih tahun mayoritas', () => {
+    expect(tebakTahun('PERIODE : JANUARI 2028\nPERIODE : MARET 2025\nPERIODE : APRIL 2025')).toBe(2025)
+  })
+
+  it('parseAngka & invoiceManual: 5.000.000,- tetap positif dan 1.250.000,00 tidak terbaca 100x', () => {
+    expect(parseAngka('5.000.000,-')).toBe(5000000)
+    expect(parseAngka('50,000,000.00-')).toBe(-50000000)
+    const [inv] = invoiceManual([{ id: '1', kepada: 'A', tanggal: '2025-01-10', pax: 1, harga: '1.250.000,00', diskon: '50.000,-', bayar: [{ tanggal: '2025-01-10', ket: 'BCA', nominal: '1.200.000,00' }] }])
+    expect(inv.harga).toBe(1250000)
+    expect(inv.diskon).toBe(50000)
+    expect(inv.total).toBe(1200000)
+    expect(inv.bayar[0].nominal).toBe(1200000)
   })
 })
