@@ -10,7 +10,7 @@ import { kelompokBerkas, lengkapiDariFolder, perluPeriksa, teksCatatan, teksRing
 import { teksHaji, SAMPLING, KATEGORI_HPP, KATEGORI_BEBAN, POLA_BULAT, akunDari, saldoTahun, cocokLapkeu,
   saringSampling, pilihPerPos, pilihPerNama, BATAS_SATU_NAMA, urutkan, notepadSampling, berkasXlsx, periksaRekening, barisTerlewat, deteksiBank, ringkasPeriksa, butirPeriksa, teksSelisih, rincianBuang, buangGanda, bulanKosong, namaBulan, rupiah, parseAngka } from '../lib/rekeningKoran.js'
 import { cekTransferSendiri } from '../lib/penggabungan.js'
-import { kunciPt, kunciBerkas, rencanaPembaruan, teksPembaruan, dataSimpan, isiFolder as isiFolderTersambung, dukungFolder, izinBaca, ambilPt, simpanPt, daftarPt } from '../lib/folderTersambung.js'
+import { kunciPt, kunciBerkas, rencanaPembaruan, teksPembaruan, dataSimpan, isiFolder as isiFolderTersambung, dukungFolder, izinBaca, ambilPt, simpanPt, hapusPt, daftarPt } from '../lib/folderTersambung.js'
 
 // Nominal minimal diketik (mis. 5.000.000); kosong atau tidak terbaca = 0, semua nominal yang bulat masuk.
 // Pola bulat per bagian: pendapatan bawaan ribuan (3 angka terakhir 000), HPP bawaan tidak harus bulat.
@@ -303,7 +303,15 @@ watch(tandaDaftar, () => {
   tundaSimpan = setTimeout(async () => {
     const kunci = kunciPt(namaPt.value)
     if (!kunci || kunci !== ptDimuat || memulihkan) return
-    if (!adaSimpanan && !berkas.value.length && !folder.value.length) return
+    if (!berkas.value.length && !folder.value.length) {
+      if (!adaSimpanan) return
+      try {
+        await hapusPt(kunci)
+        adaSimpanan = false
+        ptTersimpan.value = await daftarPt()
+      } catch {}
+      return
+    }
     const isi = berkas.value.filter(b => !b.proses && !b.terkunci && (b.periksa || b.galat || b.catatan))
     try {
       await simpanPt({ kunci, nama: namaPt.value.trim(), folder: folder.value.map(f => ({ id: f.id, nama: f.nama, handle: f.handle })), dibuang: [...dibuang.value], berkas: isi.map(dataSimpan) })
@@ -324,9 +332,26 @@ async function tambahFolder() {
   await periksaPembaruan([f])
 }
 // Ganti PT dan folder (permintaan tim 18 Des 2026): pilih PT tersimpan dari daftar, mulai PT baru (daftar kosong,
-// simpanan PT lain tetap), atau lepas semua folder lalu pilih folder lain.
+// simpanan PT lain tetap), hapus simpanan PT, atau lepas semua folder lalu pilih folder lain.
+const ptAktifTersimpan = computed(() => ptTersimpan.value.find(p => p.kunci === kunciPt(namaPt.value)) || null)
 function pilihPt(nama) { if (nama) namaPt.value = nama }
 function ptBaru() { namaPt.value = ''; try { localStorage.removeItem(PT_TERAKHIR) } catch {} }
+async function hapusPtTersimpan(p) {
+  if (!p?.kunci) return
+  if (!confirm(`Hapus simpanan ${p.nama} dari daftar PT tersimpan di browser ini? (${p.berkas} berkas tersimpan; berkas asli di komputer tidak terhapus.)`)) return
+  try {
+    await hapusPt(p.kunci)
+    if (kunciPt(namaPt.value) === p.kunci) {
+      memulihkan = true
+      folder.value = []; dibuang.value = []; berkas.value = []
+      adaSimpanan = false; ptDimuat = ''; namaPt.value = ''
+      try { localStorage.removeItem(PT_TERAKHIR) } catch {}
+      setTimeout(() => { memulihkan = false }, 0)
+    }
+    ptTersimpan.value = await daftarPt()
+    pesanFolder.value = `Simpanan ${p.nama} dihapus.`
+  } catch (e) { pesanFolder.value = `Simpanan tidak bisa dihapus: ${e?.message || e}` }
+}
 // Melepas folder ikut menghapusnya dari simpanan PT (berkas di disk tidak tersentuh), jadi ditanya dulu.
 const tanyaLepas = () => confirm(`Lepas semua folder ${namaPt.value || ''}? Folder dan berkasnya ikut dihapus dari simpanan PT ini di browser (berkas asli tidak terhapus). Untuk memakainya lagi, tambahkan lewat "Tambah folder tersambung".`)
 function lepasSemuaFolder(tanya = true) { if (tanya && !tanyaLepas()) return false; for (const f of [...folder.value]) lepasFolder(f); pesanFolder.value = 'Semua folder dilepas. Tambahkan lagi lewat "Tambah folder tersambung".'; return true }
@@ -420,6 +445,7 @@ async function salin() {
           <option value="">pilih PT tersimpan…</option>
           <option v-for="p in ptTersimpan" :key="p.kunci" :value="p.nama">{{ p.nama }} ({{ p.berkas }} berkas)</option>
         </select></label>
+      <button v-if="ptAktifTersimpan" type="button" class="btn" title="Hapus simpanan PT ini dari daftar PT tersimpan di browser (berkas asli tidak terhapus)" @click="hapusPtTersimpan(ptAktifTersimpan)">Hapus PT</button>
       <button type="button" class="btn" title="Kosongkan Nama PT dan daftar berkas untuk PT lain; simpanan PT ini tetap" @click="ptBaru">PT baru</button>
       <datalist id="smp-pt-tersimpan"><option v-for="p in ptTersimpan" :key="p.kunci" :value="p.nama">{{ p.berkas }} berkas tersimpan</option></datalist>
       <div v-if="memuat && kemajuan.total" class="small kemajuan">
@@ -444,6 +470,7 @@ async function salin() {
       <span v-for="p in ptTersimpan" :key="p.kunci" class="chip">
         {{ p.nama }}<span class="muted"> · {{ p.namaFolder?.length ? p.namaFolder.join(', ') : 'tanpa folder' }} · {{ p.berkas }} berkas</span>
         <button type="button" class="btn kecil" :aria-label="`Buka ${p.nama}`" @click="pilihPt(p.nama)">Buka</button>
+        <button type="button" class="btn kecil" :aria-label="`Hapus simpanan ${p.nama}`" @click="hapusPtTersimpan(p)">Hapus</button>
       </span>
     </div>
     <div v-if="adaTerkunci" class="alat">

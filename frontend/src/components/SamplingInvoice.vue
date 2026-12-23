@@ -11,7 +11,7 @@ import { rupiah } from '../lib/rekeningKoran.js'
 import { invoiceManual, isiRekeningKosong } from '../lib/invoice.js'
 import { pesanGagalPdf, bacaSheetExcel } from '../lib/bacaBerkas.js'
 import { TEMA, temaUntuk, TATA, tataUntuk, bacaKop, ruangUntukKop, ISIAN_TAMBAHAN } from '../lib/invoicePdf.js'
-import { pilihTemplat, dipakaiLain, catatPemakaian } from '../lib/templatPt.js'
+import { pilihTemplat, dipakaiLain, catatPemakaian, rapikanTemplat, gabungTemplat } from '../lib/templatPt.js'
 import { petaTemplat, blokBawah, areaMutasi, tepiKanan, latarBaris, warnaTeks } from '../lib/invoiceTemplat.js'
 import { invoiceDariExcel, invoiceDariKotak, invoiceDariExcelWarna, cekInvoiceRekening, trxDariHasil } from '../lib/penggabungan.js'
 
@@ -140,7 +140,7 @@ function hapusKop() { isian.kop = null; isian.ruangAtas = 40 }
 // per invoice (Kepada, nomor, tanggal, keberangkatan, rincian, diskon, total) dihapus dari gambar dengan warna latar
 // di sekitarnya, lalu ditulis ulang per invoice di tempat yang sama. Disimpan di browser (localStorage) dan di server.
 const SIMPAN_TEMPLAT = 'radar.invoice.templat'
-const templatList = ref((() => { try { return JSON.parse(localStorage.getItem(SIMPAN_TEMPLAT) || '[]') } catch { return [] } })())
+const templatList = ref((() => { try { return rapikanTemplat(JSON.parse(localStorage.getItem(SIMPAN_TEMPLAT) || '[]')) } catch { return [] } })())
 // Tema unggahan tersimpan yang sudah dihapus: kembali ke tema bawaan.
 if (String(isian.tema).startsWith('u:') && !String(isian.tema).startsWith('u:bawaan-') && !templatList.value.some(t => 'u:' + t.id === isian.tema)) isian.tema = 'teal'
 // Tema bawaan (17 Des 2026): contoh invoice PT Adam (2024 UMRAH REG 04 NOV 9D WILLY LUQMANULLAHIM) yang sudah dipetakan,
@@ -173,19 +173,32 @@ watch(templatDipilih, async t => {
 // Juga disimpan di server (17 Des 2026) supaya muncul di semua browser tim; dari domain publik server menolak (hanya
 // baca), tema tetap tersimpan di browser ini.
 function simpanTemplat() {
+  const bersih = templatList.value.map(({ lokal: _l, ...x }) => x)
   try { localStorage.setItem(SIMPAN_TEMPLAT, JSON.stringify(templatList.value)) } catch { templatErr.value = 'Tema dipakai, tetapi tidak tersimpan di browser (ruang penyimpanan penuh).' }
-  fetch('/api/invoice-tema', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(templatList.value) })
-    .then(r => { if (!r.ok && r.status !== 403) templatErr.value = 'Tema tersimpan di browser ini, tetapi gagal disimpan di server.' })
+  fetch('/api/invoice-tema', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(bersih) })
+    .then(r => {
+      if (r.ok) {
+        if (templatList.value.some(t => t.lokal)) {
+          templatList.value = bersih
+          try { localStorage.setItem(SIMPAN_TEMPLAT, JSON.stringify(templatList.value)) } catch {}
+        }
+      } else if (r.status === 403) {
+        templatList.value = templatList.value.map(t => ({ ...t, lokal: true }))
+        try { localStorage.setItem(SIMPAN_TEMPLAT, JSON.stringify(templatList.value)) } catch {}
+      } else {
+        templatErr.value = 'Tema tersimpan di browser ini, tetapi gagal disimpan di server.'
+      }
+    })
     .catch(() => {})
 }
-// Tema dari server digabung dengan yang ada di browser ini (id sama: versi server).
-fetch('/api/invoice-tema').then(r => (r.ok ? r.json() : [])).then(server => {
-  if (!Array.isArray(server) || !server.length) return
-  const id = new Set(server.map(t => t.id))
-  const lokal = templatList.value.filter(t => !id.has(t.id))
-  templatList.value = [...server, ...lokal]
-  try { localStorage.setItem(SIMPAN_TEMPLAT, JSON.stringify(templatList.value)) } catch {}
-  if (lokal.length) simpanTemplat()
+// Tema dari server: dirapikan (tanpa duplikat nama) dan digabung dengan tema lokal-saja.
+fetch('/api/invoice-tema').then(r => (r.ok ? r.json() : null)).then(server => {
+  if (!Array.isArray(server)) return
+  const rapi = gabungTemplat(server, templatList.value)
+  templatList.value = rapi
+  try { localStorage.setItem(SIMPAN_TEMPLAT, JSON.stringify(rapi)) } catch {}
+  if (String(isian.tema).startsWith('u:') && !String(isian.tema).startsWith('u:bawaan-') && !rapi.some(t => 'u:' + t.id === isian.tema)) isian.tema = 'teal'
+  if (rapi.filter(t => !t.lokal).length !== server.length) simpanTemplat()
 }).catch(() => {})
 // Warna terbanyak (dibulatkan) di dalam kotak teks (huruf hanya sebagian kecil piksel): dipakai menutup teks lama.
 function warnaLatar(data, lebar, tinggi, x0, y0, x1, y1) {
@@ -294,17 +307,25 @@ async function unggahTemplat(e) {
     const mutasi = areaMutasi(bidang, { atasFooter, kiriKotak })
     tepiKanan(bidang, c.width, k, y => g.getImageData(0, y, c.width, 1).data)
     const t = { id: Date.now().toString(36), nama: file.name.replace(/\.pdf$/i, ''), data: c.toDataURL('image/jpeg', 0.9), w: c.width / k, h: c.height / k, bidang, mutasi, tepi: true }
-    templatList.value = [...templatList.value.filter(x => x.nama !== t.nama), t]
+    templatList.value = rapikanTemplat([...templatList.value, t])
     simpanTemplat()
     isian.tema = 'u:' + t.id
   } catch (x) { templatErr.value = pesanUnggah(x) } finally { templatProses.value = false }
 }
-function hapusTemplat() {
-  const t = templatDipilih.value
+function hapusTemplat(target = templatDipilih.value) {
+  const t = target
   if (!t || t.bawaan) return
+  if (!confirm(`Hapus tema "${t.nama}"?`)) return
   templatList.value = templatList.value.filter(x => x.id !== t.id)
+  if (isian.tema === 'u:' + t.id) isian.tema = 'teal'
   simpanTemplat()
-  isian.tema = 'teal'
+}
+function hapusSemuaTemplat() {
+  if (!templatList.value.length) return
+  if (!confirm(`Hapus semua ${templatList.value.length} tema unggahan tersimpan?`)) return
+  templatList.value = []
+  if (String(isian.tema).startsWith('u:') && !String(isian.tema).startsWith('u:bawaan-')) isian.tema = 'teal'
+  simpanTemplat()
 }
 // Sumber invoice: 'manual' (isian kosong, bawaan) atau 'gabung' (dari tab Pendapatan & HPP / Excel hasil Pendapatan & HPP).
 const sumber = ref('manual')
@@ -480,11 +501,12 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
                 <option v-for="t in semuaTemplat" :key="t.id" :value="'u:' + t.id">{{ t.nama }}</option>
               </optgroup>
             </select>
+            <button v-if="templatDipilih && !templatDipilih.bawaan" type="button" class="link" @click="hapusTemplat()">Hapus tema ini</button>
           </label>
           <label>Unggah tema (contoh invoice PDF)
             <input type="file" accept="application/pdf,.pdf" @change="unggahTemplat">
             <span v-if="templatProses" class="small muted">membaca contoh…</span>
-            <span v-else-if="templatDipilih" class="kop"><img :src="templatDipilih.data" alt="Tema unggahan"> <span class="small muted">{{ templatDipilih.bidang.length }} isian</span> <button v-if="!templatDipilih.bawaan" type="button" class="link" @click="hapusTemplat">hapus tema</button></span>
+            <span v-else-if="templatDipilih" class="kop"><img :src="templatDipilih.data" alt="Tema unggahan"> <span class="small muted">{{ templatDipilih.bidang.length }} isian</span> <button v-if="!templatDipilih.bawaan" type="button" class="link" @click="hapusTemplat()">hapus tema</button></span>
           </label>
           <label>Template
             <span v-if="templatDipilih" class="small muted">Mengikuti tema {{ templatDipilih.nama }}</span>
@@ -497,6 +519,15 @@ onBeforeUnmount(() => { clearTimeout(jeda); if (pratinjau.value) URL.revokeObjec
             <span v-if="peringatanTemplat" class="err small">{{ peringatanTemplat }}</span>
             <button v-if="!templatDipilih && (isian.tata === 'acak' || isian.tema === 'acak')" type="button" class="link" @click="benih = Math.floor(Math.random() * 1e9)">Acak ulang</button>
           </label>
+        </div>
+        <div v-if="templatList.length" class="tema-daftar small">
+          <b>Tema unggahan tersimpan:</b>
+          <span v-for="t in templatList" :key="t.id" class="tema-chip" :class="{ on: isian.tema === 'u:' + t.id }">
+            {{ t.nama }}
+            <button v-if="isian.tema !== 'u:' + t.id" type="button" class="link" :aria-label="`Pakai tema ${t.nama}`" @click="isian.tema = 'u:' + t.id">Pakai</button>
+            <button type="button" class="link" :aria-label="`Hapus tema ${t.nama}`" @click="hapusTemplat(t)">Hapus</button>
+          </span>
+          <button v-if="templatList.length > 1" type="button" class="link" @click="hapusSemuaTemplat">Hapus semua</button>
         </div>
         <div v-if="isianTambahanTampil.length" class="tambahan">
           <span class="small muted">Isian tambahan {{ templatDipilih ? templatDipilih.nama : isian.tata === 'acak' ? 'template' : namaTemplat(isian.tata) }} (kosong = tidak ditulis di PDF)</span>
@@ -595,6 +626,9 @@ summary{cursor:pointer;font:600 13px var(--f-body)}
 .sumber .unggah-excel input{display:none}
 .manual{display:grid;gap:12px}
 .kop{display:flex;gap:8px;align-items:center}
+.tema-daftar{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.tema-chip{display:inline-flex;gap:6px;align-items:center;padding:3px 8px;border:1px solid var(--rule);border-radius:6px;background:var(--sheet-2)}
+.tema-chip.on{border-color:var(--accent)}
 .pemakaian{margin:8px 0}
 .tambahan{display:grid;gap:6px}
 .tambahan textarea{font:14px var(--f-body);color:var(--ink);background:var(--sheet-2);border:1px solid var(--rule);border-radius:6px;padding:5px 8px;resize:vertical}

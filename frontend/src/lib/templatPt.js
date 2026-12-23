@@ -23,3 +23,23 @@ export function catatPemakaian(daftar, t, pt, tgl) {
   if (!t || !kunciPt(pt) || daftar.some(d => d.t === t && kunciPt(d.pt) === kunciPt(pt))) return daftar
   return [...daftar, { t, pt: String(pt).trim(), tgl }]
 }
+
+// Rapikan daftar tema unggahan: buang tema bawaan dan duplikat nama (simpan yang terakhir).
+export function rapikanTemplat(daftar) {
+  const peta = new Map()
+  for (const t of Array.isArray(daftar) ? daftar : []) {
+    if (!t || t.bawaan || !t.id) continue
+    const k = String(t.nama || t.id).trim().toLowerCase()
+    if (peta.has(k)) peta.delete(k)
+    peta.set(k, t)
+  }
+  return [...peta.values()]
+}
+
+// Gabungkan tema dari server dengan tema lokal-saja (yang belum tersimpan ke server, mis. di domain publik).
+// Tema yang sudah dihapus di server tidak dimasukkan lagi dari cache lokal.
+export function gabungTemplat(server, lokal) {
+  const dariServer = rapikanTemplat(server)
+  const hanyaLokal = rapikanTemplat(lokal).filter(t => t.lokal)
+  return rapikanTemplat([...dariServer, ...hanyaLokal])
+}
