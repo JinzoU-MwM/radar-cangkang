@@ -8,7 +8,7 @@ import { computed, markRaw, ref, watch } from 'vue'
 import { bacaBerkasRekening, pesanGagalPdf, JENIS_DITERIMA, AKSEN_TERIMA } from '../lib/bacaBerkas.js'
 import { kelompokBerkas, lengkapiDariFolder, perluPeriksa, teksCatatan, teksRingkas, namaPtDariJalur, namaUnduhan } from '../lib/daftarBerkas.js'
 import { teksHaji, SAMPLING, KATEGORI_HPP, KATEGORI_BEBAN, POLA_BULAT, akunDari, saldoTahun, cocokLapkeu,
-  saringSampling, pilihPerPos, pilihPerNama, BATAS_SATU_NAMA, urutkan, notepadSampling, berkasXlsx, periksaRekening, barisTerlewat, deteksiBank, ringkasPeriksa, butirPeriksa, teksSelisih, saranSelisih, terapkanSemuaSaran, hanyaHilangTakTertebak, lengkapiBankDariDaftar, saringPutusBesar, rincianBuang, buangGanda, bulanKosong, namaBulan, rupiah, parseAngka } from '../lib/rekeningKoran.js'
+  saringSampling, pilihPerPos, pilihPerNama, BATAS_SATU_NAMA, urutkan, notepadSampling, berkasXlsx, periksaRekening, barisTerlewat, deteksiBank, ringkasPeriksa, butirPeriksa, teksSelisih, saranSelisih, saranAman, terapkanSemuaSaran, hanyaHilangTakTertebak, lengkapiBankDariDaftar, saringPutusBesar, rincianBuang, buangGanda, bulanKosong, namaBulan, rupiah, parseAngka } from '../lib/rekeningKoran.js'
 import { cekTransferSendiri } from '../lib/penggabungan.js'
 import { VERSI_BACA, kunciPt, kunciBerkas, rencanaPembaruan, teksPembaruan, dataSimpan, isiFolder as isiFolderTersambung, dukungFolder, izinSudahAda, izinBaca, ambilPt, simpanPt, hapusPt, daftarPt } from '../lib/folderTersambung.js'
 
@@ -592,7 +592,7 @@ async function salin() {
                   <span v-else class="muted">{{ ringkasPeriksa(b.periksa) }}</span>
                   <template v-if="b.periksa?.putus.length">
                     <p class="small">Baris dengan selisih saldo (bisa diterapkan otomatis dengan tombol di samping):
-                      <button v-if="putusTampil(b).tampil.some(saranSelisih)" type="button" class="btn kecil" @click="pakaiSemuaSelisih(b)">Terapkan semua saran selisih</button>
+                      <button v-if="putusTampil(b).tampil.some(t => saranAman(b.periksa, t))" type="button" class="btn kecil" @click="pakaiSemuaSelisih(b)">Terapkan semua saran selisih</button>
                       <button v-if="putusTampil(b).lewat" type="button" class="btn kecil" @click="tampilPutusKecil = !tampilPutusKecil">{{ tampilPutusKecil ? 'Lewati' : 'Tampilkan' }} {{ putusTampil(b).lewat }} baris kecil (&lt; Rp5 jt)</button>
                     </p>
                     <p v-if="!putusTampil(b).tampil.length" class="small muted">Semua {{ putusTampil(b).lewat }} baris putus di bawah Rp5 juta (dilewati otomatis; tidak memengaruhi sampling).</p>
@@ -602,7 +602,7 @@ async function salin() {
                         <input :value="t.asal.nominal.toLocaleString('id-ID')" class="field angka" inputmode="numeric" :aria-label="`Nominal ${t.tgl}`" @change="ubahTrx(b, t.asal, 'nominal', $event.target.value)">
                         <select :value="t.asal.arah" class="field pilih" :aria-label="`Arah ${t.tgl}`" @change="ubahTrx(b, t.asal, 'arah', $event.target.value)"><option value="K">kredit</option><option value="D">debit</option></select>
                         <span class="muted">saldo tercetak {{ rupiah(t.saldo) }}, seharusnya {{ rupiah(t.harap) }} (tercetak {{ teksSelisih(t.selisih) }})</span>
-                        <button v-if="saranSelisih(t)" type="button" class="btn kecil" title="Isi nominal dan arah otomatis dari selisih saldo tercetak terhadap saldo sebelumnya" @click="pakaiSelisih(b, t)">Pakai {{ saranSelisih(t).arah === 'K' ? 'kredit' : 'debit' }} {{ rupiah(saranSelisih(t).nominal) }}</button>
+                        <button v-if="saranAman(b.periksa, t)" type="button" class="btn kecil" title="Isi nominal dan arah otomatis dari selisih saldo tercetak terhadap saldo sebelumnya" @click="pakaiSelisih(b, t)">Pakai {{ saranAman(b.periksa, t).arah === 'K' ? 'kredit' : 'debit' }} {{ rupiah(saranAman(b.periksa, t).nominal) }}</button>
                         <button v-if="barisTerlewat(b.trx, b.info, t)" type="button" class="btn kecil" @click="tambahTerlewat(b, t)">Tambah baris terlewat{{ (r => (r.baris.no ? ` No ${r.baris.no}` : '') + ` (${r.baris.tgl === r.baris.tglSampai ? r.baris.tgl : `${r.baris.tgl.slice(0, 5)}–${r.baris.tglSampai}`})`)(barisTerlewat(b.trx, b.info, t)) }}: {{ t.selisih > 0 ? 'kredit' : 'debit' }} {{ rupiah(Math.abs(t.selisih)) }}</button>
                       </li>
                       <li v-if="putusTampil(b).tampil.length > 15">dan {{ putusTampil(b).tampil.length - 15 }} baris lain</li>

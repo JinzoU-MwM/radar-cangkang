@@ -225,6 +225,21 @@ export function pisahNominalDepan(items) {
   })
 }
 
+// Tanggal awal periode dari kop halaman (mis. BSI "Beginning Balance (20250901)", "Ending Balance (20250930)",
+// atau "PERIODE : 01/09/2025 s/d 30/09/2025" / "PERIODE : SEPTEMBER 2025") agar baris yang tanggalnya gagal OCR
+// di halaman bulan baru tidak mewarisi tanggal halaman bulan sebelumnya.
+const BULAN_NAMA = { JAN: '01', FEB: '02', MAR: '03', APR: '04', MEI: '05', MAY: '05', JUN: '06', JUL: '07', AGU: '08', AGS: '08', AGT: '08', AUG: '08', SEP: '09', OKT: '10', OCT: '10', NOV: '11', DES: '12', DEC: '12' }
+function periodeHalaman(baris, batasBaris) {
+  const atas = baris.slice(0, batasBaris).map(b => b.parts.map(p => p.str).join(' ')).join('\n')
+  const mIso = /(?:BEGINN?ING|OPENING|ENDING|CLOSING)\s+BALANCE[^\d]{0,10}(20\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])/i.exec(atas)
+  if (mIso) return `01/${mIso[2]}/${mIso[1]}`
+  const mPer = /PERIODE[^\d]{0,20}(\d{1,2})[/-](\d{1,2})[/-](20\d{2})/i.exec(atas)
+  if (mPer) return `${mPer[1].padStart(2, '0')}/${mPer[2].padStart(2, '0')}/${mPer[3]}`
+  const mBln = /PERIOD(?:E)?\s*:?\s*(JAN|FEB|MAR|APR|MEI|MAY|JUN|JUL|AGU|AGS|AGT|AUG|SEP|OKT|OCT|NOV|DES|DEC)[A-Z]*\s+(20\d{2})\b/i.exec(atas)
+  if (mBln) return `01/${BULAN_NAMA[mBln[1].slice(0, 3).toUpperCase()]}/${mBln[2]}`
+  return ''
+}
+
 export function tabelDariItems(items, { tahun = null } = {}) {
   items = pisahNominalDepan(items)
   const hal = susun(items)
@@ -232,6 +247,7 @@ export function tabelDariItems(items, { tahun = null } = {}) {
   const rows = []
   for (const { h, baris } of hal) {
     const j = cariJudul(baris, h)
+    const tglPerHal = periodeHalaman(baris, j ? j.i : Math.min(baris.length, 10))
     if (j) {
       kolom = j.kolom.some(k => k.kunci === 'tgl') ? j.kolom : tambahKolomTgl(j.kolom, baris.slice(j.i + 1), h, tahun)
       acuan = { kolom, x: xTanggal(baris.slice(j.i + 1), tahun) }
@@ -280,8 +296,10 @@ export function tabelDariItems(items, { tahun = null } = {}) {
         if (!d) { if (cur) rows.push(cur); cur = null; awalHal = false; continue }
         if (d.tgl) { if (cur) rows.push(cur); cur = [...d.teks]; yAkhir = d.y; awalHal = false; continue }
         // Baris pertama halaman yang bersaldo tapi tanggalnya salah baca ("30-85-2024"): tetap transaksi; hari dan tahun
-        // dari teksnya, bulan dari transaksi sebelumnya (halaman lalu).
-        const lalu = rows.at(-1), tglLalu = Array.isArray(lalu) ? lalu[iTgl] : lalu?.tgl
+        // dari teksnya, bulan dari periode halaman ini (bila halaman memulai bulan baru) atau dari transaksi sebelumnya.
+        const lalu = rows.at(-1), tglLaluMentah = Array.isArray(lalu) ? lalu[iTgl] : lalu?.tgl
+        const bedaBulan = tglPerHal && tglLaluMentah && tglPerHal.slice(3) !== String(tglLaluMentah).trim().slice(3)
+        const tglLalu = bedaBulan ? tglPerHal : (tglLaluMentah || tglPerHal)
         if (!cur && awalHal && d.saldo && tglLalu) {
           cur = [...d.teks]; yAkhir = d.y; awalHal = false
           const t = /^(\d{1,2})[-/.]\d{1,2}[-/.](\d{4})/.exec(String(d.teks[iTgl]).trim()), b = /^\d{1,2}([-/.]\d{1,2}[-/.])\d{4}/.exec(String(tglLalu).trim())
@@ -291,10 +309,11 @@ export function tabelDariItems(items, { tahun = null } = {}) {
         awalHal = false
         // Lanjutan sel bertumpuk: hanya baris yang rapat di bawah baris sebelumnya.
         // Baris bersaldo sendiri padahal transaksi ini sudah bersaldo (atau cur kosong setelah baris sebelumnya selesai):
-        // transaksi baru yang tanggalnya tak terbaca (OCR), tanggalnya ikut baris sebelumnya.
+        // transaksi baru yang tanggalnya tak terbaca (OCR), tanggalnya ikut baris sebelumnya (atau periode halaman ini).
         if (d.saldo && ((cur && /\d/.test(cur[iSaldo]) && (yAkhir - d.y < h * 6 || d.nom)) || (!cur && d.nom && tglLalu))) {
           if (cur) rows.push(cur)
-          cur = [...d.teks]; cur[iTgl] = (cur && rows.at(-1) ? (Array.isArray(rows.at(-1)) ? rows.at(-1)[iTgl] : rows.at(-1)?.tgl) : tglLalu) || tglLalu; yAkhir = d.y
+          const tglBaru = cur ? (Array.isArray(rows.at(-1)) ? rows.at(-1)[iTgl] : rows.at(-1)?.tgl) : null
+          cur = [...d.teks]; cur[iTgl] = tglBaru || tglLalu; yAkhir = d.y
         } else if (cur && yAkhir - d.y < h * 3.2) { gabung(cur, d.teks); yAkhir = d.y } else if (cur) { rows.push(cur); cur = null }
       }
       if (cur) rows.push(cur)

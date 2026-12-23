@@ -1578,17 +1578,24 @@ export function saranSelisih(t) {
   return { nominal, arah }
 }
 
+// Saran selisih saldo yang aman ditampilkan/diterapkan: null bila baris didahului lompatan nomor urut (ada baris
+// hilang di antara keduanya, sehingga selisih saldo bukan nominal satu transaksi).
+export function saranAman(periksa, t) {
+  if (!t || (periksa?.lompat || []).some(l => !l.salahBaca && l.asal === t.asal)) return null
+  return saranSelisih(t)
+}
+
 // Terapkan semua saran selisih saldo secara berurutan tanpa perlu mengklik satu per satu; mengembalikan jumlah baris
-// yang dibetulkan. Tiap baris paling banyak diubah sekali dalam satu kali jalankan agar tidak berulang.
+// yang dibetulkan. Baris yang didahului lompatan nomor urut dilewati agar nominal asli tidak tertimpa selisih gabungan.
 export function terapkanSemuaSaran(trx, info) {
   if (!trx?.length) return 0
   const sudah = new Set()
   let n = 0
   for (let i = 0; i < trx.length; i++) {
     const p = periksaRekening(trx, info)
-    const target = (p.putus || []).find(x => x.asal && !sudah.has(x.asal) && saranSelisih(x))
+    const target = (p.putus || []).find(x => x.asal && !sudah.has(x.asal) && saranAman(p, x))
     if (!target) break
-    const s = saranSelisih(target)
+    const s = saranAman(p, target)
     target.asal.nominal = s.nominal
     target.asal.arah = s.arah
     target.asal.dibetulkan = true
