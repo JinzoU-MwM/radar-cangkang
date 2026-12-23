@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { bacaRekening, trxDariTabel, deteksiBank, periksaRekening, butirPeriksa, koreksiSaldo, saranSelisih, terapkanSemuaSaran, terapkanSaranOtomatis, hanyaHilangTakTertebak, lengkapiBankDariDaftar, saringPutusBesar, tebakTahun, parseAngka, tanggalMustahil, betulTanggalMustahil, betulTahunMustahil } from '../rekeningKoran.js'
+import { bacaRekening, trxDariTabel, deteksiBank, periksaRekening, butirPeriksa, koreksiSaldo, saranSelisih, saranAman, terapkanSemuaSaran, terapkanSaranOtomatis, hanyaHilangTakTertebak, lengkapiBankDariDaftar, saringPutusBesar, tebakTahun, parseAngka, tanggalMustahil, betulTanggalMustahil, betulTahunMustahil } from '../rekeningKoran.js'
 import { invoiceManual } from '../invoice.js'
 import { tabelDariItems } from '../bacaKolom.js'
 import { perjelasGambar } from '../garisTabel.js'
@@ -307,5 +307,37 @@ describe('perbaikan baca rekening (BJB, Mandiri ekspor, BCA/BSI)', () => {
     expect(lengkapiBankDariDaftar(daftar)).toBeGreaterThanOrEqual(3)
     expect(daftar[1].bank).toBe('MANDIRI')
     expect(daftar[2]).toMatchObject({ bank: 'MANDIRI', rekening: '1630001073777' })
+  })
+
+  it('saranAman & terapkanSemuaSaran: tidak menawarkan/menimpa baris yang didahului lompatan nomor urut', () => {
+    const trx = [
+      { no: 1, tgl: '01/09/2025', ket: 'A', nominal: 10_000_000, arah: 'K', saldo: 35_925_403 },
+      { no: 2, tgl: '02/09/2025', ket: 'B', nominal: 10_000_000, arah: 'K', saldo: 45_925_403 },
+      { no: 5, tgl: '05/09/2025', ket: 'ke 6 RA', nominal: 42_000_000, arah: 'K', saldo: 53_935_403 }, // lompat 2 -> 5
+      { no: 6, tgl: '06/09/2025', ket: 'C', nominal: 1_000_000, arah: 'K', saldo: 54_935_403 },
+    ]
+    const p = periksaRekening(trx, { saldoAwal: 25_925_403 })
+    expect(p.lompat).toHaveLength(1)
+    expect(saranAman(p, p.putus[0])).toBeNull()
+    expect(terapkanSemuaSaran(trx, { saldoAwal: 25_925_403 })).toBe(0)
+    expect(trx[2].nominal).toBe(42_000_000)
+  })
+
+  it('tabelDariItems: halaman bulan baru dengan kop Beginning Balance tidak mewarisi tanggal bulan sebelumnya', () => {
+    const it_ = (str, x, y, page) => ({ str, x, y, w: str.length * 5, h: 8, page })
+    const items = [
+      // Halaman 1: Agustus 2025
+      it_('Beginning Balance (20250801)', 20, 760, 1),
+      it_('Date', 20, 700, 1), it_('Description', 150, 700, 1), it_('Debet', 320, 700, 1), it_('Credit', 400, 700, 1), it_('Balance', 490, 700, 1),
+      it_('2025-08-31', 20, 680, 1), it_('Pajak', 150, 680, 1), it_('-539.80', 320, 680, 1), it_('0.00', 400, 680, 1), it_('965,403.02', 490, 680, 1),
+      // Halaman 2: September 2025, tanggal baris pertama tidak terbaca OCR
+      it_('Beginning Balance (20250901)', 20, 760, 2),
+      it_('Date', 20, 700, 2), it_('Description', 150, 700, 2), it_('Debet', 320, 700, 2), it_('Credit', 400, 700, 2), it_('Balance', 490, 700, 2),
+      it_('ke 6 RA', 150, 680, 2), it_('0.00', 320, 680, 2), it_('42,000,000.00', 400, 680, 2), it_('42,965,403.02', 490, 680, 2),
+    ]
+    const tab = tabelDariItems(items, { tahun: 2025 })
+    const iTgl = tab.rows[0].indexOf('Tanggal')
+    expect(tab.rows[1][iTgl]).toBe('2025-08-31')
+    expect(tab.rows[2][iTgl]).toBe('01/09/2025')
   })
 })
