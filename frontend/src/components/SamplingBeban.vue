@@ -13,7 +13,7 @@ import {
 } from '../lib/bebanUsaha.js'
 import { bacaGambarKop, ekstrakWarnaKop, buatPdfPos, buatPdfSisa, kemasZipBeban } from '../lib/bebanUsahaPdf.js'
 import { buatDocxPos, buatDocxSisa } from '../lib/bebanUsahaDocx.js'
-import { bacaSheetExcel } from '../lib/bacaBerkas.js'
+import { bacaSheetExcel, bacaBerkasRekening, JENIS_DITERIMA, AKSEN_TERIMA } from '../lib/bacaBerkas.js'
 
 const props = defineProps({
   namaPt: { type: String, default: '' },
@@ -27,6 +27,8 @@ const sumberLabel = ref(''), tahunData = ref(String(new Date().getFullYear()))
 const akunMentah = ref([]) // [{ kode, nama, rows }]
 const metaKasBank = ref(null) // { kas: [...], bank: [...] } dari Buku Besar
 const lrPos = ref([]) // [{ nama, nominal }]
+const rkPembandingTrx = ref([]) // mutasi keluar (arah === 'D') dari unggahan rekening koran pembanding
+const rkPembandingBerkas = ref(0)
 const targetLrManual = reactive({}) // { [namaPos]: number }
 
 // Identitas & tampilan PT
@@ -34,7 +36,7 @@ const identitas = reactive({
   namaPt: props.namaPt || '',
   alamatPt: '',
   kota: 'Jakarta',
-  pemohon: 'Staf Admin',
+  pemohon: '',
   jabPemohon: 'Staf Admin',
   direktur: '',
   jabDirektur: 'Direktur Utama',
@@ -184,13 +186,21 @@ watch(formatId, id => {
   if (f && (!ikutWarnaKop.value || !warnaKop.value)) warnaManual.value = f.warna
 })
 
+const hasilRkPembanding = computed(() => {
+  if (!rkPembandingTrx.value.length) return props.hasil
+  return {
+    ...(props.hasil || {}),
+    trx: [...(props.hasil?.trx || []), ...rkPembandingTrx.value],
+  }
+})
+
 // Daftar pos lengkap hasil Tahap 1 + Tahap 2
 const posList = computed(() => akunMentah.value.map((a, idx) => {
   const jenis = jenisPerPos[a.nama] || deteksiJenisPos(a.nama)
   const itemsDasar = gabungPerTanggal(a.rows, { gabung: gabungTgl.value, namaPos: a.nama }).map(it => ({
     ...it,
     ket: ketEdit[it.id] ?? it.ket,
-    metode: metodeEdit[it.id] ?? deteksiMetodeBayar(it, { hasilRk: props.hasil, metaKasBank: metaKasBank.value }),
+    metode: metodeEdit[it.id] ?? deteksiMetodeBayar(it, { hasilRk: hasilRkPembanding.value, metaKasBank: metaKasBank.value }),
     items: rincianItem[it.id]?.length ? rincianItem[it.id] : null,
   }))
   const saring55 = saringBeban(itemsDasar, { mode: modeCakupan.value === '100' ? '100' : '55', targetPersen: targetPersen.value, manual: manualPerPos[a.nama] || {} })
@@ -316,6 +326,43 @@ function ambilDariRekeningKoran() {
   sumberLabel.value = 'Rekening Koran (Tab 1)'
   if (res.tahun) tahunData.value = res.tahun
   pesan.value = `Mengambil ${res.akun.length} pos dari Rekening Koran.`
+}
+
+async function unggahRekeningPembanding(ev) {
+  const semua = [...(ev.target.files || [])].filter(f => JENIS_DITERIMA.test(f.name))
+  ev.target.value = ''
+  if (!semua.length) {
+    err.value = 'Tidak ada berkas rekening koran yang didukung (PDF/XLSX/CSV/TXT/gambar) di pilihan tersebut.'
+    return
+  }
+  sibuk.value = true; err.value = ''
+  const baru = []
+  let ok = 0, gagal = 0
+  try {
+    for (let i = 0; i < semua.length; i++) {
+      const f = semua[i]
+      pesan.value = `Membaca rekening koran pembanding (${i + 1}/${semua.length}): ${f.name}…`
+      try {
+        const r = await bacaBerkasRekening(f, { lapor: t => { pesan.value = `(${i + 1}/${semua.length}) ${f.name}: ${t}` } })
+        for (const t of (r.trx || [])) {
+          if (t.arah === 'D' && t.nominal > 0) baru.push({ tgl: t.tgl, nominal: t.nominal, arah: 'D', bank: r.bank, ket: t.ket })
+        }
+        ok++
+      } catch {
+        gagal++
+      }
+    }
+    rkPembandingTrx.value = [...rkPembandingTrx.value, ...baru]
+    rkPembandingBerkas.value += ok
+    pesan.value = `Rekening koran pembanding dimuat: ${ok} berkas (${baru.length} mutasi keluar)${gagal ? `, ${gagal} berkas gagal dibaca` : ''}. Transaksi yang tidak ada di rekening koran ditandai Tunai (cash).`
+  } finally {
+    sibuk.value = false
+  }
+}
+
+function hapusRekeningPembanding() {
+  rkPembandingTrx.value = []
+  rkPembandingBerkas.value = 0
 }
 
 async function unggahKop(ev, jenis) {
@@ -537,13 +584,25 @@ defineExpose({
         <button type="button" class="btn" :disabled="!hasil?.beban?.rows?.length" @click="ambilDariRekeningKoran">
           Ambil dari Tab Rekening Koran
         </button>
+        <label class="btn">
+          Unggah Rekening Koran (Pembanding)
+          <input type="file" multiple :accept="AKSEN_TERIMA" hidden @change="unggahRekeningPembanding">
+        </label>
+        <label class="btn">
+          Pilih Folder Rekening Koran
+          <input type="file" webkitdirectory directory multiple hidden @change="unggahRekeningPembanding">
+        </label>
         <span v-if="sumberLabel" class="chip">{{ sumberLabel }}</span>
+        <span v-if="rkPembandingBerkas" class="chip">
+          Pembanding RK: {{ rkPembandingBerkas }} berkas · {{ rkPembandingTrx.length }} mutasi keluar
+          <button type="button" class="x-pt" title="Hapus rekening koran pembanding" @click="hapusRekeningPembanding">×</button>
+        </span>
       </div>
       <p v-if="pesan" class="info">{{ pesan }}</p>
       <p v-if="err" class="galat">{{ err }}</p>
 
       <div class="grid-form">
-        <label>Nama PT <input v-model="identitas.namaPt" placeholder="mis. PT Bina Insani Tour"></label>
+        <label>Nama PT <span class="wajib">*</span> <input v-model="identitas.namaPt" :class="{ kosong: !identitas.namaPt.trim() }" placeholder="mis. PT Bina Insani Tour"></label>
         <label>KAP Tujuan
           <select v-model="identitas.kapTujuan">
             <option v-for="k in DAFTAR_KAP" :key="k" :value="k">{{ k }}</option>
@@ -551,9 +610,9 @@ defineExpose({
         </label>
         <label>Kota (tanggal surat) <input v-model="identitas.kota" placeholder="Jakarta"></label>
         <label>Alamat PT (opsional) <input v-model="identitas.alamatPt" placeholder="Alamat di kop jika tanpa gambar"></label>
-        <label>Nama Pemohon <input v-model="identitas.pemohon" placeholder="mis. Amalia"></label>
+        <label>Nama Pemohon <span class="wajib">*</span> <input v-model="identitas.pemohon" :class="{ kosong: !identitas.pemohon.trim() }" placeholder="Wajib diisi, mis. Amalia"></label>
         <label>Jabatan Pemohon <input v-model="identitas.jabPemohon" placeholder="Staf Admin"></label>
-        <label>Nama Direktur / Penyetuju <input v-model="identitas.direktur" placeholder="mis. Yos Meilano"></label>
+        <label>Nama Direktur / Penyetuju <span class="wajib">*</span> <input v-model="identitas.direktur" :class="{ kosong: !identitas.direktur.trim() }" placeholder="Wajib diisi, mis. Yos Meilano"></label>
         <label>Jabatan Penyetuju <input v-model="identitas.jabDirektur" placeholder="Direktur Utama"></label>
       </div>
 
@@ -916,6 +975,8 @@ defineExpose({
 .grid-form{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
 .grid-form label{display:grid;gap:3px;font-size:12px;font-weight:600;color:var(--ink-2)}
 .grid-form input,.grid-form select,.pos-kanan select{border:1px solid var(--rule);background:var(--sheet);color:var(--ink);border-radius:3px;padding:6px 8px;font:400 13px var(--f-body)}
+.grid-form input.kosong{border-color:var(--warn);background:var(--warn-bg)}
+.wajib{color:var(--strong)}
 .kop-baris{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding-top:4px;border-top:1px solid var(--rule-2)}
 .cek-inline{display:inline-flex;align-items:center;gap:5px;font-size:13px;color:var(--ink)}
 .grid-format{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:8px}

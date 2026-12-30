@@ -673,8 +673,11 @@ export function validasiBeban({ posList = [], rekonsiliasi, identitas = {} }) {
   if (rekonsiliasi && rekonsiliasi.totalSelisih !== 0) {
     peringatan.push(`Total Buku Besar berbeda ${rupiah(Math.abs(rekonsiliasi.totalSelisih))} dari Laporan Keuangan.`)
   }
+  if (!String(identitas.pemohon || '').trim()) {
+    peringatan.push('Nama Pemohon wajib diisi agar tidak kosong di kolom tanda tangan.')
+  }
   if (!String(identitas.direktur || '').trim()) {
-    peringatan.push('Nama Direktur / Penyetuju belum diisi (akan tercetak kosong di kolom tanda tangan).')
+    peringatan.push('Nama Direktur / Penyetuju wajib diisi agar tidak kosong di kolom tanda tangan.')
   }
   for (const p of posList) {
     if (p.jenis === 'lewati') continue

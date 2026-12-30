@@ -201,7 +201,7 @@ describe('bebanUsaha', () => {
         { nama: 'Beban Gaji', jenis: 'slip-gaji', terpilih: [{ tgl: '08/01/2025', nominal: 10_000_000 }] },
       ],
       rekonsiliasi: { totalSelisih: 0 },
-      identitas: { direktur: 'Budi' },
+      identitas: { pemohon: 'Amalia', direktur: 'Budi' },
     })
     expect(w).toEqual([])
   })
