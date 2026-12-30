@@ -232,14 +232,16 @@ async function unggahKop(ev, jenis) {
   if (!file) return
   sibuk.value = true; err.value = ''
   try {
-    const img = await bacaGambarKop(file)
+    const res = await bacaGambarKop(file, { potongHalaman: jenis === 'kop' })
     if (jenis === 'kop') {
-      kop.value = img
-      const w = await ekstrakWarnaKop(img.dataUrl)
+      kop.value = res.kop
+      if (res.footer && !footer.value) footer.value = res.footer
+      const w = await ekstrakWarnaKop(res.kop.dataUrl)
       warnaKop.value = w
       if (w?.utama && ikutWarnaKop.value) warnaManual.value = w.utama
+      if (res.footer) pesan.value = 'Kop surat & footer otomatis dipotong dari halaman penuh.'
     } else {
-      footer.value = img
+      footer.value = res.kop
     }
   } catch (e) {
     err.value = `Gagal membaca ${jenis}: ${e.message || e}`
@@ -515,51 +517,56 @@ defineExpose({
         </div>
       </div>
 
-      <!-- Daftar & Tambah Manual PT Pemakai Format -->
-      <div class="blok-daftar-pt">
-        <div class="sub-hdr">
+      <!-- Daftar & Tambah Manual PT Pemakai Format (terlipat bawaan agar halaman ringkas) -->
+      <details class="blok-daftar-pt">
+        <summary class="sub-hdr">
           <b>Daftar PT yang Sudah Menggunakan Format ({{ daftarPemakai.length }})</b>
-          <label class="cek-inline">Filter KAP
-            <select v-model="filterKapDaftar">
-              <option value="semua">Semua KAP</option>
+          <span class="kecil">klik untuk buka / tutup</span>
+        </summary>
+        <div class="isi-daftar-pt">
+          <div class="sub-hdr">
+            <label class="cek-inline">Filter KAP
+              <select v-model="filterKapDaftar">
+                <option value="semua">Semua KAP</option>
+                <option v-for="k in DAFTAR_KAP" :key="k" :value="k">{{ k }}</option>
+              </select>
+            </label>
+          </div>
+          <form class="form-tambah-pt" @submit.prevent="tambahCatatManual">
+            <select v-model="formatId" aria-label="Format">
+              <option v-for="f in FORMAT_BEBAN" :key="f.id" :value="f.id">{{ f.no }}. {{ f.nama }}</option>
+            </select>
+            <input v-model="ptManual" placeholder="Nama PT yang sudah memakai format ini…" required>
+            <select v-model="kapManual" aria-label="KAP">
               <option v-for="k in DAFTAR_KAP" :key="k" :value="k">{{ k }}</option>
             </select>
-          </label>
+            <button type="submit" class="btn utama kecil-btn">+ Tambah PT</button>
+          </form>
+          <div class="tabel-wrap">
+            <table class="tbl">
+              <thead>
+                <tr>
+                  <th style="width:220px">Format</th>
+                  <th>Nama PT</th>
+                  <th style="width:210px">KAP</th>
+                  <th style="width:70px">Aksi</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="r in daftarPemakai" :key="r.formatId + '|' + r.pt + '|' + r.kap">
+                  <td><b>{{ r.no }}. {{ r.namaFormat }}</b></td>
+                  <td>{{ r.pt }}</td>
+                  <td>{{ r.kap }}</td>
+                  <td><button type="button" class="btn kecil-btn" @click="hapusCatatFormat(r.formatId, r.pt, r.kap)">Hapus</button></td>
+                </tr>
+                <tr v-if="!daftarPemakai.length">
+                  <td colspan="4" class="kecil">Belum ada PT tercatat untuk filter ini.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </div>
-        <form class="form-tambah-pt" @submit.prevent="tambahCatatManual">
-          <select v-model="formatId" aria-label="Format">
-            <option v-for="f in FORMAT_BEBAN" :key="f.id" :value="f.id">{{ f.no }}. {{ f.nama }}</option>
-          </select>
-          <input v-model="ptManual" placeholder="Nama PT yang sudah memakai format ini…" required>
-          <select v-model="kapManual" aria-label="KAP">
-            <option v-for="k in DAFTAR_KAP" :key="k" :value="k">{{ k }}</option>
-          </select>
-          <button type="submit" class="btn utama kecil-btn">+ Tambah PT</button>
-        </form>
-        <div class="tabel-wrap">
-          <table class="tbl">
-            <thead>
-              <tr>
-                <th style="width:220px">Format</th>
-                <th>Nama PT</th>
-                <th style="width:210px">KAP</th>
-                <th style="width:70px">Aksi</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="r in daftarPemakai" :key="r.formatId + '|' + r.pt + '|' + r.kap">
-                <td><b>{{ r.no }}. {{ r.namaFormat }}</b></td>
-                <td>{{ r.pt }}</td>
-                <td>{{ r.kap }}</td>
-                <td><button type="button" class="btn kecil-btn" @click="hapusCatatFormat(r.formatId, r.pt, r.kap)">Hapus</button></td>
-              </tr>
-              <tr v-if="!daftarPemakai.length">
-                <td colspan="4" class="kecil">Belum ada PT tercatat untuk filter ini.</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+      </details>
     </section>
 
     <!-- Bagian 2: Tahap 1 Rekonsiliasi & Tahap 2 Filter -->
@@ -778,7 +785,12 @@ defineExpose({
 .tag-pt{display:inline-flex;align-items:center;gap:3px;font-size:11px;padding:1px 6px;border-radius:2px;background:var(--calm-bg);color:var(--ink)}
 .tag-pt.sama{background:var(--warn-bg);color:var(--warn);font-weight:600}
 .x-pt{border:0;background:transparent;color:inherit;cursor:pointer;padding:0 2px;font-size:12px;line-height:1}
-.blok-daftar-pt{display:grid;gap:8px;padding-top:10px;border-top:1px solid var(--rule)}
+.blok-daftar-pt{padding-top:10px;border-top:1px solid var(--rule)}
+.blok-daftar-pt > summary{cursor:pointer;list-style:none}
+.blok-daftar-pt > summary::-webkit-details-marker{display:none}
+.blok-daftar-pt > summary b::before{content:'▸ ';color:var(--ink-2)}
+.blok-daftar-pt[open] > summary b::before{content:'▾ '}
+.isi-daftar-pt{display:grid;gap:8px;padding-top:8px}
 .sub-hdr{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
 .sub-hdr select,.form-tambah-pt select,.form-tambah-pt input{border:1px solid var(--rule);background:var(--sheet);color:var(--ink);border-radius:3px;padding:5px 8px;font:400 13px var(--f-body)}
 .form-tambah-pt{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
