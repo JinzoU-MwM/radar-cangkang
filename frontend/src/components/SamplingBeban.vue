@@ -47,6 +47,29 @@ const warnaKop = ref(null) // { utama, warna2, gayaKop }
 const warnaManual = ref('#0f5c35')
 const formatId = ref(FORMAT_BEBAN[0].id)
 const pemakaian = ref(muatPemakaianFormat())
+const ptManual = ref('')
+const kapManual = ref(DAFTAR_KAP[0])
+const filterKapDaftar = ref('semua')
+watch(() => identitas.kapTujuan, v => { if (v) kapManual.value = v })
+
+const daftarPemakai = computed(() => {
+  const rows = []
+  for (const f of FORMAT_BEBAN) {
+    for (const x of (pemakaian.value[f.id] || [])) {
+      if (filterKapDaftar.value !== 'semua' && x.kap !== filterKapDaftar.value) continue
+      rows.push({ formatId: f.id, no: f.no, namaFormat: f.nama, pt: x.pt, kap: x.kap })
+    }
+  }
+  return rows
+})
+
+function tambahCatatManual() {
+  const pt = ptManual.value.trim()
+  if (!pt) return
+  pemakaian.value = catatPemakaianFormat(pemakaian.value, formatId.value, pt, kapManual.value)
+  simpanPemakaianFormat(pemakaian.value)
+  ptManual.value = ''
+}
 
 // Pengaturan Tahap 2
 const modeCakupan = ref('55') // '55' | '100' | 'keduanya'
@@ -461,6 +484,52 @@ defineExpose({
           </div>
         </div>
       </div>
+
+      <!-- Daftar & Tambah Manual PT Pemakai Format -->
+      <div class="blok-daftar-pt">
+        <div class="sub-hdr">
+          <b>Daftar PT yang Sudah Menggunakan Format ({{ daftarPemakai.length }})</b>
+          <label class="cek-inline">Filter KAP
+            <select v-model="filterKapDaftar">
+              <option value="semua">Semua KAP</option>
+              <option v-for="k in DAFTAR_KAP" :key="k" :value="k">{{ k }}</option>
+            </select>
+          </label>
+        </div>
+        <form class="form-tambah-pt" @submit.prevent="tambahCatatManual">
+          <select v-model="formatId" aria-label="Format">
+            <option v-for="f in FORMAT_BEBAN" :key="f.id" :value="f.id">{{ f.no }}. {{ f.nama }}</option>
+          </select>
+          <input v-model="ptManual" placeholder="Nama PT yang sudah memakai format ini…" required>
+          <select v-model="kapManual" aria-label="KAP">
+            <option v-for="k in DAFTAR_KAP" :key="k" :value="k">{{ k }}</option>
+          </select>
+          <button type="submit" class="btn utama kecil-btn">+ Tambah PT</button>
+        </form>
+        <div class="tabel-wrap">
+          <table class="tbl">
+            <thead>
+              <tr>
+                <th style="width:220px">Format</th>
+                <th>Nama PT</th>
+                <th style="width:210px">KAP</th>
+                <th style="width:70px">Aksi</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="r in daftarPemakai" :key="r.formatId + '|' + r.pt + '|' + r.kap">
+                <td><b>{{ r.no }}. {{ r.namaFormat }}</b></td>
+                <td>{{ r.pt }}</td>
+                <td>{{ r.kap }}</td>
+                <td><button type="button" class="btn kecil-btn" @click="hapusCatatFormat(r.formatId, r.pt, r.kap)">Hapus</button></td>
+              </tr>
+              <tr v-if="!daftarPemakai.length">
+                <td colspan="4" class="kecil">Belum ada PT tercatat untuk filter ini.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
     </section>
 
     <!-- Bagian 2: Tahap 1 Rekonsiliasi & Tahap 2 Filter -->
@@ -672,6 +741,11 @@ defineExpose({
 .tag-pt{display:inline-flex;align-items:center;gap:3px;font-size:11px;padding:1px 6px;border-radius:2px;background:var(--calm-bg);color:var(--ink)}
 .tag-pt.sama{background:var(--warn-bg);color:var(--warn);font-weight:600}
 .x-pt{border:0;background:transparent;color:inherit;cursor:pointer;padding:0 2px;font-size:12px;line-height:1}
+.blok-daftar-pt{display:grid;gap:8px;padding-top:10px;border-top:1px solid var(--rule)}
+.sub-hdr{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.sub-hdr select,.form-tambah-pt select,.form-tambah-pt input{border:1px solid var(--rule);background:var(--sheet);color:var(--ink);border-radius:3px;padding:5px 8px;font:400 13px var(--f-body)}
+.form-tambah-pt{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.form-tambah-pt input{flex:1;min-width:200px}
 .tabel-wrap{overflow-x:auto}
 .tbl{width:100%;border-collapse:collapse;font-size:13px}
 .tbl th,.tbl td{padding:6px 8px;border-bottom:1px solid var(--rule-2);text-align:left}
