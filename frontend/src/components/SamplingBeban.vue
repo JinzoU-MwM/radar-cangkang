@@ -3,7 +3,7 @@
 // Tahap 1 (100%): baca Buku Besar Rinci (PDF Accurate / Excel) atau Rekening Koran + Laba Rugi → rekonsiliasi & Excel 3 sheet.
 // Tahap 2 (Filter): pilih nominal terbesar hingga sedikit di atas 55%, atau Semua (100%), atau Keduanya; Sewa & Penyusutan bawaannya dilewati.
 // Tahap 3 (Cetak): 11 format dokumen internal lintas KAP dengan warna ikut kop surat + pencatatan pemakaian format per KAP & PT.
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import {
   DAFTAR_KAP, FORMAT_BEBAN, JENIS_DOKUMEN, KAMUS_ITEM,
   parseBukuBesarAccurate, parseLabaRugiAccurate, parseExcelDaftarBeban, bebanDariRekeningKoran,
@@ -162,6 +162,28 @@ function pakaiFormatPratinjau() {
   if (pratinjauFmt.value) formatId.value = pratinjauFmt.value.id
   tutupPratinjau()
 }
+function geserFormatPratinjau(delta) {
+  if (!pratinjauFmt.value || pratinjauSibuk.value) return
+  const idx = FORMAT_BEBAN.findIndex(f => f.id === pratinjauFmt.value.id)
+  const next = (idx + delta + FORMAT_BEBAN.length) % FORMAT_BEBAN.length
+  pratinjauFmt.value = FORMAT_BEBAN[next]
+  muatGambarPratinjau()
+}
+function tanganiTombolPratinjau(e) {
+  if (!pratinjauFmt.value && !pratinjauPos.value) return
+  if (e.key === 'Escape') { e.preventDefault(); tutupPratinjau(); return }
+  if (e.key === 'ArrowLeft') {
+    e.preventDefault()
+    if (pratinjauFmt.value) geserFormatPratinjau(-1)
+    else if (pratinjauPos.value && pratinjauHal.value > 1 && !pratinjauSibuk.value) renderHalamanPratinjau(pratinjauHal.value - 1)
+  } else if (e.key === 'ArrowRight') {
+    e.preventDefault()
+    if (pratinjauFmt.value) geserFormatPratinjau(1)
+    else if (pratinjauPos.value && pratinjauHal.value < pratinjauTotalHal.value && !pratinjauSibuk.value) renderHalamanPratinjau(pratinjauHal.value + 1)
+  }
+}
+onMounted(() => window.addEventListener('keydown', tanganiTombolPratinjau))
+onBeforeUnmount(() => window.removeEventListener('keydown', tanganiTombolPratinjau))
 
 // Pengaturan Tahap 2
 const modeCakupan = ref('55') // '55' | '100' | 'keduanya'
@@ -917,9 +939,11 @@ defineExpose({
     <div v-if="pratinjauFmt || pratinjauPos" class="modal-bg" role="dialog" aria-modal="true" @click.self="tutupPratinjau" @keydown.esc="tutupPratinjau">
       <div class="modal-box">
         <div class="modal-hdr">
-          <div v-if="pratinjauFmt">
+          <div v-if="pratinjauFmt" class="baris-aksi">
+            <button type="button" class="btn kecil-btn" :disabled="pratinjauSibuk" title="Format sebelumnya (←)" @click="geserFormatPratinjau(-1)">‹</button>
             <b>{{ pratinjauFmt.no }}. {{ pratinjauFmt.nama }}</b>
-            <span class="kap-tag" style="margin-left:6px">{{ pratinjauFmt.kapAcuan }}</span>
+            <button type="button" class="btn kecil-btn" :disabled="pratinjauSibuk" title="Format berikutnya (→)" @click="geserFormatPratinjau(1)">›</button>
+            <span class="kap-tag">{{ pratinjauFmt.kapAcuan }}</span>
           </div>
           <div v-else-if="pratinjauPos">
             <b>{{ pratinjauPos.nama }}</b>
@@ -944,6 +968,7 @@ defineExpose({
           <img v-else-if="pratinjauImg" :src="pratinjauImg" :alt="'Pratinjau ' + (pratinjauFmt?.nama || pratinjauPos?.nama || '')">
         </div>
         <div class="modal-ftr">
+          <span class="kecil" style="margin-right:auto">← / → untuk ganti {{ pratinjauFmt ? 'format' : 'halaman' }}</span>
           <button v-if="pratinjauFmt" type="button" class="btn utama kecil-btn" @click="pakaiFormatPratinjau">Pakai format ini</button>
           <template v-else-if="pratinjauPos">
             <button type="button" class="btn utama kecil-btn" @click="unduhPdfPos(pratinjauPos, modeCakupan === '100' ? '100' : '55')">Unduh PDF</button>
