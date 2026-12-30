@@ -226,15 +226,21 @@ function gambarTtd(doc, y, { jenis, formatId, kota, tglPanjang, pemohon, jabPemo
   const pw = 210, m = 16
   const yStart = Math.min(238, Math.max(y + 10, 185))
   const tglLabel = `${kota || 'Jakarta'}, ${tglPanjang}`
+  const nmPem = String(pemohon || '').trim(), jbPem = String(jabPemohon || 'Staf Admin').trim()
+  const nmDir = String(direktur || '').trim(), jbDir = String(jabDirektur || 'Direktur Utama').trim()
+  const tampilPem = nmPem || '( ........................... )'
+  const tampilDir = nmDir || '( ........................... )'
+  const subPem = nmPem && nmPem.toLowerCase() === jbPem.toLowerCase() ? '' : jbPem
+  const subDir = nmDir && nmDir.toLowerCase() === jbDir.toLowerCase() ? '' : jbDir
   doc.setFont(font, 'normal'); doc.setFontSize(9.5); doc.setTextColor(30, 30, 30)
 
   if (formatId === 'voucher') {
     // 3 kolom berkotak: Dibuat oleh | Diperiksa oleh | Disetujui oleh
     const colW = (pw - 2 * m) / 3
     const cols = [
-      ['Dibuat oleh,', pemohon || 'Admin Keuangan', jabPemohon || 'Staf Admin'],
+      ['Dibuat oleh,', tampilPem, subPem],
       ['Diperiksa oleh,', '', 'Keuangan / Accounting'],
-      ['Disetujui oleh,', direktur || 'Direktur', jabDirektur || 'Direktur Utama'],
+      ['Disetujui oleh,', tampilDir, subDir],
     ]
     doc.text(tglLabel, pw - m, yStart - 4, { align: 'right' })
     doc.setDrawColor(140, 140, 140); doc.setLineWidth(0.3)
@@ -246,7 +252,7 @@ function gambarTtd(doc, y, { jenis, formatId, kota, tglPanjang, pemohon, jabPemo
       doc.setFont(font, 'bold'); doc.setFontSize(9)
       if (nm) doc.text(nm, x + colW / 2, yStart + 23, { align: 'center' })
       doc.setFont(font, 'normal'); doc.setFontSize(8)
-      doc.text(jb, x + colW / 2, yStart + 28, { align: 'center' })
+      if (jb) doc.text(jb, x + colW / 2, yStart + 28, { align: 'center' })
     })
     return
   }
@@ -257,9 +263,9 @@ function gambarTtd(doc, y, { jenis, formatId, kota, tglPanjang, pemohon, jabPemo
     doc.text(tglLabel, cx, yStart, { align: 'center' })
     doc.text('Mengetahui & Menyetujui,', cx, yStart + 5.5, { align: 'center' })
     doc.setFont(font, 'bold')
-    doc.text(direktur || 'Direktur Utama', cx, yStart + 25, { align: 'center' })
+    doc.text(tampilDir, cx, yStart + 25, { align: 'center' })
     doc.setFont(font, 'normal'); doc.setFontSize(8.5)
-    doc.text(jabDirektur || 'Direktur Utama', cx, yStart + 30, { align: 'center' })
+    if (subDir) doc.text(subDir, cx, yStart + 30, { align: 'center' })
     return
   }
 
@@ -269,11 +275,11 @@ function gambarTtd(doc, y, { jenis, formatId, kota, tglPanjang, pemohon, jabPemo
   doc.text(formatId === 'catur' ? 'Penerima,' : 'Diajukan oleh,', xL, yStart + 6, { align: 'center' })
   doc.text('Mengetahui & Menyetujui,', xR, yStart + 6, { align: 'center' })
   doc.setFont(font, 'bold')
-  doc.text(pemohon || 'Staf Admin', xL, yStart + 26, { align: 'center' })
-  doc.text(direktur || 'Direktur Utama', xR, yStart + 26, { align: 'center' })
+  doc.text(tampilPem, xL, yStart + 26, { align: 'center' })
+  doc.text(tampilDir, xR, yStart + 26, { align: 'center' })
   doc.setFont(font, 'normal'); doc.setFontSize(8.5)
-  doc.text(jabPemohon || 'Staf Admin / Pemohon', xL, yStart + 31, { align: 'center' })
-  doc.text(jabDirektur || 'Direktur Utama', xR, yStart + 31, { align: 'center' })
+  if (subPem) doc.text(subPem, xL, yStart + 31, { align: 'center' })
+  if (subDir) doc.text(subDir, xR, yStart + 31, { align: 'center' })
 }
 
 // Render satu halaman transaksi untuk 11 variasi format.

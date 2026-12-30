@@ -93,6 +93,12 @@ const trsHeader = isHdr => (isHdr ? '<w:trPr><w:tblHeader/></w:trPr>' : '')
 
 function blokTtdXml({ jenis, formatId, kota, tglPanjang, pemohon, jabPemohon, direktur, jabDirektur, font }) {
   const tglLabel = `${kota || 'Jakarta'}, ${tglPanjang}`
+  const nmPem = String(pemohon || '').trim(), jbPem = String(jabPemohon || 'Staf Admin').trim()
+  const nmDir = String(direktur || '').trim(), jbDir = String(jabDirektur || 'Direktur Utama').trim()
+  const tampilPem = nmPem || '( ........................... )'
+  const tampilDir = nmDir || '( ........................... )'
+  const subPem = nmPem && nmPem.toLowerCase() === jbPem.toLowerCase() ? '' : jbPem
+  const subDir = nmDir && nmDir.toLowerCase() === jbDir.toLowerCase() ? '' : jbDir
   if (formatId === 'voucher') {
     return tabelXml([
       {
@@ -104,9 +110,9 @@ function blokTtdXml({ jenis, formatId, kota, tglPanjang, pemohon, jabPemohon, di
       },
       {
         cells: [
-          { text: `\n\n${pemohon || 'Staf Admin'}\n${jabPemohon || 'Staf Admin'}`, align: 'center', b: true, sz: 18, font },
+          { text: `\n\n${tampilPem}${subPem ? `\n${subPem}` : ''}`, align: 'center', b: true, sz: 18, font },
           { text: '\n\nKeuangan / Accounting', align: 'center', b: true, sz: 18, font },
-          { text: `\n\n${direktur || 'Direktur Utama'}\n${jabDirektur || 'Direktur Utama'}`, align: 'center', b: true, sz: 18, font },
+          { text: `\n\n${tampilDir}${subDir ? `\n${subDir}` : ''}`, align: 'center', b: true, sz: 18, font },
         ],
       },
     ], { lebar: [3200, 3200, 3200], borderColor: '999999' })
@@ -117,8 +123,8 @@ function blokTtdXml({ jenis, formatId, kota, tglPanjang, pemohon, jabPemohon, di
     return [
       p(r(tglLabel, { sz: 19, font }), { align: al, before: 260, after: 40 }),
       p(r('Mengetahui & Menyetujui,', { sz: 19, font }), { align: al, before: 0, after: 560 }),
-      p(r(direktur || 'Direktur Utama', { b: true, sz: 20, font }), { align: al, before: 0, after: 20 }),
-      p(r(jabDirektur || 'Direktur Utama', { sz: 18, color: '555555', font }), { align: al, before: 0, after: 80 }),
+      p(r(tampilDir, { b: true, sz: 20, font }), { align: al, before: 0, after: 20 }),
+      subDir ? p(r(subDir, { sz: 18, color: '555555', font }), { align: al, before: 0, after: 80 }) : '',
     ].join('')
   }
   return p('', { before: 200, after: 40 }) + tabelXml([
@@ -126,8 +132,8 @@ function blokTtdXml({ jenis, formatId, kota, tglPanjang, pemohon, jabPemohon, di
     { cells: [{ text: formatId === 'catur' ? 'Penerima,' : 'Diajukan oleh,', align: 'center', sz: 19, font }, { text: 'Mengetahui & Menyetujui,', align: 'center', sz: 19, font }] },
     { cells: [{ text: '', font }, { text: '', font }] },
     { cells: [{ text: '', font }, { text: '', font }] },
-    { cells: [{ text: pemohon || 'Staf Admin', align: 'center', b: true, sz: 20, font }, { text: direktur || 'Direktur Utama', align: 'center', b: true, sz: 20, font }] },
-    { cells: [{ text: jabPemohon || 'Staf Admin / Pemohon', align: 'center', sz: 18, color: '555555', font }, { text: jabDirektur || 'Direktur Utama', align: 'center', sz: 18, color: '555555', font }] },
+    { cells: [{ text: tampilPem, align: 'center', b: true, sz: 20, font }, { text: tampilDir, align: 'center', b: true, sz: 20, font }] },
+    { cells: [{ text: subPem, align: 'center', sz: 18, color: '555555', font }, { text: subDir, align: 'center', sz: 18, color: '555555', font }] },
   ], { lebar: [4800, 4800], tanpaBorder: true })
 }
 

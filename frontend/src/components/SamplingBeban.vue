@@ -13,7 +13,7 @@ import {
 } from '../lib/bebanUsaha.js'
 import { bacaGambarKop, ekstrakWarnaKop, buatPdfPos, buatPdfSisa, kemasZipBeban } from '../lib/bebanUsahaPdf.js'
 import { buatDocxPos, buatDocxSisa } from '../lib/bebanUsahaDocx.js'
-import { bacaSheetExcel } from '../lib/bacaBerkas.js'
+import { bacaSheetExcel, bacaBerkasRekening, JENIS_DITERIMA, AKSEN_TERIMA } from '../lib/bacaBerkas.js'
 
 const props = defineProps({
   namaPt: { type: String, default: '' },
@@ -27,6 +27,8 @@ const sumberLabel = ref(''), tahunData = ref(String(new Date().getFullYear()))
 const akunMentah = ref([]) // [{ kode, nama, rows }]
 const metaKasBank = ref(null) // { kas: [...], bank: [...] } dari Buku Besar
 const lrPos = ref([]) // [{ nama, nominal }]
+const rkPembandingTrx = ref([]) // mutasi keluar (arah === 'D') dari unggahan rekening koran pembanding
+const rkPembandingBerkas = ref(0)
 const targetLrManual = reactive({}) // { [namaPos]: number }
 
 // Identitas & tampilan PT
@@ -34,7 +36,7 @@ const identitas = reactive({
   namaPt: props.namaPt || '',
   alamatPt: '',
   kota: 'Jakarta',
-  pemohon: 'Staf Admin',
+  pemohon: '',
   jabPemohon: 'Staf Admin',
   direktur: '',
   jabDirektur: 'Direktur Utama',
@@ -49,6 +51,13 @@ const warnaKop = ref(null) // { utama, warna2, gayaKop }
 const warnaManual = ref('#0f5c35')
 const formatId = ref(FORMAT_BEBAN[0].id)
 const pemakaian = ref(muatPemakaianFormat())
+const pratinjauFmt = ref(null) // objek format dari FORMAT_BEBAN (mode pratinjau format)
+const pratinjauPos = ref(null) // objek pos (mode pratinjau pos)
+const pratinjauJenis = ref('reimbursement') // 'reimbursement' | 'slip-gaji'
+const pratinjauHal = ref(1), pratinjauTotalHal = ref(1)
+let pratinjauPdfBytes = null
+const pratinjauImg = ref('')
+const pratinjauSibuk = ref(false)
 const ptManual = ref('')
 const kapManual = ref(DAFTAR_KAP[0])
 const filterKapDaftar = ref('semua')
@@ -71,6 +80,87 @@ function tambahCatatManual() {
   pemakaian.value = catatPemakaianFormat(pemakaian.value, formatId.value, pt, kapManual.value)
   simpanPemakaianFormat(pemakaian.value)
   ptManual.value = ''
+}
+
+async function renderHalamanPratinjau(hal = 1) {
+  if (!pratinjauPdfBytes) return
+  pratinjauSibuk.value = true
+  try {
+    const pdfjs = await import('pdfjs-dist')
+    pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(pratinjauPdfBytes) }).promise
+    pratinjauTotalHal.value = doc.numPages
+    const pNo = Math.max(1, Math.min(doc.numPages, hal))
+    pratinjauHal.value = pNo
+    const page = await doc.getPage(pNo)
+    const vp = page.getViewport({ scale: 1.3 })
+    const c = document.createElement('canvas')
+    c.width = vp.width; c.height = vp.height
+    await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise
+    pratinjauImg.value = c.toDataURL('image/png')
+  } catch (e) {
+    err.value = `Gagal membuat pratinjau: ${e.message || e}`
+  } finally {
+    pratinjauSibuk.value = false
+  }
+}
+
+async function muatGambarPratinjau() {
+  const f = pratinjauFmt.value
+  if (!f) return
+  pratinjauImg.value = ''
+  const posAktif = posList.value.find(p => p.jenis === pratinjauJenis.value && p.terpilih.length) || posList.value.find(p => p.jenis !== 'lewati' && p.terpilih.length)
+  const itemsContoh = posAktif?.terpilih?.slice(0, 3) || [
+    { id: 'ex1', tgl: '08/01/2025', noJurnal: '1004', ket: pratinjauJenis.value === 'slip-gaji' ? 'Gaji Pokok' : 'Biaya Operasional Kantor', nominal: 19_759_000, metode: 'transfer' },
+    { id: 'ex2', tgl: '31/01/2025', noJurnal: '1021', ket: 'Perlengkapan & Konsumsi', nominal: 11_540_000, metode: 'transfer' },
+  ]
+  const posContoh = {
+    nama: posAktif?.nama || (pratinjauJenis.value === 'slip-gaji' ? 'Beban Gaji dan Tunjangan' : 'Beban Operasional'),
+    jenis: pratinjauJenis.value,
+    terpilih: itemsContoh,
+  }
+  const warnaUtama = (ikutWarnaKop.value && warnaKop.value?.utama) ? warnaKop.value.utama : f.warna
+  const warnaSekunder = (ikutWarnaKop.value && warnaKop.value?.warna2) ? warnaKop.value.warna2 : f.warna2
+  pratinjauPdfBytes = buatPdfPos(posContoh, {
+    formatId: f.id,
+    warnaUtama,
+    warnaSekunder,
+    kop: kop.value,
+    footer: footer.value,
+    identitas: {
+      ...identitas,
+      namaPt: identitas.namaPt || f.ptContoh,
+      pemohon: identitas.pemohon || 'Amalia',
+      direktur: identitas.direktur || 'Direktur Utama',
+    },
+    items: itemsContoh,
+  })
+  await renderHalamanPratinjau(1)
+}
+
+function bukaPratinjau(f) {
+  pratinjauPos.value = null
+  pratinjauFmt.value = f
+  muatGambarPratinjau()
+}
+async function bukaPratinjauPos(p) {
+  const daftar = modeCakupan.value === '100' ? p.semua : p.terpilih
+  if (!daftar.length) return
+  pratinjauFmt.value = null
+  pratinjauPos.value = p
+  pratinjauImg.value = ''
+  pratinjauPdfBytes = buatPdfPos(p, { ...opsiPdf(), items: daftar })
+  await renderHalamanPratinjau(1)
+}
+function tutupPratinjau() {
+  pratinjauFmt.value = null
+  pratinjauPos.value = null
+  pratinjauPdfBytes = null
+  pratinjauImg.value = ''
+}
+function pakaiFormatPratinjau() {
+  if (pratinjauFmt.value) formatId.value = pratinjauFmt.value.id
+  tutupPratinjau()
 }
 
 // Pengaturan Tahap 2
@@ -96,13 +186,21 @@ watch(formatId, id => {
   if (f && (!ikutWarnaKop.value || !warnaKop.value)) warnaManual.value = f.warna
 })
 
+const hasilRkPembanding = computed(() => {
+  if (!rkPembandingTrx.value.length) return props.hasil
+  return {
+    ...(props.hasil || {}),
+    trx: [...(props.hasil?.trx || []), ...rkPembandingTrx.value],
+  }
+})
+
 // Daftar pos lengkap hasil Tahap 1 + Tahap 2
 const posList = computed(() => akunMentah.value.map((a, idx) => {
   const jenis = jenisPerPos[a.nama] || deteksiJenisPos(a.nama)
   const itemsDasar = gabungPerTanggal(a.rows, { gabung: gabungTgl.value, namaPos: a.nama }).map(it => ({
     ...it,
     ket: ketEdit[it.id] ?? it.ket,
-    metode: metodeEdit[it.id] ?? deteksiMetodeBayar(it, { hasilRk: props.hasil, metaKasBank: metaKasBank.value }),
+    metode: metodeEdit[it.id] ?? deteksiMetodeBayar(it, { hasilRk: hasilRkPembanding.value, metaKasBank: metaKasBank.value }),
     items: rincianItem[it.id]?.length ? rincianItem[it.id] : null,
   }))
   const saring55 = saringBeban(itemsDasar, { mode: modeCakupan.value === '100' ? '100' : '55', targetPersen: targetPersen.value, manual: manualPerPos[a.nama] || {} })
@@ -228,6 +326,43 @@ function ambilDariRekeningKoran() {
   sumberLabel.value = 'Rekening Koran (Tab 1)'
   if (res.tahun) tahunData.value = res.tahun
   pesan.value = `Mengambil ${res.akun.length} pos dari Rekening Koran.`
+}
+
+async function unggahRekeningPembanding(ev) {
+  const semua = [...(ev.target.files || [])].filter(f => JENIS_DITERIMA.test(f.name))
+  ev.target.value = ''
+  if (!semua.length) {
+    err.value = 'Tidak ada berkas rekening koran yang didukung (PDF/XLSX/CSV/TXT/gambar) di pilihan tersebut.'
+    return
+  }
+  sibuk.value = true; err.value = ''
+  const baru = []
+  let ok = 0, gagal = 0
+  try {
+    for (let i = 0; i < semua.length; i++) {
+      const f = semua[i]
+      pesan.value = `Membaca rekening koran pembanding (${i + 1}/${semua.length}): ${f.name}…`
+      try {
+        const r = await bacaBerkasRekening(f, { lapor: t => { pesan.value = `(${i + 1}/${semua.length}) ${f.name}: ${t}` } })
+        for (const t of (r.trx || [])) {
+          if (t.arah === 'D' && t.nominal > 0) baru.push({ tgl: t.tgl, nominal: t.nominal, arah: 'D', bank: r.bank, ket: t.ket })
+        }
+        ok++
+      } catch {
+        gagal++
+      }
+    }
+    rkPembandingTrx.value = [...rkPembandingTrx.value, ...baru]
+    rkPembandingBerkas.value += ok
+    pesan.value = `Rekening koran pembanding dimuat: ${ok} berkas (${baru.length} mutasi keluar)${gagal ? `, ${gagal} berkas gagal dibaca` : ''}. Transaksi yang tidak ada di rekening koran ditandai Tunai (cash).`
+  } finally {
+    sibuk.value = false
+  }
+}
+
+function hapusRekeningPembanding() {
+  rkPembandingTrx.value = []
+  rkPembandingBerkas.value = 0
 }
 
 async function unggahKop(ev, jenis) {
@@ -449,13 +584,25 @@ defineExpose({
         <button type="button" class="btn" :disabled="!hasil?.beban?.rows?.length" @click="ambilDariRekeningKoran">
           Ambil dari Tab Rekening Koran
         </button>
+        <label class="btn">
+          Unggah Rekening Koran (Pembanding)
+          <input type="file" multiple :accept="AKSEN_TERIMA" hidden @change="unggahRekeningPembanding">
+        </label>
+        <label class="btn">
+          Pilih Folder Rekening Koran
+          <input type="file" webkitdirectory directory multiple hidden @change="unggahRekeningPembanding">
+        </label>
         <span v-if="sumberLabel" class="chip">{{ sumberLabel }}</span>
+        <span v-if="rkPembandingBerkas" class="chip">
+          Pembanding RK: {{ rkPembandingBerkas }} berkas · {{ rkPembandingTrx.length }} mutasi keluar
+          <button type="button" class="x-pt" title="Hapus rekening koran pembanding" @click="hapusRekeningPembanding">×</button>
+        </span>
       </div>
       <p v-if="pesan" class="info">{{ pesan }}</p>
       <p v-if="err" class="galat">{{ err }}</p>
 
       <div class="grid-form">
-        <label>Nama PT <input v-model="identitas.namaPt" placeholder="mis. PT Bina Insani Tour"></label>
+        <label>Nama PT <span class="wajib">*</span> <input v-model="identitas.namaPt" :class="{ kosong: !identitas.namaPt.trim() }" placeholder="mis. PT Bina Insani Tour"></label>
         <label>KAP Tujuan
           <select v-model="identitas.kapTujuan">
             <option v-for="k in DAFTAR_KAP" :key="k" :value="k">{{ k }}</option>
@@ -463,9 +610,9 @@ defineExpose({
         </label>
         <label>Kota (tanggal surat) <input v-model="identitas.kota" placeholder="Jakarta"></label>
         <label>Alamat PT (opsional) <input v-model="identitas.alamatPt" placeholder="Alamat di kop jika tanpa gambar"></label>
-        <label>Nama Pemohon <input v-model="identitas.pemohon" placeholder="mis. Amalia"></label>
+        <label>Nama Pemohon <span class="wajib">*</span> <input v-model="identitas.pemohon" :class="{ kosong: !identitas.pemohon.trim() }" placeholder="Wajib diisi, mis. Amalia"></label>
         <label>Jabatan Pemohon <input v-model="identitas.jabPemohon" placeholder="Staf Admin"></label>
-        <label>Nama Direktur / Penyetuju <input v-model="identitas.direktur" placeholder="mis. Yos Meilano"></label>
+        <label>Nama Direktur / Penyetuju <span class="wajib">*</span> <input v-model="identitas.direktur" :class="{ kosong: !identitas.direktur.trim() }" placeholder="Wajib diisi, mis. Yos Meilano"></label>
         <label>Jabatan Penyetuju <input v-model="identitas.jabDirektur" placeholder="Direktur Utama"></label>
       </div>
 
@@ -517,6 +664,7 @@ defineExpose({
               {{ p.pt }} <small>({{ p.kap.replace(/^KAP\s+/i, '') }})</small>
               <button type="button" class="x-pt" title="Hapus catatan" @click="hapusCatatFormat(f.id, p.pt, p.kap)">×</button>
             </span>
+            <button type="button" class="btn kecil-btn btn-preview" @click="bukaPratinjau(f)">Pratinjau</button>
           </div>
         </div>
       </div>
@@ -651,6 +799,9 @@ defineExpose({
               <select :value="p.jenis" @change="e => jenisPerPos[p.nama] = e.target.value" aria-label="Jenis dokumen">
                 <option v-for="j in JENIS_DOKUMEN" :key="j.id" :value="j.id">{{ j.nama }}</option>
               </select>
+              <button v-if="p.jenis !== 'lewati'" type="button" class="btn kecil-btn" @click="bukaPratinjauPos(p)">
+                Pratinjau
+              </button>
               <button v-if="p.jenis !== 'lewati'" type="button" class="btn kecil-btn" @click="unduhPdfPos(p, modeCakupan === '100' ? '100' : '55')">
                 PDF
               </button>
@@ -761,6 +912,47 @@ defineExpose({
         </button>
       </div>
     </section>
+
+    <!-- Popup Pratinjau Ringkas (Format maupun Pos) -->
+    <div v-if="pratinjauFmt || pratinjauPos" class="modal-bg" role="dialog" aria-modal="true" @click.self="tutupPratinjau" @keydown.esc="tutupPratinjau">
+      <div class="modal-box">
+        <div class="modal-hdr">
+          <div v-if="pratinjauFmt">
+            <b>{{ pratinjauFmt.no }}. {{ pratinjauFmt.nama }}</b>
+            <span class="kap-tag" style="margin-left:6px">{{ pratinjauFmt.kapAcuan }}</span>
+          </div>
+          <div v-else-if="pratinjauPos">
+            <b>{{ pratinjauPos.nama }}</b>
+            <span class="kap-tag" style="margin-left:6px">{{ formatAktif.nama }}</span>
+          </div>
+          <button type="button" class="btn kecil-btn" @click="tutupPratinjau" aria-label="Tutup">×</button>
+        </div>
+        <div class="modal-sub">
+          <div v-if="pratinjauFmt" class="pil-grup">
+            <button type="button" :class="{ on: pratinjauJenis === 'reimbursement' }" @click="pratinjauJenis = 'reimbursement'; muatGambarPratinjau()">Reimbursement</button>
+            <button type="button" :class="{ on: pratinjauJenis === 'slip-gaji' }" @click="pratinjauJenis = 'slip-gaji'; muatGambarPratinjau()">Slip Gaji</button>
+          </div>
+          <div v-else-if="pratinjauTotalHal > 1" class="baris-aksi">
+            <button type="button" class="btn kecil-btn" :disabled="pratinjauHal <= 1 || pratinjauSibuk" @click="renderHalamanPratinjau(pratinjauHal - 1)">‹</button>
+            <span class="kecil">Hal {{ pratinjauHal }} / {{ pratinjauTotalHal }}</span>
+            <button type="button" class="btn kecil-btn" :disabled="pratinjauHal >= pratinjauTotalHal || pratinjauSibuk" @click="renderHalamanPratinjau(pratinjauHal + 1)">›</button>
+          </div>
+          <span v-if="pratinjauFmt" class="kecil">{{ pratinjauFmt.ringkas }}</span>
+        </div>
+        <div class="modal-isi">
+          <p v-if="pratinjauSibuk" class="kecil">Menyiapkan pratinjau…</p>
+          <img v-else-if="pratinjauImg" :src="pratinjauImg" :alt="'Pratinjau ' + (pratinjauFmt?.nama || pratinjauPos?.nama || '')">
+        </div>
+        <div class="modal-ftr">
+          <button v-if="pratinjauFmt" type="button" class="btn utama kecil-btn" @click="pakaiFormatPratinjau">Pakai format ini</button>
+          <template v-else-if="pratinjauPos">
+            <button type="button" class="btn utama kecil-btn" @click="unduhPdfPos(pratinjauPos, modeCakupan === '100' ? '100' : '55')">Unduh PDF</button>
+            <button type="button" class="btn kecil-btn" @click="unduhWordPos(pratinjauPos, modeCakupan === '100' ? '100' : '55')">Unduh Word</button>
+          </template>
+          <button type="button" class="btn kecil-btn" @click="tutupPratinjau">Tutup</button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -783,6 +975,8 @@ defineExpose({
 .grid-form{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
 .grid-form label{display:grid;gap:3px;font-size:12px;font-weight:600;color:var(--ink-2)}
 .grid-form input,.grid-form select,.pos-kanan select{border:1px solid var(--rule);background:var(--sheet);color:var(--ink);border-radius:3px;padding:6px 8px;font:400 13px var(--f-body)}
+.grid-form input.kosong{border-color:var(--warn);background:var(--warn-bg)}
+.wajib{color:var(--strong)}
 .kop-baris{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding-top:4px;border-top:1px solid var(--rule-2)}
 .cek-inline{display:inline-flex;align-items:center;gap:5px;font-size:13px;color:var(--ink)}
 .grid-format{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:8px}
@@ -840,4 +1034,12 @@ defineExpose({
 .w-sm{width:64px}
 .w-md{width:110px}
 .list-warn{margin:0;padding-left:18px;font-size:13px;color:var(--warn)}
+.btn-preview{margin-left:auto}
+.modal-bg{position:fixed;inset:0;background:rgb(7 20 15 / .5);display:grid;place-items:center;padding:16px;z-index:1000}
+.modal-box{width:min(460px,94vw);max-height:86vh;display:grid;grid-template-rows:auto auto 1fr auto;gap:8px;background:var(--sheet);border:1px solid var(--rule);border-radius:4px;padding:12px;box-shadow:0 24px 64px rgb(7 20 15 / .3)}
+.modal-hdr{display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid var(--rule);padding-bottom:6px}
+.modal-sub{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.modal-isi{overflow:auto;border:1px solid var(--rule-2);background:var(--sheet-2);padding:6px;display:grid;place-items:center}
+.modal-isi img{width:100%;height:auto;display:block;border:1px solid var(--rule)}
+.modal-ftr{display:flex;justify-content:flex-end;gap:6px}
 </style>
