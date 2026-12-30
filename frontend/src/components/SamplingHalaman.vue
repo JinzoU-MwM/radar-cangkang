@@ -9,6 +9,7 @@ import { computed, defineAsyncComponent, ref } from 'vue'
 const SamplingRekening = defineAsyncComponent(() => import('./SamplingRekening.vue'))
 const SamplingInvoice = defineAsyncComponent(() => import('./SamplingInvoice.vue'))
 const SamplingGabung = defineAsyncComponent(() => import('./SamplingGabung.vue'))
+const SamplingBeban = defineAsyncComponent(() => import('./SamplingBeban.vue'))
 
 const TAB = [{ k: 'rk', nama: 'Rekening Koran' }, { k: 'gabung', nama: 'Pendapatan & HPP' }, { k: 'invoice', nama: 'Invoice' }]
 const tab = ref('rk'), subGabung = ref('pendapatan')
@@ -26,7 +27,8 @@ const mutasi = computed(() => subGabung.value === 'gabung' ? mutasiGabung.value 
 const rekapPendapatan = ref([]), hppCocok = ref(0)
 // Jumlah invoice yang siap diunduh di tab Invoice (sumber apa pun selain isian manual kosong).
 const nInvoice = ref(0)
-const rRk = ref(null), rGabung = ref(null), rHpp = ref(null), rGabungHpp = ref(null), rInvoice = ref(null)
+const rRk = ref(null), rGabung = ref(null), rHpp = ref(null), rGabungHpp = ref(null), rInvoice = ref(null), rBeban = ref(null)
+const ringkasBeban = ref('')
 // Tombol "Buat otomatis" di tab Rekening Koran: pindah ke sub-tab Pendapatan & HPP lalu jalankan versi 2 dari HPP.
 // Komponen tab itu dimuat async, jadi ditunggu sebentar sampai siap.
 async function buatOtomatis() {
@@ -38,12 +40,13 @@ async function buatOtomatis() {
 const namaPt = ref(''), sibukZip = ref(false), errZip = ref(''), isiZip = ref([])
 const namaBerkas = j => `${namaPt.value.trim().replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Sampling'} - ${j}`
 async function kumpulkan() {
-  const g = rGabung.value?.dokumen?.() || {}, h = rHpp.value?.dokumen?.() || {}, gh = rGabungHpp.value?.dokumen?.() || {}, inv = (await rInvoice.value?.dokumen?.()) || {}
+  const g = rGabung.value?.dokumen?.() || {}, h = rHpp.value?.dokumen?.() || {}, gh = rGabungHpp.value?.dokumen?.() || {}, inv = (await rInvoice.value?.dokumen?.()) || {}, bb = rBeban.value?.dokumen?.() || {}
   const rk = rRk.value?.dokumen?.() || (g.unggahan ? new Uint8Array(await g.unggahan.arrayBuffer()) : h.unggahan ? new Uint8Array(await h.unggahan.arrayBuffer()) : gh.unggahan ? new Uint8Array(await gh.unggahan.arrayBuffer()) : null)
   const pend = g.hasil || (inv.unggahan ? new Uint8Array(await inv.unggahan.arrayBuffer()) : null)
   const daftar = [['Rekening Koran.xlsx', rk], ['Pendapatan.xlsx', pend], ['HPP.xlsx', h.hasil || null]]
   if (gh.hasil) daftar.push(['Pendapatan & HPP.xlsx', gh.hasil])
   daftar.push(['Invoice.pdf', inv.pdf])
+  if (bb.zip) daftar.push(['Beban Usaha.zip', bb.zip])
   return daftar.map(([j, d]) => ({ nama: namaBerkas(j), data: d ? new Uint8Array(d) : null }))
 }
 async function periksaZip() { try { isiZip.value = await kumpulkan() } catch { isiZip.value = [] } }
@@ -86,6 +89,10 @@ const selesai = k => (k === 'rk' ? nHasil.value > 0 : k === 'gabung' ? invoiceGa
         </button>
       </template>
       <span class="panah" aria-hidden="true">·</span>
+      <button type="button" role="tab" :aria-selected="String(tab === 'beban')" :class="{ on: tab === 'beban', selesai: ringkasBeban && ringkasBeban !== 'belum ada berkas' }" @click="tab = 'beban'">
+        <span class="no">{{ ringkasBeban && ringkasBeban !== 'belum ada berkas' ? '✓' : 'B' }}</span>Beban Usaha<small>{{ ringkasBeban || 'belum ada berkas' }}</small>
+      </button>
+      <span class="panah" aria-hidden="true">·</span>
       <button type="button" role="tab" class="unduh" :aria-selected="String(tab === 'unduh')" :class="{ on: tab === 'unduh' }" @click="bukaUnduh">
         <span class="no">↓</span>Unduh semua dokumen<small>satu berkas ZIP</small>
       </button>
@@ -102,6 +109,7 @@ const selesai = k => (k === 'rk' ? nHasil.value > 0 : k === 'gabung' ? invoiceGa
       <SamplingGabung ref="rGabungHpp" v-show="subGabung === 'gabung'" nama="Pendapatan & HPP" :nama-pt="namaPt" :hasil="hasil" :rekap-sumber="rekapPendapatan" @ke-invoice="keInvoice" @invoice="invGabungHpp = $event" @mutasi="mutasiGabung = $event" @rekening-asli="keRekening" />
     </div>
     <SamplingInvoice ref="rInvoice" v-show="tab === 'invoice'" :nama-pt="namaPt" :hasil="hasil" :kiriman="kiriman" :dari-gabung="invoiceGabung" :mutasi="mutasi" @jumlah="nInvoice = $event" @lanjut="bukaUnduh" />
+    <SamplingBeban ref="rBeban" v-show="tab === 'beban'" :nama-pt="namaPt" :hasil="hasil" @nama-pt="namaPt = $event" @ringkas="ringkasBeban = $event" />
     <section v-show="tab === 'unduh'" class="kartu-unduh">
       <b>Unduh semua dokumen</b>
       <p class="small">Satu berkas ZIP berisi hasil tiap tahap. Dibuat di browser ini, tidak dikirim ke server.</p>
