@@ -180,7 +180,7 @@ function halamanTransaksiXml(item, {
     out.push(tabelXml([
       {
         cells: [
-          { text: `Nama Pemohon : ${pemohon || 'Staf Admin'}`, sz: 19, shd: formatId === 'fadilah' ? tintHex : '', font },
+          { text: `Nama Pemohon : ${pemohon || '-'}`, sz: 19, shd: formatId === 'fadilah' ? tintHex : '', font },
           { text: `Nomor : ${nomor}`, sz: 19, shd: formatId === 'fadilah' ? tintHex : '', font },
         ],
       },

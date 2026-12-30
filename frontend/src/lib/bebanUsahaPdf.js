@@ -222,7 +222,7 @@ function nomorDokumen(jenis, urut, tgl, kodePt = 'PT') {
 
 function gambarTtd(doc, y, { jenis, formatId, kota, tglPanjang, pemohon, jabPemohon, direktur, jabDirektur, font }) {
   const pw = 210, m = 16
-  const yStart = Math.min(238, Math.max(y + 10, 185))
+  const yStart = Math.min(228, Math.max(y + 10, 185))
   const tglLabel = `${kota || 'Jakarta'}, ${tglPanjang}`
   const nmPem = String(pemohon || '').trim(), jbPem = String(jabPemohon || 'Staf Admin').trim()
   const nmDir = String(direktur || '').trim(), jbDir = String(jabDirektur || 'Direktur Utama').trim()
@@ -513,9 +513,10 @@ function gambarHalamanTransaksi(doc, item, {
       if (garisHorizSaja) doc.line(m, y + rowH, pw - m, y + rowH)
       else doc.rect(m, y, cw, rowH)
       cx = m
+      const faktorLebar = font === 'courier' ? 0.48 : 0.58
       cols.forEach((c, idx) => {
         const tx = c.a === 'center' ? cx + c.w / 2 : c.a === 'right' ? cx + c.w - 2 : cx + 2
-        const txt = String(bRow[idx] || '').slice(0, Math.max(8, Math.floor(c.w * 0.58)))
+        const txt = String(bRow[idx] || '').slice(0, Math.max(8, Math.floor(c.w * faktorLebar)))
         doc.text(txt, tx, y + rowH * 0.68, { align: c.a })
         cx += c.w
       })
@@ -548,25 +549,31 @@ function gambarHalamanTransaksi(doc, item, {
   // --- KOTAK TOTAL & TERBILANG BERBEDA PER FORMAT ---
   const labelTot = jenis === 'slip-gaji' ? 'TOTAL GAJI DITERIMA' : jenis === 'pengajuan-reimburse' ? 'TOTAL PENGAJUAN REIMBURSEMENT' : 'TOTAL REIMBURSEMENT'
   if (formatId === 'charis') {
-    // Banner pita gelap penuh berisi total besar + terbilang putih
-    doc.setFillColor(...utamaRgb); doc.rect(m, y, cw, 18, 'F')
+    // Banner pita gelap penuh berisi total besar + terbilang putih (tinggi otomatis bila terbilang 2 baris)
+    doc.setFont(font, 'normal'); doc.setFontSize(8)
+    const terbLines = doc.splitTextToSize(`(${terb.toUpperCase()})`, cw - 10)
+    const banH = Math.max(18, 12.5 + terbLines.length * 4.2)
+    doc.setFillColor(...utamaRgb); doc.rect(m, y, cw, banH, 'F')
     doc.setFont(font, 'bold'); doc.setFontSize(11); doc.setTextColor(255, 255, 255)
-    doc.text(labelTot, m + 5, y + 9)
-    doc.setFontSize(13); doc.text(rp(item.nominal), pw - m - 5, y + 8.5, { align: 'right' })
-    doc.setFont(font, 'normal'); doc.setFontSize(8.5)
-    doc.text(`(${terb.toUpperCase()})`, pw - m - 5, y + 14.5, { align: 'right' })
-    y += 23
+    doc.text(labelTot, m + 5, y + 8)
+    doc.setFontSize(13); doc.text(rp(item.nominal), pw - m - 5, y + 8, { align: 'right' })
+    doc.setFont(font, 'normal'); doc.setFontSize(8)
+    doc.text(terbLines, pw - m - 5, y + 14, { align: 'right' })
+    y += banH + 5
   } else if (formatId === 'bina-insani') {
-    // Kotak sorot kuning + kotak terbilang abu/tint
+    // Kotak sorot kuning + kotak terbilang abu/tint (tinggi otomatis agar tidak keluar bingkai)
     doc.setFillColor(...warna2Rgb); doc.setDrawColor(...utamaRgb); doc.setLineWidth(0.35)
     doc.rect(m, y, cw, 10, 'FD')
     doc.setFont(font, 'bold'); doc.setFontSize(10); doc.setTextColor(25, 25, 25)
     doc.text(labelTot, m + 4, y + 6.7); doc.text(rp(item.nominal), pw - m - 4, y + 6.7, { align: 'right' })
     y += 14
-    doc.setFillColor(...tintRgb); doc.setDrawColor(195, 205, 200); doc.rect(m, y, cw, 13, 'FD')
+    doc.setFont(font, 'italic'); doc.setFontSize(9)
+    const terbLines = doc.splitTextToSize(terb, cw - 8)
+    const boxH = Math.max(13, 7.5 + terbLines.length * 4.4)
+    doc.setFillColor(...tintRgb); doc.setDrawColor(195, 205, 200); doc.rect(m, y, cw, boxH, 'FD')
     doc.setFont(font, 'bold'); doc.setFontSize(8.5); doc.setTextColor(...utamaRgb); doc.text('Terbilang :', m + 4, y + 5)
-    doc.setFont(font, 'italic'); doc.setFontSize(9); doc.setTextColor(35, 35, 35); doc.text(terb, m + 4, y + 10, { maxWidth: cw - 8 })
-    y += 17
+    doc.setFont(font, 'italic'); doc.setFontSize(9); doc.setTextColor(35, 35, 35); doc.text(terbLines, m + 4, y + 10)
+    y += boxH + 4
   } else if (formatId === 'fadilah') {
     // Kotak total berbingkai + terbilang bergaris tebal kiri-kanan
     doc.setFillColor(...tintRgb); doc.setDrawColor(...utamaRgb); doc.setLineWidth(0.5)
@@ -574,11 +581,14 @@ function gambarHalamanTransaksi(doc, item, {
     doc.setFont(font, 'bold'); doc.setFontSize(10); doc.setTextColor(...utamaRgb)
     doc.text(labelTot, m + 4, y + 6.7); doc.text(rp(item.nominal), pw - m - 4, y + 6.7, { align: 'right' })
     y += 14
-    doc.setFillColor(247, 249, 248); doc.rect(m, y, cw, 12, 'F')
-    doc.setFillColor(...utamaRgb); doc.rect(m, y, 1.5, 12, 'F'); doc.rect(pw - m - 1.5, y, 1.5, 12, 'F')
+    doc.setFont(font, 'italic'); doc.setFontSize(9)
+    const terbLines = doc.splitTextToSize(terb, cw - 10)
+    const boxH = Math.max(12, 7.5 + terbLines.length * 4.4)
+    doc.setFillColor(247, 249, 248); doc.rect(m, y, cw, boxH, 'F')
+    doc.setFillColor(...utamaRgb); doc.rect(m, y, 1.5, boxH, 'F'); doc.rect(pw - m - 1.5, y, 1.5, boxH, 'F')
     doc.setFont(font, 'bold'); doc.setFontSize(8.5); doc.setTextColor(50, 50, 50); doc.text('Terbilang :', m + 5, y + 4.8)
-    doc.setFont(font, 'italic'); doc.setFontSize(9); doc.text(terb, m + 5, y + 9.8, { maxWidth: cw - 10 })
-    y += 16
+    doc.setFont(font, 'italic'); doc.setFontSize(9); doc.text(terbLines, m + 5, y + 9.8)
+    y += boxH + 4
   } else {
     // Minimalis / Serif / Noorhana / Voucher
     doc.setDrawColor(...(mono ? [40, 40, 40] : utamaRgb)); doc.setLineWidth(0.45)
@@ -587,8 +597,9 @@ function gambarHalamanTransaksi(doc, item, {
     doc.text(labelTot, m + 3, y + 6.3); doc.text(rp(item.nominal), pw - m - 3, y + 6.3, { align: 'right' })
     y += 13
     doc.setFont(font, 'italic'); doc.setFontSize(9); doc.setTextColor(40, 40, 40)
-    doc.text(`Terbilang: ${terb}`, m, y + 2, { maxWidth: cw })
-    y += 8
+    const terbLines = doc.splitTextToSize(`Terbilang: ${terb}`, cw)
+    doc.text(terbLines, m, y + 2)
+    y += 4 + terbLines.length * 4.5
   }
 
   // Metode pembayaran (khusus reimbursement): coret hanya bila terverifikasi dari rekening koran / Kas-Bank Buku Besar.
@@ -624,7 +635,7 @@ function gambarHalamanRekap(doc, items, {
   const tglAkhir = items.at(-1)?.tgl || ''
   const tglPanjang = tanggalPanjang(tglAkhir) || tanggalPanjang(`31/12/${new Date().getFullYear()}`)
   const terb = kapitalAwal(terbilang(total))
-  const perHalaman = 24
+  const perHalaman = 18
 
   for (let offset = 0; offset < Math.max(1, items.length); offset += perHalaman) {
     if (offset > 0) doc.addPage()

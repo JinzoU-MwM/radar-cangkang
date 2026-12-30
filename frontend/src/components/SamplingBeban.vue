@@ -131,7 +131,7 @@ async function muatGambarPratinjau() {
       ...identitas,
       namaPt: identitas.namaPt || f.ptContoh,
       pemohon: identitas.pemohon || 'Amalia',
-      direktur: identitas.direktur || 'Direktur Utama',
+      direktur: identitas.direktur || 'Budi Santoso',
     },
     items: itemsContoh,
   })
@@ -273,6 +273,7 @@ const pembandingPerPos = computed(() => {
 })
 
 // Ringkasan pembanding Rekening Koran / Kas-Bank untuk SEMUA transaksi (dipisah per bank & tunai).
+const refRincianPembanding = ref(null)
 const sembunyiKategori = reactive({}) // { [katKey]: true } bila tidak dicentang
 const ringkasPembanding = computed(() => {
   const rows = []
@@ -318,9 +319,11 @@ const daftarKategoriPembanding = computed(() => {
 const semuaPembandingTampil = computed(() => daftarKategoriPembanding.value.every(k => !sembunyiKategori[k.key]))
 function toggleSemuaPembanding(checked) {
   for (const k of daftarKategoriPembanding.value) sembunyiKategori[k.key] = !checked
+  if (refRincianPembanding.value) refRincianPembanding.value.open = true
 }
 function toggleKategoriPembanding(key, checked) {
   sembunyiKategori[key] = !checked
+  if (refRincianPembanding.value) refRincianPembanding.value.open = true
 }
 
 const barisPembandingTampil = computed(() => ringkasPembanding.value.rows.filter(r => !sembunyiKategori[r.katKey]))
@@ -886,7 +889,7 @@ defineExpose({
           <span class="status warn">Tunai / Cash: {{ ringkasPembanding.nTunai }} · {{ rupiah(ringkasPembanding.totTunai) }}</span>
           <span v-if="ringkasPembanding.nBelum" class="chip">Belum dicek: {{ ringkasPembanding.nBelum }} · {{ rupiah(ringkasPembanding.totBelum) }}</span>
         </div>
-        <details class="blok-daftar-pt" style="border-top:0;padding-top:4px">
+        <details ref="refRincianPembanding" class="blok-daftar-pt" style="border-top:0;padding-top:4px">
           <summary class="sub-hdr">
             <b>Lihat rincian hasil pembanding per transaksi</b>
             <div class="cek-pembanding" @click.stop>
