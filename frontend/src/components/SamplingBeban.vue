@@ -7,7 +7,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import {
   DAFTAR_KAP, FORMAT_BEBAN, JENIS_DOKUMEN, KAMUS_ITEM,
   parseBukuBesarAccurate, parseLabaRugiAccurate, parseExcelDaftarBeban, bebanDariRekeningKoran,
-  susunRekonsiliasi, deteksiJenisPos, gabungPerTanggal, saringBeban, xlsxDaftarBeban,
+  susunRekonsiliasi, deteksiJenisPos, deteksiMetodeBayar, gabungPerTanggal, saringBeban, xlsxDaftarBeban,
   muatPemakaianFormat, simpanPemakaianFormat, catatPemakaianFormat, hapusPemakaianFormat,
   cekBentrokKap, pilihFormatBelumDipakai, validasiBeban, rupiah,
 } from '../lib/bebanUsaha.js'
@@ -25,6 +25,7 @@ const emit = defineEmits(['nama-pt', 'ringkas'])
 const sibuk = ref(false), pesan = ref(''), err = ref('')
 const sumberLabel = ref(''), tahunData = ref(String(new Date().getFullYear()))
 const akunMentah = ref([]) // [{ kode, nama, rows }]
+const metaKasBank = ref(null) // { kas: [...], bank: [...] } dari Buku Besar
 const lrPos = ref([]) // [{ nama, nominal }]
 const targetLrManual = reactive({}) // { [namaPos]: number }
 
@@ -81,6 +82,7 @@ const sertakanWord = ref(true)
 const jenisPerPos = reactive({}) // { [namaPos]: jenisId }
 const manualPerPos = reactive({}) // { [namaPos]: { [itemId]: boolean } }
 const ketEdit = reactive({}) // { [itemId]: string }
+const metodeEdit = reactive({}) // { [itemId]: '' | 'transfer' | 'tunai' }
 const rincianItem = reactive({}) // { [itemId]: [{ nama, satuan, qty, harga, total }] }
 const bukaPos = reactive({}) // { [namaPos]: boolean }
 const bukaRincian = reactive({}) // { [itemId]: boolean }
@@ -100,6 +102,7 @@ const posList = computed(() => akunMentah.value.map((a, idx) => {
   const itemsDasar = gabungPerTanggal(a.rows, { gabung: gabungTgl.value, namaPos: a.nama }).map(it => ({
     ...it,
     ket: ketEdit[it.id] ?? it.ket,
+    metode: metodeEdit[it.id] ?? deteksiMetodeBayar(it, { hasilRk: props.hasil, metaKasBank: metaKasBank.value }),
     items: rincianItem[it.id]?.length ? rincianItem[it.id] : null,
   }))
   const saring55 = saringBeban(itemsDasar, { mode: modeCakupan.value === '100' ? '100' : '55', targetPersen: targetPersen.value, manual: manualPerPos[a.nama] || {} })
@@ -184,6 +187,7 @@ async function unggahBukuBesar(ev) {
     }
     if (!res.akun.length) throw new Error('Tidak ditemukan akun Beban Usaha pada berkas ini. Pastikan format Buku Besar Rinci Accurate atau Excel Daftar Beban.')
     akunMentah.value = res.akun
+    metaKasBank.value = res.metaKasBank || null
     if (res.namaPt && !identitas.namaPt) identitas.namaPt = res.namaPt
     if (res.tahun) tahunData.value = res.tahun
     pesan.value = `Berhasil membaca ${res.akun.length} pos Beban Usaha.`
@@ -674,6 +678,7 @@ defineExpose({
                     <th>No. Jurnal</th>
                     <th>Uraian di Dokumen</th>
                     <th class="num">Nominal (Rp)</th>
+                    <th>Pembayaran</th>
                     <th>Rincian Item</th>
                   </tr>
                 </thead>
@@ -686,13 +691,20 @@ defineExpose({
                       <td><input class="inp-ket" :value="it.ket" @input="e => ketEdit[it.id] = e.target.value"></td>
                       <td class="num">{{ rupiah(it.nominal) }}</td>
                       <td>
+                        <select class="sel-metode" :value="it.metode" @change="e => metodeEdit[it.id] = e.target.value" aria-label="Metode pembayaran">
+                          <option value="">Belum dicek</option>
+                          <option value="transfer">Transfer Bank</option>
+                          <option value="tunai">Tunai</option>
+                        </select>
+                      </td>
+                      <td>
                         <button type="button" class="btn kecil-btn" @click="bukaRincian[it.id] = !bukaRincian[it.id]">
                           {{ rincianItem[it.id]?.length ? `${rincianItem[it.id].length} item` : 'Pecah item' }}
                         </button>
                       </td>
                     </tr>
                     <tr v-if="bukaRincian[it.id]">
-                      <td colspan="6" class="box-rincian">
+                      <td colspan="7" class="box-rincian">
                         <div class="kamus-bar">
                           <span class="kecil">Isi cepat dari kamus:</span>
                           <button v-for="(km, k) in KAMUS_ITEM" :key="k" type="button" class="btn kecil-btn" @click="tambahDariKamus(it.id, k, it.nominal)">{{ km.label }}</button>
@@ -804,6 +816,7 @@ defineExpose({
 .inp-num{width:130px;text-align:right;border:1px solid var(--rule);border-radius:3px;padding:3px 6px;font:inherit;background:var(--sheet);color:var(--ink)}
 .inp-persen{width:64px;border:1px solid var(--rule);border-radius:3px;padding:3px 6px;font:inherit;background:var(--sheet);color:var(--ink)}
 .inp-ket{width:100%;min-width:160px;border:1px solid var(--rule);border-radius:3px;padding:3px 6px;font:inherit;background:var(--sheet);color:var(--ink)}
+.sel-metode{border:1px solid var(--rule);border-radius:3px;padding:3px 6px;font:400 12px var(--f-body);background:var(--sheet);color:var(--ink)}
 .status{display:inline-block;padding:1px 7px;border-radius:2px;font-size:11.5px;font-weight:600}
 .status.ok{background:var(--good-bg);color:var(--good)}
 .status.warn{background:var(--warn-bg);color:var(--warn)}

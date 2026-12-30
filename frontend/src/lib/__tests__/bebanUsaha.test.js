@@ -7,6 +7,7 @@ import {
   parseExcelDaftarBeban,
   susunRekonsiliasi,
   deteksiJenisPos,
+  deteksiMetodeBayar,
   gabungPerTanggal,
   saringBeban,
   xlsxDaftarBeban,
@@ -172,6 +173,24 @@ describe('bebanUsaha', () => {
     }
     const sisa = buatDocxSisa(pos, { items: pos.terpilih.slice(1), formatId: 'bina-insani', identitas })
     expect(unzipSync(sisa)['word/document.xml']).toBeDefined()
+  })
+
+  it('metode pembayaran mengecek rekening koran & Kas/Bank Buku Besar dan tidak asal coret', () => {
+    const it1 = { id: '1', tgl: '08/01/2025', noJurnal: '1004', ket: 'Operasional', nominal: 12_000_000, rincianBaris: [{ tgl: '08/01/2025', noJurnal: '1004', nominal: 12_000_000 }] }
+    const it2 = { id: '2', tgl: '10/03/2025', noJurnal: '1281', ket: 'Operasional', nominal: 446_500, rincianBaris: [{ tgl: '10/03/2025', noJurnal: '1281', nominal: 446_500 }] }
+    // Tanpa rekening koran & tanpa metaKasBank → kosong (tidak asal coret)
+    expect(deteksiMetodeBayar(it1)).toBe('')
+    const docxPolos = new TextDecoder().decode(unzipSync(buatDocxPos({ nama: 'Operasional', jenis: 'reimbursement', terpilih: [{ ...it1, metode: '' }] }))['word/document.xml'])
+    expect(docxPolos).not.toContain('<w:strike/>')
+
+    // Cocok di rekening koran → transfer (coret Tunai)
+    expect(deteksiMetodeBayar(it1, { hasilRk: { beban: { rows: [{ tgl: '08/01/2025', nominal: 12_000_000 }] } } })).toBe('transfer')
+    // Tidak ada di rekening koran yang terisi → tunai
+    expect(deteksiMetodeBayar(it2, { hasilRk: { beban: { rows: [{ tgl: '08/01/2025', nominal: 12_000_000 }] } } })).toBe('tunai')
+    // Dari Buku Besar Kas/Bank
+    const meta = { kas: ['10/03/2025|1281'], bank: ['08/01/2025|1004'] }
+    expect(deteksiMetodeBayar(it1, { metaKasBank: meta })).toBe('transfer')
+    expect(deteksiMetodeBayar(it2, { metaKasBank: meta })).toBe('tunai')
   })
 
   it('validasiBeban tidak memberi peringatan untuk pos Sewa & Penyusutan yang dilewati', () => {

@@ -535,16 +535,19 @@ function gambarHalamanTransaksi(doc, item, {
     y += 8
   }
 
-  // Metode pembayaran (khusus reimbursement) atau kalimat pernyataan (wardah / bintang-madani)
+  // Metode pembayaran (khusus reimbursement): coret hanya bila terverifikasi dari rekening koran / Kas-Bank Buku Besar.
   if (jenis === 'reimbursement') {
     doc.setFont(font, 'normal'); doc.setFontSize(9); doc.setTextColor(40, 40, 40)
     const teksMetode = 'Metode pembayaran : Tunai / Transfer Bank (coret yang tidak perlu)'
     doc.text(teksMetode, m, y + 2)
-    // Coret kata "Tunai"
-    const xTunai = m + doc.getTextWidth('Metode pembayaran : ')
-    const wTunai = doc.getTextWidth('Tunai')
     doc.setDrawColor(40, 40, 40); doc.setLineWidth(0.35)
-    doc.line(xTunai, y + 1, xTunai + wTunai, y + 1)
+    if (item.metode === 'transfer') {
+      const xTunai = m + doc.getTextWidth('Metode pembayaran : ')
+      doc.line(xTunai, y + 1, xTunai + doc.getTextWidth('Tunai'), y + 1)
+    } else if (item.metode === 'tunai') {
+      const xTrf = m + doc.getTextWidth('Metode pembayaran : Tunai / ')
+      doc.line(xTrf, y + 1, xTrf + doc.getTextWidth('Transfer Bank'), y + 1)
+    }
     y += 7
   } else if (formatId === 'wardah' || formatId === 'bintang-madani') {
     doc.setFont(font, 'normal'); doc.setFontSize(9); doc.setTextColor(50, 50, 50)

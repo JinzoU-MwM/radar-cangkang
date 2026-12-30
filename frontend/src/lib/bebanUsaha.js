@@ -198,7 +198,8 @@ export function parseBukuBesarAccurate(teks) {
     if (mt) tahun = mt[1]
   }
   const akun = []
-  let aktif = null
+  const jurnalKas = new Set(), jurnalBank = new Set()
+  let aktif = null, aktifKasBank = ''
   // Header akun Accurate: "6203.01 Beban Gaji dan Tunjangan Beban 0,00 Dr" (kadang ada ",00" terlipat dari subtotal akun sebelumnya)
   const rxAkun = /^(\d{3,5}(?:[.-]\d{1,4})*)\s+(.+?)\s+(Kas\/Bank|Piutang|Persediaan|Aset(?:\s+\w+)*|Harta|Utang|Kewajiban|Ekuitas|Modal|Pendapatan(?:\s+\w+)*|Harga Pokok(?:\s+\w+)*|Beban(?:\s+\w+)*)\s+[\d.,-]+\s*(?:Dr|Cr)?(?:\s*,\d{1,2})?$/i
   // Baris mutasi: "08 Jan 2025 Bukti Jurnal 1004 Bukti Jurnal 36.851.000,00 0,00 (Dr) 36.851.000,00"
@@ -211,24 +212,78 @@ export function parseBukuBesarAccurate(teks) {
       const [, kode, nama, tipe] = ma
       const isBeban = (/^beban/i.test(tipe) || /^6\d{2,}/.test(kode)) && !BUKAN_BEBAN_USAHA.test(nama)
       aktif = isBeban ? { kode: kode.trim(), nama: nama.trim(), rows: [] } : null
+      if (/^kas\/bank$/i.test(tipe)) {
+        aktifKasBank = /\bbank\b/i.test(nama) ? 'bank' : /\bkas\b/i.test(nama) ? 'kas' : ''
+      } else {
+        aktifKasBank = ''
+      }
       if (aktif) akun.push(aktif)
       continue
     }
-    if (!aktif) continue
+    if (!aktif && !aktifKasBank) continue
     const mb = l.match(rxBaris)
     if (mb) {
       const [, tglRaw, , noJurnal, ket, debRaw, kreRaw] = mb
       const tgl = normalTanggal(tglRaw)
       const debit = parseNominalId(debRaw)
       const kredit = parseNominalId(kreRaw)
-      const nominal = debit - kredit
-      if (tgl && nominal !== 0) {
-        if (!tahun) tahun = tgl.slice(-4)
-        aktif.rows.push({ tgl, noJurnal: noJurnal.trim(), ket: (ket || 'Bukti Jurnal').trim(), debit, kredit, nominal })
+      if (aktifKasBank && tgl && kredit > 0) {
+        const kunci = `${tgl}|${noJurnal.trim()}`
+        if (aktifKasBank === 'bank') jurnalBank.add(kunci)
+        else jurnalKas.add(kunci)
+      }
+      if (aktif) {
+        const nominal = debit - kredit
+        if (tgl && nominal !== 0) {
+          if (!tahun) tahun = tgl.slice(-4)
+          aktif.rows.push({ tgl, noJurnal: noJurnal.trim(), ket: (ket || 'Bukti Jurnal').trim(), debit, kredit, nominal })
+        }
       }
     }
   }
-  return { namaPt, tahun: tahun || String(new Date().getFullYear()), akun: akun.filter(a => a.rows.length > 0) }
+  return {
+    namaPt,
+    tahun: tahun || String(new Date().getFullYear()),
+    akun: akun.filter(a => a.rows.length > 0),
+    metaKasBank: { kas: [...jurnalKas], bank: [...jurnalBank] },
+  }
+}
+
+// Deteksi metode pembayaran ('transfer' | 'tunai' | '') berdasarkan pengecekan Rekening Koran (Tab 1) dan/atau akun Kas/Bank di Buku Besar.
+// Bila tidak ada data pembanding, mengembalikan '' (tidak asal coret).
+export function deteksiMetodeBayar(item, { hasilRk = null, metaKasBank = null } = {}) {
+  const rkRows = [
+    ...(hasilRk?.beban?.rows || []),
+    ...(hasilRk?.hpp?.rows || []),
+    ...(hasilRk?.semua || []).filter(r => r.arah === 'D'),
+    ...(hasilRk?.trx || []).filter(r => r.arah === 'D'),
+  ]
+  const adaRk = rkRows.length > 0
+  if (adaRk) {
+    const kunciRk = new Set(rkRows.map(r => `${normalTanggal(r.tgl)}|${Math.round(Number(r.nominal) || 0)}`))
+    if (kunciRk.has(`${item.tgl}|${Math.round(Number(item.nominal) || 0)}`)) return 'transfer'
+    for (const b of (item.rincianBaris || [])) {
+      if (kunciRk.has(`${b.tgl}|${Math.round(Number(b.nominal) || 0)}`)) return 'transfer'
+    }
+  }
+  if (metaKasBank) {
+    const setBank = new Set(metaKasBank.bank || [])
+    const setKas = new Set(metaKasBank.kas || [])
+    let adaBank = false, adaKas = false
+    const cekList = item.rincianBaris?.length ? item.rincianBaris : [{ tgl: item.tgl, noJurnal: item.noJurnal }]
+    for (const b of cekList) {
+      for (const nj of String(b.noJurnal || '').split(/,\s*/).filter(Boolean)) {
+        const k = `${b.tgl}|${nj}`
+        if (setBank.has(k)) adaBank = true
+        if (setKas.has(k)) adaKas = true
+      }
+    }
+    if (adaBank && !adaKas) return 'transfer'
+    if (adaKas && !adaBank) return 'tunai'
+    if (adaBank && adaKas) return 'transfer'
+  }
+  if (adaRk) return 'tunai'
+  return ''
 }
 
 // Parse Laba/Rugi (Standar) format Accurate PDF teks → daftar pos Beban Usaha & nominalnya.

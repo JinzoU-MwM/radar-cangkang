@@ -239,8 +239,10 @@ function halamanTransaksiXml(item, {
   if (jenis === 'reimbursement') {
     out.push(p(
       r('Metode pembayaran : ', { sz: 19, font })
-      + r('Tunai', { strike: true, sz: 19, font })
-      + r(' / Transfer Bank (coret yang tidak perlu)', { sz: 19, font }),
+      + r('Tunai', { strike: item.metode === 'transfer', sz: 19, font })
+      + r(' / ', { sz: 19, font })
+      + r('Transfer Bank', { strike: item.metode === 'tunai', sz: 19, font })
+      + r(' (coret yang tidak perlu)', { sz: 19, font }),
       { before: 60, after: 100 },
     ))
   }
