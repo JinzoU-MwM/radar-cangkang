@@ -199,7 +199,8 @@ export function parseBukuBesarAccurate(teks) {
   }
   const akun = []
   const jurnalKas = new Set(), jurnalBank = new Set()
-  let aktif = null, aktifKasBank = ''
+  const bankNamaMap = {}
+  let aktif = null, aktifKasBank = '', aktifBankLabel = ''
   // Header akun Accurate: "6203.01 Beban Gaji dan Tunjangan Beban 0,00 Dr" (kadang ada ",00" terlipat dari subtotal akun sebelumnya)
   const rxAkun = /^(\d{3,5}(?:[.-]\d{1,4})*)\s+(.+?)\s+(Kas\/Bank|Piutang|Persediaan|Aset(?:\s+\w+)*|Harta|Utang|Kewajiban|Ekuitas|Modal|Pendapatan(?:\s+\w+)*|Harga Pokok(?:\s+\w+)*|Beban(?:\s+\w+)*)\s+[\d.,-]+\s*(?:Dr|Cr)?(?:\s*,\d{1,2})?$/i
   // Baris mutasi: "08 Jan 2025 Bukti Jurnal 1004 Bukti Jurnal 36.851.000,00 0,00 (Dr) 36.851.000,00"
@@ -214,8 +215,10 @@ export function parseBukuBesarAccurate(teks) {
       aktif = isBeban ? { kode: kode.trim(), nama: nama.trim(), rows: [] } : null
       if (/^kas\/bank$/i.test(tipe)) {
         aktifKasBank = /\bbank\b/i.test(nama) ? 'bank' : /\bkas\b/i.test(nama) ? 'kas' : ''
+        aktifBankLabel = aktifKasBank === 'bank' ? rapikanNamaBank(nama) : ''
       } else {
         aktifKasBank = ''
+        aktifBankLabel = ''
       }
       if (aktif) akun.push(aktif)
       continue
@@ -229,8 +232,12 @@ export function parseBukuBesarAccurate(teks) {
       const kredit = parseNominalId(kreRaw)
       if (aktifKasBank && tgl && kredit > 0) {
         const kunci = `${tgl}|${noJurnal.trim()}`
-        if (aktifKasBank === 'bank') jurnalBank.add(kunci)
-        else jurnalKas.add(kunci)
+        if (aktifKasBank === 'bank') {
+          jurnalBank.add(kunci)
+          if (aktifBankLabel) bankNamaMap[kunci] = aktifBankLabel
+        } else {
+          jurnalKas.add(kunci)
+        }
       }
       if (aktif) {
         const nominal = debit - kredit
@@ -245,13 +252,47 @@ export function parseBukuBesarAccurate(teks) {
     namaPt,
     tahun: tahun || String(new Date().getFullYear()),
     akun: akun.filter(a => a.rows.length > 0),
-    metaKasBank: { kas: [...jurnalKas], bank: [...jurnalBank] },
+    metaKasBank: { kas: [...jurnalKas], bank: [...jurnalBank], bankNama: bankNamaMap },
   }
 }
 
-// Deteksi metode pembayaran ('transfer' | 'tunai' | '') berdasarkan pengecekan Rekening Koran (Tab 1) dan/atau akun Kas/Bank di Buku Besar.
-// Bila tidak ada data pembanding, mengembalikan '' (tidak asal coret).
-export function deteksiMetodeBayar(item, { hasilRk = null, metaKasBank = null } = {}) {
+// Rapikan label nama bank dari hasil deteksi Rekening Koran, nama berkas, atau nama akun Buku Besar.
+const POLA_BANK = [
+  [/\b(bca\s*syariah)\b/i, 'BCA Syariah'],
+  [/\b(bca|bank\s*central\s*asia)\b/i, 'BCA'],
+  [/\b(bsi|bank\s*syariah\s*indonesia|syariah\s*indonesia)\b/i, 'BSI'],
+  [/\b(mandiri|kopra)\b/i, 'Mandiri'],
+  [/\b(bri|bank\s*rakyat\s*indonesia)\b/i, 'BRI'],
+  [/\b(bni|bank\s*negara\s*indonesia)\b/i, 'BNI'],
+  [/\b(cimb|niaga)\b/i, 'CIMB Niaga'],
+  [/\b(danamon)\b/i, 'Danamon'],
+  [/\b(permata)\b/i, 'Permata'],
+  [/\b(btn|tabungan\s*negara)\b/i, 'BTN'],
+  [/\b(muamalat)\b/i, 'Muamalat'],
+  [/\b(mega)\b/i, 'Bank Mega'],
+  [/\b(ocbc|nisp)\b/i, 'OCBC'],
+  [/\b(panin)\b/i, 'Panin'],
+  [/\b(bjb)\b/i, 'BJB'],
+  [/\b(bank\s*dki|\bdki\b)\b/i, 'Bank DKI'],
+  [/\b(uob)\b/i, 'UOB'],
+  [/\b(maybank)\b/i, 'Maybank'],
+  [/\b(btpn|jenius|smbc)\b/i, 'BTPN'],
+  [/\b(seabank)\b/i, 'SeaBank'],
+]
+export function rapikanNamaBank(raw) {
+  const s = String(raw || '').trim()
+  if (!s || /^umum$/i.test(s)) return ''
+  const norm = s.replace(/[_\-./]+/g, ' ')
+  for (const [rx, label] of POLA_BANK) {
+    if (rx.test(norm)) return label
+  }
+  const bersih = s.replace(/^bank\s+/i, '').replace(/\s+/g, ' ').trim()
+  return bersih || ''
+}
+
+// Deteksi metode pembayaran beserta nama bank: { metode: 'transfer' | 'tunai' | '', bank: string }.
+// Bila tidak ada data pembanding, mengembalikan { metode: '', bank: '' } (tidak asal coret).
+export function deteksiMetodeDetail(item, { hasilRk = null, metaKasBank = null } = {}) {
   const rkRows = [
     ...(hasilRk?.beban?.rows || []),
     ...(hasilRk?.hpp?.rows || []),
@@ -260,30 +301,45 @@ export function deteksiMetodeBayar(item, { hasilRk = null, metaKasBank = null } 
   ]
   const adaRk = rkRows.length > 0
   if (adaRk) {
-    const kunciRk = new Set(rkRows.map(r => `${normalTanggal(r.tgl)}|${Math.round(Number(r.nominal) || 0)}`))
-    if (kunciRk.has(`${item.tgl}|${Math.round(Number(item.nominal) || 0)}`)) return 'transfer'
+    const bankPerKunci = new Map()
+    for (const r of rkRows) {
+      const k = `${normalTanggal(r.tgl)}|${Math.round(Number(r.nominal) || 0)}`
+      const nb = rapikanNamaBank(r.bank || r.sumber || '')
+      if (!bankPerKunci.has(k) || (!bankPerKunci.get(k) && nb)) bankPerKunci.set(k, nb)
+    }
+    const kUtama = `${item.tgl}|${Math.round(Number(item.nominal) || 0)}`
+    if (bankPerKunci.has(kUtama)) return { metode: 'transfer', bank: bankPerKunci.get(kUtama) || 'Bank (RK)' }
     for (const b of (item.rincianBaris || [])) {
-      if (kunciRk.has(`${b.tgl}|${Math.round(Number(b.nominal) || 0)}`)) return 'transfer'
+      const kb = `${b.tgl}|${Math.round(Number(b.nominal) || 0)}`
+      if (bankPerKunci.has(kb)) return { metode: 'transfer', bank: bankPerKunci.get(kb) || 'Bank (RK)' }
     }
   }
   if (metaKasBank) {
     const setBank = new Set(metaKasBank.bank || [])
     const setKas = new Set(metaKasBank.kas || [])
-    let adaBank = false, adaKas = false
+    const bankNama = metaKasBank.bankNama || {}
+    let adaBank = false, adaKas = false, namaBankGl = ''
     const cekList = item.rincianBaris?.length ? item.rincianBaris : [{ tgl: item.tgl, noJurnal: item.noJurnal }]
     for (const b of cekList) {
       for (const nj of String(b.noJurnal || '').split(/,\s*/).filter(Boolean)) {
         const k = `${b.tgl}|${nj}`
-        if (setBank.has(k)) adaBank = true
+        if (setBank.has(k)) {
+          adaBank = true
+          if (!namaBankGl && bankNama[k]) namaBankGl = bankNama[k]
+        }
         if (setKas.has(k)) adaKas = true
       }
     }
-    if (adaBank && !adaKas) return 'transfer'
-    if (adaKas && !adaBank) return 'tunai'
-    if (adaBank && adaKas) return 'transfer'
+    if (adaBank) return { metode: 'transfer', bank: namaBankGl || 'Bank (Buku Besar)' }
+    if (adaKas) return { metode: 'tunai', bank: '' }
   }
-  if (adaRk) return 'tunai'
-  return ''
+  if (adaRk) return { metode: 'tunai', bank: '' }
+  return { metode: '', bank: '' }
+}
+
+// Deteksi metode pembayaran ('transfer' | 'tunai' | '') — pembungkus ringkas dari deteksiMetodeDetail.
+export function deteksiMetodeBayar(item, opsi = {}) {
+  return deteksiMetodeDetail(item, opsi).metode
 }
 
 // Parse Laba/Rugi (Standar) format Accurate PDF teks → daftar pos Beban Usaha & nominalnya.

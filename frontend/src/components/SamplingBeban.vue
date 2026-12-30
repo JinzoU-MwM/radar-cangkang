@@ -7,7 +7,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import {
   DAFTAR_KAP, FORMAT_BEBAN, JENIS_DOKUMEN, KAMUS_ITEM,
   parseBukuBesarAccurate, parseLabaRugiAccurate, parseExcelDaftarBeban, bebanDariRekeningKoran,
-  susunRekonsiliasi, deteksiJenisPos, deteksiMetodeBayar, gabungPerTanggal, saringBeban, xlsxDaftarBeban,
+  susunRekonsiliasi, deteksiJenisPos, deteksiMetodeDetail, rapikanNamaBank, gabungPerTanggal, saringBeban, xlsxDaftarBeban,
   muatPemakaianFormat, simpanPemakaianFormat, catatPemakaianFormat, hapusPemakaianFormat,
   cekBentrokKap, pilihFormatBelumDipakai, validasiBeban, rupiah,
 } from '../lib/bebanUsaha.js'
@@ -131,7 +131,7 @@ async function muatGambarPratinjau() {
       ...identitas,
       namaPt: identitas.namaPt || f.ptContoh,
       pemohon: identitas.pemohon || 'Amalia',
-      direktur: identitas.direktur || 'Direktur Utama',
+      direktur: identitas.direktur || 'Budi Santoso',
     },
     items: itemsContoh,
   })
@@ -219,12 +219,18 @@ const hasilRkPembanding = computed(() => {
 // Daftar pos lengkap hasil Tahap 1 + Tahap 2
 const posList = computed(() => akunMentah.value.map((a, idx) => {
   const jenis = jenisPerPos[a.nama] || deteksiJenisPos(a.nama)
-  const itemsDasar = gabungPerTanggal(a.rows, { gabung: gabungTgl.value, namaPos: a.nama }).map(it => ({
-    ...it,
-    ket: ketEdit[it.id] ?? it.ket,
-    metode: metodeEdit[it.id] ?? deteksiMetodeBayar(it, { hasilRk: hasilRkPembanding.value, metaKasBank: metaKasBank.value }),
-    items: rincianItem[it.id]?.length ? rincianItem[it.id] : null,
-  }))
+  const itemsDasar = gabungPerTanggal(a.rows, { gabung: gabungTgl.value, namaPos: a.nama }).map(it => {
+    const det = deteksiMetodeDetail(it, { hasilRk: hasilRkPembanding.value, metaKasBank: metaKasBank.value })
+    const metode = metodeEdit[it.id] ?? det.metode
+    const bank = metode === 'transfer' ? (det.bank || 'Bank (RK)') : ''
+    return {
+      ...it,
+      ket: ketEdit[it.id] ?? it.ket,
+      metode,
+      bank,
+      items: rincianItem[it.id]?.length ? rincianItem[it.id] : null,
+    }
+  })
   const saring55 = saringBeban(itemsDasar, { mode: modeCakupan.value === '100' ? '100' : '55', targetPersen: targetPersen.value, manual: manualPerPos[a.nama] || {} })
   return {
     idx: idx + 1,
@@ -266,22 +272,62 @@ const pembandingPerPos = computed(() => {
   return { per: m, totTransfer, totTunai }
 })
 
-// Ringkasan pembanding Rekening Koran / Kas-Bank (hanya pos aktif yang akan dicetak).
+// Ringkasan pembanding Rekening Koran / Kas-Bank untuk SEMUA transaksi (dipisah per bank & tunai).
+const refRincianPembanding = ref(null)
+const sembunyiKategori = reactive({}) // { [katKey]: true } bila tidak dicentang
 const ringkasPembanding = computed(() => {
   const rows = []
+  const perBank = new Map()
   let nTransfer = 0, totTransfer = 0, nTunai = 0, totTunai = 0, nBelum = 0, totBelum = 0
   for (const p of posList.value) {
-    if (p.jenis === 'lewati') continue
-    const daftar = modeCakupan.value === '100' ? p.semua : p.terpilih
-    for (const it of daftar) {
-      rows.push({ pos: p.nama, id: it.id, tgl: it.tgl, ket: it.ket, nominal: it.nominal, metode: it.metode })
-      if (it.metode === 'transfer') { nTransfer++; totTransfer += it.nominal }
-      else if (it.metode === 'tunai') { nTunai++; totTunai += it.nominal }
-      else { nBelum++; totBelum += it.nominal }
+    for (const it of p.semua) {
+      const bank = it.metode === 'transfer' ? (it.bank || 'Bank (RK)') : ''
+      const katKey = it.metode === 'transfer' ? `bank:${bank}` : it.metode === 'tunai' ? 'tunai' : 'belum'
+      rows.push({ pos: p.nama, id: it.id, tgl: it.tgl, ket: it.ket, nominal: it.nominal, metode: it.metode, bank, katKey })
+      if (it.metode === 'transfer') {
+        nTransfer++; totTransfer += it.nominal
+        const cur = perBank.get(bank) || { bank, n: 0, total: 0 }
+        cur.n++; cur.total += it.nominal
+        perBank.set(bank, cur)
+      } else if (it.metode === 'tunai') {
+        nTunai++; totTunai += it.nominal
+      } else {
+        nBelum++; totBelum += it.nominal
+      }
     }
   }
-  return { rows, nTransfer, totTransfer, nTunai, totTunai, nBelum, totBelum }
+  const bankList = [...perBank.values()].sort((a, b) => b.total - a.total)
+  return { rows, bankList, nTransfer, totTransfer, nTunai, totTunai, nBelum, totBelum }
 })
+
+const daftarKategoriPembanding = computed(() => {
+  const list = ringkasPembanding.value.bankList.map(b => ({
+    key: `bank:${b.bank}`,
+    label: `Transfer ${b.bank}`,
+    n: b.n,
+    total: b.total,
+  }))
+  if (ringkasPembanding.value.nTunai > 0) {
+    list.push({ key: 'tunai', label: 'Tunai / Cash', n: ringkasPembanding.value.nTunai, total: ringkasPembanding.value.totTunai })
+  }
+  if (ringkasPembanding.value.nBelum > 0) {
+    list.push({ key: 'belum', label: 'Belum dicek', n: ringkasPembanding.value.nBelum, total: ringkasPembanding.value.totBelum })
+  }
+  return list
+})
+
+const semuaPembandingTampil = computed(() => daftarKategoriPembanding.value.every(k => !sembunyiKategori[k.key]))
+function toggleSemuaPembanding(checked) {
+  for (const k of daftarKategoriPembanding.value) sembunyiKategori[k.key] = !checked
+  if (refRincianPembanding.value) refRincianPembanding.value.open = true
+}
+function toggleKategoriPembanding(key, checked) {
+  sembunyiKategori[key] = !checked
+  if (refRincianPembanding.value) refRincianPembanding.value.open = true
+}
+
+const barisPembandingTampil = computed(() => ringkasPembanding.value.rows.filter(r => !sembunyiKategori[r.katKey]))
+const totalPembandingTampil = computed(() => barisPembandingTampil.value.reduce((s, r) => s + r.nominal, 0))
 
 const ringkasanTab = computed(() => {
   if (!posList.value.length) return 'belum ada berkas'
@@ -399,8 +445,9 @@ async function unggahRekeningPembanding(ev) {
       pesan.value = `Membaca rekening koran pembanding (${i + 1}/${semua.length}): ${f.name}…`
       try {
         const r = await bacaBerkasRekening(f, { lapor: t => { pesan.value = `(${i + 1}/${semua.length}) ${f.name}: ${t}` } })
+        const namaBank = rapikanNamaBank(r.bank) || rapikanNamaBank(f.name) || ''
         for (const t of (r.trx || [])) {
-          if (t.arah === 'D' && t.nominal > 0) baru.push({ tgl: t.tgl, nominal: t.nominal, arah: 'D', bank: r.bank, ket: t.ket })
+          if (t.arah === 'D' && t.nominal > 0) baru.push({ tgl: t.tgl, nominal: t.nominal, arah: 'D', bank: namaBank, ket: t.ket })
         }
         ok++
       } catch {
@@ -829,17 +876,32 @@ defineExpose({
         </table>
       </div>
 
-      <!-- Ringkasan hasil pembanding Rekening Koran / Kas-Bank -->
+      <!-- Ringkasan hasil pembanding Rekening Koran / Kas-Bank (semua transaksi, dipisah per bank & tunai) -->
       <div v-if="ringkasPembanding.rows.length" class="box-pembanding">
         <div class="baris-aksi">
-          <b>Hasil Pembanding Pembayaran ({{ ringkasPembanding.rows.length }} transaksi cetak):</b>
-          <span class="status ok">Transfer Bank (di RK/Bank): {{ ringkasPembanding.nTransfer }} · {{ rupiah(ringkasPembanding.totTransfer) }}</span>
-          <span class="status warn">Tunai / Cash (tidak di RK): {{ ringkasPembanding.nTunai }} · {{ rupiah(ringkasPembanding.totTunai) }}</span>
+          <b>Hasil Pembanding Pembayaran ({{ ringkasPembanding.rows.length }} transaksi):</b>
+          <span v-for="b in ringkasPembanding.bankList" :key="b.bank" class="status ok">
+            Transfer {{ b.bank }}: {{ b.n }} · {{ rupiah(b.total) }}
+          </span>
+          <span v-if="!ringkasPembanding.bankList.length" class="status ok">
+            Transfer Bank: 0 · Rp0
+          </span>
+          <span class="status warn">Tunai / Cash: {{ ringkasPembanding.nTunai }} · {{ rupiah(ringkasPembanding.totTunai) }}</span>
           <span v-if="ringkasPembanding.nBelum" class="chip">Belum dicek: {{ ringkasPembanding.nBelum }} · {{ rupiah(ringkasPembanding.totBelum) }}</span>
         </div>
-        <details class="blok-daftar-pt" style="border-top:0;padding-top:4px">
+        <details ref="refRincianPembanding" class="blok-daftar-pt" style="border-top:0;padding-top:4px">
           <summary class="sub-hdr">
             <b>Lihat rincian hasil pembanding per transaksi</b>
+            <div class="cek-pembanding" @click.stop>
+              <label class="cek-inline">
+                <input type="checkbox" :checked="semuaPembandingTampil" @change="e => toggleSemuaPembanding(e.target.checked)">
+                Semua ({{ ringkasPembanding.rows.length }})
+              </label>
+              <label v-for="k in daftarKategoriPembanding" :key="k.key" class="cek-inline">
+                <input type="checkbox" :checked="!sembunyiKategori[k.key]" @change="e => toggleKategoriPembanding(k.key, e.target.checked)">
+                {{ k.label }} ({{ k.n }})
+              </label>
+            </div>
             <span class="kecil">klik untuk buka / ubah metode</span>
           </summary>
           <div class="isi-daftar-pt tabel-wrap">
@@ -850,24 +912,40 @@ defineExpose({
                   <th>Tanggal</th>
                   <th>Uraian</th>
                   <th class="num">Nominal (Rp)</th>
-                  <th>Hasil Pembanding</th>
+                  <th>Masuk ke (Bank / Cash)</th>
+                  <th>Ubah Metode</th>
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="r in ringkasPembanding.rows" :key="r.pos + '|' + r.id">
+                <tr v-for="r in barisPembandingTampil" :key="r.pos + '|' + r.id">
                   <td>{{ r.pos }}</td>
                   <td>{{ r.tgl }}</td>
                   <td>{{ r.ket }}</td>
                   <td class="num">{{ rupiah(r.nominal) }}</td>
                   <td>
+                    <span v-if="r.metode === 'transfer'" class="status ok">Transfer Bank — {{ r.bank }}</span>
+                    <span v-else-if="r.metode === 'tunai'" class="status warn">Tunai / Cash</span>
+                    <span v-else class="chip">Belum dicek</span>
+                  </td>
+                  <td>
                     <select class="sel-metode" :value="r.metode" @change="e => metodeEdit[r.id] = e.target.value" aria-label="Hasil pembanding pembayaran">
                       <option value="">Belum dicek</option>
-                      <option value="transfer">Transfer Bank (di RK)</option>
+                      <option value="transfer">Transfer Bank{{ r.bank ? ` (${r.bank})` : '' }}</option>
                       <option value="tunai">Tunai / Cash</option>
                     </select>
                   </td>
                 </tr>
+                <tr v-if="!barisPembandingTampil.length">
+                  <td colspan="6" class="kecil">Centang minimal satu kategori di atas untuk menampilkan transaksi.</td>
+                </tr>
               </tbody>
+              <tfoot v-if="barisPembandingTampil.length">
+                <tr>
+                  <th colspan="3">Total Ditampilkan ({{ barisPembandingTampil.length }} transaksi)</th>
+                  <th class="num">{{ rupiah(totalPembandingTampil) }}</th>
+                  <th colspan="2"></th>
+                </tr>
+              </tfoot>
             </table>
           </div>
         </details>
@@ -1143,6 +1221,7 @@ defineExpose({
 .w-md{width:110px}
 .list-warn{margin:0;padding-left:18px;font-size:13px;color:var(--warn)}
 .box-pembanding{display:grid;gap:6px;padding:10px;border:1px solid var(--rule);background:var(--sheet-2);border-radius:3px}
+.cek-pembanding{display:flex;gap:10px;align-items:center;flex-wrap:wrap;flex:1;justify-content:center}
 .btn-preview{margin-left:auto}
 .modal-bg{position:fixed;inset:0;background:rgb(7 20 15 / .5);display:grid;place-items:center;padding:16px;z-index:1000}
 .modal-box{width:min(460px,94vw);max-height:86vh;display:grid;grid-template-rows:auto auto 1fr auto;gap:8px;background:var(--sheet);border:1px solid var(--rule);border-radius:4px;padding:12px;box-shadow:0 24px 64px rgb(7 20 15 / .3)}
