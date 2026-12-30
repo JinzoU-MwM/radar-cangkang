@@ -49,8 +49,11 @@ const warnaKop = ref(null) // { utama, warna2, gayaKop }
 const warnaManual = ref('#0f5c35')
 const formatId = ref(FORMAT_BEBAN[0].id)
 const pemakaian = ref(muatPemakaianFormat())
-const pratinjauFmt = ref(null) // objek format dari FORMAT_BEBAN
+const pratinjauFmt = ref(null) // objek format dari FORMAT_BEBAN (mode pratinjau format)
+const pratinjauPos = ref(null) // objek pos (mode pratinjau pos)
 const pratinjauJenis = ref('reimbursement') // 'reimbursement' | 'slip-gaji'
+const pratinjauHal = ref(1), pratinjauTotalHal = ref(1)
+let pratinjauPdfBytes = null
 const pratinjauImg = ref('')
 const pratinjauSibuk = ref(false)
 const ptManual = ref('')
@@ -77,42 +80,17 @@ function tambahCatatManual() {
   ptManual.value = ''
 }
 
-async function muatGambarPratinjau() {
-  const f = pratinjauFmt.value
-  if (!f) return
+async function renderHalamanPratinjau(hal = 1) {
+  if (!pratinjauPdfBytes) return
   pratinjauSibuk.value = true
-  pratinjauImg.value = ''
   try {
-    const posAktif = posList.value.find(p => p.jenis === pratinjauJenis.value && p.terpilih.length) || posList.value.find(p => p.jenis !== 'lewati' && p.terpilih.length)
-    const itemsContoh = posAktif?.terpilih?.slice(0, 3) || [
-      { id: 'ex1', tgl: '08/01/2025', noJurnal: '1004', ket: pratinjauJenis.value === 'slip-gaji' ? 'Gaji Pokok' : 'Biaya Operasional Kantor', nominal: 19_759_000, metode: 'transfer' },
-      { id: 'ex2', tgl: '31/01/2025', noJurnal: '1021', ket: 'Perlengkapan & Konsumsi', nominal: 11_540_000, metode: 'transfer' },
-    ]
-    const posContoh = {
-      nama: posAktif?.nama || (pratinjauJenis.value === 'slip-gaji' ? 'Beban Gaji dan Tunjangan' : 'Beban Operasional'),
-      jenis: pratinjauJenis.value,
-      terpilih: itemsContoh,
-    }
-    const warnaUtama = (ikutWarnaKop.value && warnaKop.value?.utama) ? warnaKop.value.utama : f.warna
-    const warnaSekunder = (ikutWarnaKop.value && warnaKop.value?.warna2) ? warnaKop.value.warna2 : f.warna2
-    const bytes = buatPdfPos(posContoh, {
-      formatId: f.id,
-      warnaUtama,
-      warnaSekunder,
-      kop: kop.value,
-      footer: footer.value,
-      identitas: {
-        ...identitas,
-        namaPt: identitas.namaPt || f.ptContoh,
-        pemohon: identitas.pemohon || 'Amalia',
-        direktur: identitas.direktur || 'Direktur Utama',
-      },
-      items: itemsContoh,
-    })
     const pdfjs = await import('pdfjs-dist')
     pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default
-    const doc = await pdfjs.getDocument({ data: bytes }).promise
-    const page = await doc.getPage(1)
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(pratinjauPdfBytes) }).promise
+    pratinjauTotalHal.value = doc.numPages
+    const pNo = Math.max(1, Math.min(doc.numPages, hal))
+    pratinjauHal.value = pNo
+    const page = await doc.getPage(pNo)
     const vp = page.getViewport({ scale: 1.3 })
     const c = document.createElement('canvas')
     c.width = vp.width; c.height = vp.height
@@ -125,12 +103,57 @@ async function muatGambarPratinjau() {
   }
 }
 
+async function muatGambarPratinjau() {
+  const f = pratinjauFmt.value
+  if (!f) return
+  pratinjauImg.value = ''
+  const posAktif = posList.value.find(p => p.jenis === pratinjauJenis.value && p.terpilih.length) || posList.value.find(p => p.jenis !== 'lewati' && p.terpilih.length)
+  const itemsContoh = posAktif?.terpilih?.slice(0, 3) || [
+    { id: 'ex1', tgl: '08/01/2025', noJurnal: '1004', ket: pratinjauJenis.value === 'slip-gaji' ? 'Gaji Pokok' : 'Biaya Operasional Kantor', nominal: 19_759_000, metode: 'transfer' },
+    { id: 'ex2', tgl: '31/01/2025', noJurnal: '1021', ket: 'Perlengkapan & Konsumsi', nominal: 11_540_000, metode: 'transfer' },
+  ]
+  const posContoh = {
+    nama: posAktif?.nama || (pratinjauJenis.value === 'slip-gaji' ? 'Beban Gaji dan Tunjangan' : 'Beban Operasional'),
+    jenis: pratinjauJenis.value,
+    terpilih: itemsContoh,
+  }
+  const warnaUtama = (ikutWarnaKop.value && warnaKop.value?.utama) ? warnaKop.value.utama : f.warna
+  const warnaSekunder = (ikutWarnaKop.value && warnaKop.value?.warna2) ? warnaKop.value.warna2 : f.warna2
+  pratinjauPdfBytes = buatPdfPos(posContoh, {
+    formatId: f.id,
+    warnaUtama,
+    warnaSekunder,
+    kop: kop.value,
+    footer: footer.value,
+    identitas: {
+      ...identitas,
+      namaPt: identitas.namaPt || f.ptContoh,
+      pemohon: identitas.pemohon || 'Amalia',
+      direktur: identitas.direktur || 'Direktur Utama',
+    },
+    items: itemsContoh,
+  })
+  await renderHalamanPratinjau(1)
+}
+
 function bukaPratinjau(f) {
+  pratinjauPos.value = null
   pratinjauFmt.value = f
   muatGambarPratinjau()
 }
+async function bukaPratinjauPos(p) {
+  const daftar = modeCakupan.value === '100' ? p.semua : p.terpilih
+  if (!daftar.length) return
+  pratinjauFmt.value = null
+  pratinjauPos.value = p
+  pratinjauImg.value = ''
+  pratinjauPdfBytes = buatPdfPos(p, { ...opsiPdf(), items: daftar })
+  await renderHalamanPratinjau(1)
+}
 function tutupPratinjau() {
   pratinjauFmt.value = null
+  pratinjauPos.value = null
+  pratinjauPdfBytes = null
   pratinjauImg.value = ''
 }
 function pakaiFormatPratinjau() {
@@ -717,6 +740,9 @@ defineExpose({
               <select :value="p.jenis" @change="e => jenisPerPos[p.nama] = e.target.value" aria-label="Jenis dokumen">
                 <option v-for="j in JENIS_DOKUMEN" :key="j.id" :value="j.id">{{ j.nama }}</option>
               </select>
+              <button v-if="p.jenis !== 'lewati'" type="button" class="btn kecil-btn" @click="bukaPratinjauPos(p)">
+                Pratinjau
+              </button>
               <button v-if="p.jenis !== 'lewati'" type="button" class="btn kecil-btn" @click="unduhPdfPos(p, modeCakupan === '100' ? '100' : '55')">
                 PDF
               </button>
@@ -828,29 +854,42 @@ defineExpose({
       </div>
     </section>
 
-    <!-- Popup Pratinjau Format Ringkas -->
-    <div v-if="pratinjauFmt" class="modal-bg" role="dialog" aria-modal="true" @click.self="tutupPratinjau" @keydown.esc="tutupPratinjau">
+    <!-- Popup Pratinjau Ringkas (Format maupun Pos) -->
+    <div v-if="pratinjauFmt || pratinjauPos" class="modal-bg" role="dialog" aria-modal="true" @click.self="tutupPratinjau" @keydown.esc="tutupPratinjau">
       <div class="modal-box">
         <div class="modal-hdr">
-          <div>
+          <div v-if="pratinjauFmt">
             <b>{{ pratinjauFmt.no }}. {{ pratinjauFmt.nama }}</b>
             <span class="kap-tag" style="margin-left:6px">{{ pratinjauFmt.kapAcuan }}</span>
+          </div>
+          <div v-else-if="pratinjauPos">
+            <b>{{ pratinjauPos.nama }}</b>
+            <span class="kap-tag" style="margin-left:6px">{{ formatAktif.nama }}</span>
           </div>
           <button type="button" class="btn kecil-btn" @click="tutupPratinjau" aria-label="Tutup">×</button>
         </div>
         <div class="modal-sub">
-          <div class="pil-grup">
+          <div v-if="pratinjauFmt" class="pil-grup">
             <button type="button" :class="{ on: pratinjauJenis === 'reimbursement' }" @click="pratinjauJenis = 'reimbursement'; muatGambarPratinjau()">Reimbursement</button>
             <button type="button" :class="{ on: pratinjauJenis === 'slip-gaji' }" @click="pratinjauJenis = 'slip-gaji'; muatGambarPratinjau()">Slip Gaji</button>
           </div>
-          <span class="kecil">{{ pratinjauFmt.ringkas }}</span>
+          <div v-else-if="pratinjauTotalHal > 1" class="baris-aksi">
+            <button type="button" class="btn kecil-btn" :disabled="pratinjauHal <= 1 || pratinjauSibuk" @click="renderHalamanPratinjau(pratinjauHal - 1)">‹</button>
+            <span class="kecil">Hal {{ pratinjauHal }} / {{ pratinjauTotalHal }}</span>
+            <button type="button" class="btn kecil-btn" :disabled="pratinjauHal >= pratinjauTotalHal || pratinjauSibuk" @click="renderHalamanPratinjau(pratinjauHal + 1)">›</button>
+          </div>
+          <span v-if="pratinjauFmt" class="kecil">{{ pratinjauFmt.ringkas }}</span>
         </div>
         <div class="modal-isi">
           <p v-if="pratinjauSibuk" class="kecil">Menyiapkan pratinjau…</p>
-          <img v-else-if="pratinjauImg" :src="pratinjauImg" :alt="'Pratinjau ' + pratinjauFmt.nama">
+          <img v-else-if="pratinjauImg" :src="pratinjauImg" :alt="'Pratinjau ' + (pratinjauFmt?.nama || pratinjauPos?.nama || '')">
         </div>
         <div class="modal-ftr">
-          <button type="button" class="btn utama kecil-btn" @click="pakaiFormatPratinjau">Pakai format ini</button>
+          <button v-if="pratinjauFmt" type="button" class="btn utama kecil-btn" @click="pakaiFormatPratinjau">Pakai format ini</button>
+          <template v-else-if="pratinjauPos">
+            <button type="button" class="btn utama kecil-btn" @click="unduhPdfPos(pratinjauPos, modeCakupan === '100' ? '100' : '55')">Unduh PDF</button>
+            <button type="button" class="btn kecil-btn" @click="unduhWordPos(pratinjauPos, modeCakupan === '100' ? '100' : '55')">Unduh Word</button>
+          </template>
           <button type="button" class="btn kecil-btn" @click="tutupPratinjau">Tutup</button>
         </div>
       </div>
