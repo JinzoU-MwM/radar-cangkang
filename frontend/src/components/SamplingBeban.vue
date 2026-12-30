@@ -297,7 +297,15 @@ const ringkasPembanding = computed(() => {
     }
   }
   const bankList = [...perBank.values()].sort((a, b) => b.total - a.total)
-  return { rows, bankList, nTransfer, totTransfer, nTunai, totTunai, nBelum, totBelum }
+  const totBukuBesar = rows.reduce((s, r) => s + r.nominal, 0)
+  const rkKeluar = [
+    ...(props.hasil?.semua || []).filter(r => r.arah === 'D' && (Number(r.nominal) || 0) > 0),
+    ...rkPembandingTrx.value,
+  ]
+  const nMutasiRk = rkKeluar.length
+  const totMutasiRk = rkKeluar.reduce((s, r) => s + (Number(r.nominal) || 0), 0)
+  const selisihTunai = totBukuBesar - totTransfer
+  return { rows, bankList, nTransfer, totTransfer, nTunai, totTunai, nBelum, totBelum, totBukuBesar, nMutasiRk, totMutasiRk, selisihTunai }
 })
 
 const daftarKategoriPembanding = computed(() => {
@@ -879,15 +887,18 @@ defineExpose({
       <!-- Ringkasan hasil pembanding Rekening Koran / Kas-Bank (semua transaksi, dipisah per bank & tunai) -->
       <div v-if="ringkasPembanding.rows.length" class="box-pembanding">
         <div class="baris-aksi">
-          <b>Hasil Pembanding Pembayaran ({{ ringkasPembanding.rows.length }} transaksi):</b>
+          <b>Perbandingan Buku Besar vs Rekening Koran:</b>
+          <span class="chip">Buku Besar: {{ ringkasPembanding.rows.length }} trx · <b>{{ rupiah(ringkasPembanding.totBukuBesar) }}</b></span>
+          <span class="chip">Mutasi Keluar RK: {{ ringkasPembanding.nMutasiRk }} trx · <b>{{ rupiah(ringkasPembanding.totMutasiRk) }}</b></span>
+          <span class="status ok">Cocok di RK (Transfer): {{ ringkasPembanding.nTransfer }} trx · {{ rupiah(ringkasPembanding.totTransfer) }}</span>
+          <span class="status warn">Selisih / Tunai (tidak di RK): {{ ringkasPembanding.nTunai }} trx · {{ rupiah(ringkasPembanding.selisihTunai) }}</span>
+          <span v-if="ringkasPembanding.nBelum" class="chip">Belum dicek: {{ ringkasPembanding.nBelum }} · {{ rupiah(ringkasPembanding.totBelum) }}</span>
+        </div>
+        <div v-if="ringkasPembanding.bankList.length" class="baris-aksi">
+          <span class="kecil"><b>Per Bank:</b></span>
           <span v-for="b in ringkasPembanding.bankList" :key="b.bank" class="status ok">
             Transfer {{ b.bank }}: {{ b.n }} · {{ rupiah(b.total) }}
           </span>
-          <span v-if="!ringkasPembanding.bankList.length" class="status ok">
-            Transfer Bank: 0 · Rp0
-          </span>
-          <span class="status warn">Tunai / Cash: {{ ringkasPembanding.nTunai }} · {{ rupiah(ringkasPembanding.totTunai) }}</span>
-          <span v-if="ringkasPembanding.nBelum" class="chip">Belum dicek: {{ ringkasPembanding.nBelum }} · {{ rupiah(ringkasPembanding.totBelum) }}</span>
         </div>
         <details ref="refRincianPembanding" class="blok-daftar-pt" style="border-top:0;padding-top:4px">
           <summary class="sub-hdr">
