@@ -94,7 +94,7 @@ function potongKopDanFooter(canvas) {
     const c2 = document.createElement('canvas')
     c2.width = w; c2.height = ch
     c2.getContext('2d').drawImage(canvas, 0, y0, w, ch, 0, 0, w, ch)
-    return { dataUrl: c2.toDataURL('image/png'), w, h: ch, format: 'PNG' }
+    return { dataUrl: c2.toDataURL('image/png'), w, h: ch, format: 'PNG', dariHalaman: true }
   }
   // Cari pita kop di 35% atas halaman (berhenti saat ketemu celah putih >= 2.5% tinggi)
   const batasAtas = Math.floor(h * 0.35), celahMin = Math.max(10, Math.floor(h * 0.025))
@@ -165,14 +165,22 @@ function gambarKopFooter(doc, { kop, footer, namaPt, alamatPt, formatId, utamaRg
   let y = 14
   if (kop?.dataUrl) {
     const rasio = kop.h / Math.max(1, kop.w)
-    const isBanner = rasio < 0.32
-    const maksW = isBanner ? pw - 20 : pw - 2 * m
-    let w = maksW, h = w * rasio
-    const maksH = 38
-    if (h > maksH) { h = maksH; w = h / rasio }
-    const x = isBanner || formatId === 'sinar-cahaya' ? (pw - w) / 2 : m
-    try { doc.addImage(kop.dataUrl, kop.format || 'PNG', x, 8, w, h) } catch {}
-    y = 8 + h + 6
+    if (kop.dariHalaman) {
+      // Berkas kop berasal dari 1 halaman penuh A4: margin kiri-kanan asli sudah ada di gambar,
+      // jadi pasang penuh selebar A4 (210 mm) agar ukuran & posisinya 1:1 dengan kop surat asli.
+      let w = pw, h = w * rasio
+      if (h > 45) { h = 45; w = h / rasio }
+      try { doc.addImage(kop.dataUrl, kop.format || 'PNG', (pw - w) / 2, 4, w, h) } catch {}
+      y = 4 + h + 5
+    } else {
+      const isBanner = rasio < 0.32
+      const maksW = isBanner ? pw - 16 : pw - 2 * m
+      let w = maksW, h = w * rasio
+      if (h > 40) { h = 40; w = h / rasio }
+      const x = isBanner || formatId === 'sinar-cahaya' ? (pw - w) / 2 : m
+      try { doc.addImage(kop.dataUrl, kop.format || 'PNG', x, 8, w, h) } catch {}
+      y = 8 + h + 6
+    }
   } else if (namaPt) {
     doc.setFont(font, 'bold'); doc.setFontSize(13); doc.setTextColor(...utamaRgb)
     const align = formatId === 'sinar-cahaya' || formatId === 'wardah' ? 'center' : 'left'
@@ -189,10 +197,10 @@ function gambarKopFooter(doc, { kop, footer, namaPt, alamatPt, formatId, utamaRg
   }
   if (footer?.dataUrl) {
     const rasio = footer.h / Math.max(1, footer.w)
-    const maksW = rasio < 0.25 ? pw - 20 : pw - 2 * m
+    const maksW = footer.dariHalaman ? pw : (rasio < 0.25 ? pw - 16 : pw - 2 * m)
     let w = maksW, h = w * rasio
-    if (h > 24) { h = 24; w = h / rasio }
-    try { doc.addImage(footer.dataUrl, footer.format || 'PNG', (pw - w) / 2, ph - h - 7, w, h) } catch {}
+    if (h > 28) { h = 28; w = h / rasio }
+    try { doc.addImage(footer.dataUrl, footer.format || 'PNG', (pw - w) / 2, ph - h - 4, w, h) } catch {}
   }
   return y
 }

@@ -385,9 +385,9 @@ export function buatDocxPos(pos, {
     jabDirektur: identitas.jabDirektur || 'Direktur Utama',
     kodePt,
     kopRid,
-    kopDim: dimensiEmu(kop, 17, 3.0),
+    kopDim: dimensiEmu(kop, kop?.dariHalaman ? 18.6 : 17.5, 4.0),
     footerRid,
-    footerDim: dimensiEmu(footer, 17, 2.0),
+    footerDim: dimensiEmu(footer, footer?.dariHalaman ? 18.6 : 17.5, 2.5),
   }
 
   let bodyXml = ''
@@ -430,9 +430,9 @@ export function buatDocxSisa(pos, { items, formatId = 'bina-insani', warnaUtama,
     jabDirektur: identitas.jabDirektur || 'Direktur Utama',
     kodePt: 'SISA',
     kopRid,
-    kopDim: dimensiEmu(kop, 17, 3.0),
+    kopDim: dimensiEmu(kop, kop?.dariHalaman ? 18.6 : 17.5, 4.0),
     footerRid,
-    footerDim: dimensiEmu(footer, 17, 2.0),
+    footerDim: dimensiEmu(footer, footer?.dariHalaman ? 18.6 : 17.5, 2.5),
   })
   return kemasDocx(bodyXml, { kop, footer })
 }
