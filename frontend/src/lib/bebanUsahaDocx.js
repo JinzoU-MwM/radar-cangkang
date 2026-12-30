@@ -156,10 +156,9 @@ function halamanTransaksiXml(item, {
   if (pageBreak) out.push(p('', { before: 0, after: 0, pageBreak: true }))
   if (kopRid) {
     out.push(gambarXml(kopRid, kopDim.cx, kopDim.cy, urut * 2, 'KopSurat'))
-  } else if (namaPt) {
-    const al = formatId === 'sinar-cahaya' || formatId === 'wardah' ? 'center' : 'left'
-    out.push(p(r(namaPt.toUpperCase(), { b: true, sz: 26, color: utamaHex, font }), { align: al, before: 40, after: 20 }))
-    if (alamatPt) out.push(p(r(alamatPt, { sz: 17, color: '555555', font }), { align: al, before: 0, after: 80, border: `<w:pBdr><w:bottom w:val="single" w:sz="12" w:color="${utamaHex}"/></w:pBdr>` }))
+  } else {
+    // Tanpa gambar kop: sisakan ruang kosong di atas agar kop surat bisa ditempel manual di Word.
+    out.push(p('', { before: 0, after: 1400 }))
   }
 
   // Judul & Periode
@@ -268,10 +267,7 @@ function halamanRekapXml(items, {
   const terb = kapitalAwal(terbilang(total))
   const out = []
   if (kopRid) out.push(gambarXml(kopRid, kopDim.cx, kopDim.cy, 2, 'KopSurat'))
-  else if (namaPt) {
-    out.push(p(r(namaPt.toUpperCase(), { b: true, sz: 26, color: utamaHex, font }), { align: 'center', before: 40, after: 20 }))
-    if (alamatPt) out.push(p(r(alamatPt, { sz: 17, color: '555555', font }), { align: 'center', before: 0, after: 80 }))
-  }
+  else out.push(p('', { before: 0, after: 1400 }))
   out.push(p(r(judulAtas, { b: true, sz: 26, color: utamaHex, font }), { align: 'center', before: 100, after: 30 }))
   out.push(p(r(subjudul, { sz: 18, color: '555555', font }), { align: 'center', before: 0, after: 120 }))
 
@@ -395,7 +391,7 @@ export function buatDocxPos(pos, {
     bodyXml = halamanRekapXml(daftar, {
       ...opsi,
       judulAtas: fmt.id === 'ahmada' ? `DAFTAR BUKTI BEBAN USAHA — ${pos.nama.toUpperCase()}` : `REKAP ${pos.nama.toUpperCase()}`,
-      subjudul: `${identitas.namaPt || ''} · ${daftar.length} tanggal terpilih`.replace(/^ · /, ''),
+      subjudul: `${daftar.length} tanggal terpilih`,
     })
   } else {
     bodyXml = daftar.map((it, idx) => halamanTransaksiXml(it, { ...opsi, urut: idx + 1, pageBreak: idx > 0 })).join('')

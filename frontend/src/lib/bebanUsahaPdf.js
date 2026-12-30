@@ -181,19 +181,9 @@ function gambarKopFooter(doc, { kop, footer, namaPt, alamatPt, formatId, utamaRg
       try { doc.addImage(kop.dataUrl, kop.format || 'PNG', x, 8, w, h) } catch {}
       y = 8 + h + 6
     }
-  } else if (namaPt) {
-    doc.setFont(font, 'bold'); doc.setFontSize(13); doc.setTextColor(...utamaRgb)
-    const align = formatId === 'sinar-cahaya' || formatId === 'wardah' ? 'center' : 'left'
-    doc.text(namaPt.toUpperCase(), align === 'center' ? pw / 2 : m, y + 4, { align })
-    y += 8
-    if (alamatPt) {
-      doc.setFont(font, 'normal'); doc.setFontSize(8.5); doc.setTextColor(90, 90, 90)
-      doc.text(alamatPt, align === 'center' ? pw / 2 : m, y + 1, { align })
-      y += 5
-    }
-    doc.setDrawColor(...utamaRgb); doc.setLineWidth(0.6)
-    doc.line(m, y, pw - m, y)
-    y += 7
+  } else {
+    // Tanpa gambar kop: biarkan ruang kosong di atas (~34 mm) agar bisa ditempel kop surat manual.
+    y = 34
   }
   if (footer?.dataUrl) {
     const rasio = footer.h / Math.max(1, footer.w)
@@ -347,7 +337,7 @@ function gambarHalamanTransaksi(doc, item, {
     doc.setFont(font, 'bold'); doc.setFontSize(16); doc.setTextColor(...utamaRgb)
     doc.text(judul, m + 5, y + 5.5)
     doc.setFont(font, 'normal'); doc.setFontSize(9.5); doc.setTextColor(80, 80, 80)
-    doc.text(`${namaPt || ''} · Periode ${periode}`.replace(/^ · /, ''), m + 5, y + 11)
+    doc.text(`Periode ${periode}`, m + 5, y + 11)
     y += 17
   } else if (formatId === 'wardah' || formatId === 'bintang-madani') {
     doc.setFont(font, 'bold'); doc.setFontSize(formatId === 'wardah' ? 15 : 13.5); doc.setTextColor(25, 25, 25)
@@ -730,7 +720,7 @@ export function buatPdfPos(pos, {
     gambarHalamanRekap(doc, daftar, {
       ...opsi,
       judulAtas: fmt.id === 'ahmada' ? `DAFTAR BUKTI BEBAN USAHA — ${pos.nama.toUpperCase()}` : `REKAP ${pos.nama.toUpperCase()}`,
-      subjudul: `${identitas.namaPt || ''} · ${daftar.length} tanggal terpilih`.replace(/^ · /, ''),
+      subjudul: `${daftar.length} tanggal terpilih`,
     })
   } else {
     daftar.forEach((item, idx) => {
