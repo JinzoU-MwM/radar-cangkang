@@ -528,7 +528,7 @@ function gambarHalamanTransaksi(doc, item, {
     doc.setFillColor(...(footerGelap ? utamaRgb : mono ? [242, 242, 242] : tintRgb))
     doc.rect(m, y, cw, rowH, garisHorizSaja ? 'F' : 'FD')
     doc.setFont(font, 'bold'); doc.setTextColor(...(footerGelap ? [255, 255, 255] : [25, 25, 25]))
-    doc.text(jenis === 'slip-gaji' ? 'Total Penghasilan' : 'Total Pengeluaran', m + cw - 46, y + rowH * 0.68, { align: 'right' })
+    doc.text(jenis === 'slip-gaji' ? 'Total Penghasilan' : 'Total Pengeluaran', m + 2, y + rowH * 0.68)
     doc.text(rp(item.nominal), pw - m - 2, y + rowH * 0.68, { align: 'right' })
     y += rowH + 6
 
@@ -685,7 +685,7 @@ function gambarHalamanRekap(doc, items, {
       doc.setFillColor(...campurPutih(utamaRgb, 0.88)); doc.setDrawColor(...utamaRgb); doc.setLineWidth(0.35)
       doc.rect(m, y, cw, 8, 'FD')
       doc.setFont(font, 'bold'); doc.setFontSize(9); doc.setTextColor(25, 25, 25)
-      doc.text(`TOTAL (${items.length} transaksi)`, m + cw - 40, y + 5.4, { align: 'right' })
+      doc.text(`TOTAL (${items.length} transaksi)`, m + 2, y + 5.4)
       doc.text(rp(total), pw - m - 2, y + 5.4, { align: 'right' })
       y += 11
       doc.setFont(font, 'italic'); doc.setFontSize(8.5); doc.setTextColor(40, 40, 40)
