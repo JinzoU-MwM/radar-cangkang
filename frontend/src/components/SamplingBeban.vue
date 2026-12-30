@@ -49,6 +49,10 @@ const warnaKop = ref(null) // { utama, warna2, gayaKop }
 const warnaManual = ref('#0f5c35')
 const formatId = ref(FORMAT_BEBAN[0].id)
 const pemakaian = ref(muatPemakaianFormat())
+const pratinjauFmt = ref(null) // objek format dari FORMAT_BEBAN
+const pratinjauJenis = ref('reimbursement') // 'reimbursement' | 'slip-gaji'
+const pratinjauImg = ref('')
+const pratinjauSibuk = ref(false)
 const ptManual = ref('')
 const kapManual = ref(DAFTAR_KAP[0])
 const filterKapDaftar = ref('semua')
@@ -71,6 +75,67 @@ function tambahCatatManual() {
   pemakaian.value = catatPemakaianFormat(pemakaian.value, formatId.value, pt, kapManual.value)
   simpanPemakaianFormat(pemakaian.value)
   ptManual.value = ''
+}
+
+async function muatGambarPratinjau() {
+  const f = pratinjauFmt.value
+  if (!f) return
+  pratinjauSibuk.value = true
+  pratinjauImg.value = ''
+  try {
+    const posAktif = posList.value.find(p => p.jenis === pratinjauJenis.value && p.terpilih.length) || posList.value.find(p => p.jenis !== 'lewati' && p.terpilih.length)
+    const itemsContoh = posAktif?.terpilih?.slice(0, 3) || [
+      { id: 'ex1', tgl: '08/01/2025', noJurnal: '1004', ket: pratinjauJenis.value === 'slip-gaji' ? 'Gaji Pokok' : 'Biaya Operasional Kantor', nominal: 19_759_000, metode: 'transfer' },
+      { id: 'ex2', tgl: '31/01/2025', noJurnal: '1021', ket: 'Perlengkapan & Konsumsi', nominal: 11_540_000, metode: 'transfer' },
+    ]
+    const posContoh = {
+      nama: posAktif?.nama || (pratinjauJenis.value === 'slip-gaji' ? 'Beban Gaji dan Tunjangan' : 'Beban Operasional'),
+      jenis: pratinjauJenis.value,
+      terpilih: itemsContoh,
+    }
+    const warnaUtama = (ikutWarnaKop.value && warnaKop.value?.utama) ? warnaKop.value.utama : f.warna
+    const warnaSekunder = (ikutWarnaKop.value && warnaKop.value?.warna2) ? warnaKop.value.warna2 : f.warna2
+    const bytes = buatPdfPos(posContoh, {
+      formatId: f.id,
+      warnaUtama,
+      warnaSekunder,
+      kop: kop.value,
+      footer: footer.value,
+      identitas: {
+        ...identitas,
+        namaPt: identitas.namaPt || f.ptContoh,
+        pemohon: identitas.pemohon || 'Amalia',
+        direktur: identitas.direktur || 'Direktur Utama',
+      },
+      items: itemsContoh,
+    })
+    const pdfjs = await import('pdfjs-dist')
+    pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default
+    const doc = await pdfjs.getDocument({ data: bytes }).promise
+    const page = await doc.getPage(1)
+    const vp = page.getViewport({ scale: 1.3 })
+    const c = document.createElement('canvas')
+    c.width = vp.width; c.height = vp.height
+    await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise
+    pratinjauImg.value = c.toDataURL('image/png')
+  } catch (e) {
+    err.value = `Gagal membuat pratinjau: ${e.message || e}`
+  } finally {
+    pratinjauSibuk.value = false
+  }
+}
+
+function bukaPratinjau(f) {
+  pratinjauFmt.value = f
+  muatGambarPratinjau()
+}
+function tutupPratinjau() {
+  pratinjauFmt.value = null
+  pratinjauImg.value = ''
+}
+function pakaiFormatPratinjau() {
+  if (pratinjauFmt.value) formatId.value = pratinjauFmt.value.id
+  tutupPratinjau()
 }
 
 // Pengaturan Tahap 2
@@ -517,6 +582,7 @@ defineExpose({
               {{ p.pt }} <small>({{ p.kap.replace(/^KAP\s+/i, '') }})</small>
               <button type="button" class="x-pt" title="Hapus catatan" @click="hapusCatatFormat(f.id, p.pt, p.kap)">×</button>
             </span>
+            <button type="button" class="btn kecil-btn btn-preview" @click="bukaPratinjau(f)">Pratinjau</button>
           </div>
         </div>
       </div>
@@ -761,6 +827,34 @@ defineExpose({
         </button>
       </div>
     </section>
+
+    <!-- Popup Pratinjau Format Ringkas -->
+    <div v-if="pratinjauFmt" class="modal-bg" role="dialog" aria-modal="true" @click.self="tutupPratinjau" @keydown.esc="tutupPratinjau">
+      <div class="modal-box">
+        <div class="modal-hdr">
+          <div>
+            <b>{{ pratinjauFmt.no }}. {{ pratinjauFmt.nama }}</b>
+            <span class="kap-tag" style="margin-left:6px">{{ pratinjauFmt.kapAcuan }}</span>
+          </div>
+          <button type="button" class="btn kecil-btn" @click="tutupPratinjau" aria-label="Tutup">×</button>
+        </div>
+        <div class="modal-sub">
+          <div class="pil-grup">
+            <button type="button" :class="{ on: pratinjauJenis === 'reimbursement' }" @click="pratinjauJenis = 'reimbursement'; muatGambarPratinjau()">Reimbursement</button>
+            <button type="button" :class="{ on: pratinjauJenis === 'slip-gaji' }" @click="pratinjauJenis = 'slip-gaji'; muatGambarPratinjau()">Slip Gaji</button>
+          </div>
+          <span class="kecil">{{ pratinjauFmt.ringkas }}</span>
+        </div>
+        <div class="modal-isi">
+          <p v-if="pratinjauSibuk" class="kecil">Menyiapkan pratinjau…</p>
+          <img v-else-if="pratinjauImg" :src="pratinjauImg" :alt="'Pratinjau ' + pratinjauFmt.nama">
+        </div>
+        <div class="modal-ftr">
+          <button type="button" class="btn utama kecil-btn" @click="pakaiFormatPratinjau">Pakai format ini</button>
+          <button type="button" class="btn kecil-btn" @click="tutupPratinjau">Tutup</button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -840,4 +934,12 @@ defineExpose({
 .w-sm{width:64px}
 .w-md{width:110px}
 .list-warn{margin:0;padding-left:18px;font-size:13px;color:var(--warn)}
+.btn-preview{margin-left:auto}
+.modal-bg{position:fixed;inset:0;background:rgb(7 20 15 / .5);display:grid;place-items:center;padding:16px;z-index:1000}
+.modal-box{width:min(460px,94vw);max-height:86vh;display:grid;grid-template-rows:auto auto 1fr auto;gap:8px;background:var(--sheet);border:1px solid var(--rule);border-radius:4px;padding:12px;box-shadow:0 24px 64px rgb(7 20 15 / .3)}
+.modal-hdr{display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid var(--rule);padding-bottom:6px}
+.modal-sub{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.modal-isi{overflow:auto;border:1px solid var(--rule-2);background:var(--sheet-2);padding:6px;display:grid;place-items:center}
+.modal-isi img{width:100%;height:auto;display:block;border:1px solid var(--rule)}
+.modal-ftr{display:flex;justify-content:flex-end;gap:6px}
 </style>
