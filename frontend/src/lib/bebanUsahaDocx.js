@@ -206,7 +206,7 @@ function halamanTransaksiXml(item, {
       { hdr: true, cells: [{ text: 'No', align: 'center', b: true, color: hdrFg, shd: hdrBg, font }, { text: 'Penghasilan', b: true, color: hdrFg, shd: hdrBg, font }, { text: 'Jumlah (Rp)', align: 'right', b: true, color: hdrFg, shd: hdrBg, font }] },
       { cells: [{ text: '1', align: 'center', font }, { text: 'Gaji Pokok', font }, { text: rp(item.nominal), align: 'right', font }] },
       { cells: [{ text: '2', align: 'center', font }, { text: 'Lembur & Tunjangan', font }, { text: 'Rp -', align: 'right', font }] },
-      { cells: [{ text: 'Total Penghasilan', span: 2, align: 'right', b: true, shd: tintHex, font }, { text: rp(item.nominal), align: 'right', b: true, shd: tintHex, font }] },
+      { cells: [{ text: 'Total Penghasilan', span: 2, align: 'left', b: true, shd: tintHex, font }, { text: rp(item.nominal), align: 'right', b: true, shd: tintHex, font }] },
     ], { lebar: [900, 6200, 2500] }))
     if (formatId === 'bina-insani' || formatId === 'fadilah') {
       out.push(p(r('B. Rincian Potongan', { b: true, sz: 19, color: utamaHex, font }), { before: 120, after: 40 }))
@@ -224,7 +224,7 @@ function halamanTransaksiXml(item, {
     out.push(tabelXml([
       { hdr: true, cells: [{ text: 'No', align: 'center', b: true, color: hdrFg, shd: hdrBg, font }, { text: 'Tanggal', b: true, color: hdrFg, shd: hdrBg, font }, { text: 'Uraian Pengeluaran', b: true, color: hdrFg, shd: hdrBg, font }, { text: 'Jumlah (Rp)', align: 'right', b: true, color: hdrFg, shd: hdrBg, font }] },
       ...rincian.map(x => ({ cells: [{ text: x.no, align: 'center', font }, { text: x.tgl, font }, { text: x.ket, font }, { text: rp(x.nominal), align: 'right', font }] })),
-      { cells: [{ text: 'Total Pengeluaran', span: 3, align: 'right', b: true, shd: tintHex, font }, { text: rp(item.nominal), align: 'right', b: true, shd: tintHex, font }] },
+      { cells: [{ text: 'Total Pengeluaran', span: 3, align: 'left', b: true, shd: tintHex, font }, { text: rp(item.nominal), align: 'right', b: true, shd: tintHex, font }] },
     ], { lebar: [700, 1900, 4600, 2400] }))
   }
 
@@ -283,7 +283,7 @@ function halamanRekapXml(items, {
   }))
   const totRow = {
     cells: [
-      { text: `TOTAL (${items.length} transaksi)`, span: isAhmada ? 3 : 4, align: 'right', b: true, shd: tintHex, font },
+      { text: `TOTAL (${items.length} transaksi)`, span: isAhmada ? 3 : 4, align: 'left', b: true, shd: tintHex, font },
       { text: rp(total), align: 'right', b: true, shd: tintHex, font },
     ],
   }
