@@ -250,6 +250,23 @@ const rekonsiliasi = computed(() => susunRekonsiliasi(akunMentah.value, lrGabung
 const peringatan = computed(() => validasiBeban({ posList: posList.value, rekonsiliasi: rekonsiliasi.value, identitas }))
 const bentrokAktif = computed(() => cekBentrokKap(pemakaian.value, formatId.value, identitas.kapTujuan, identitas.namaPt))
 
+// Ringkasan pembanding Rekening Koran / Kas-Bank sebelum diunduh (hanya pos aktif yang akan dicetak).
+const ringkasPembanding = computed(() => {
+  const rows = []
+  let nTransfer = 0, totTransfer = 0, nTunai = 0, totTunai = 0, nBelum = 0, totBelum = 0
+  for (const p of posList.value) {
+    if (p.jenis === 'lewati') continue
+    const daftar = modeCakupan.value === '100' ? p.semua : p.terpilih
+    for (const it of daftar) {
+      rows.push({ pos: p.nama, id: it.id, tgl: it.tgl, ket: it.ket, nominal: it.nominal, metode: it.metode })
+      if (it.metode === 'transfer') { nTransfer++; totTransfer += it.nominal }
+      else if (it.metode === 'tunai') { nTunai++; totTunai += it.nominal }
+      else { nBelum++; totBelum += it.nominal }
+    }
+  }
+  return { rows, nTransfer, totTransfer, nTunai, totTunai, nBelum, totBelum }
+})
+
 const ringkasanTab = computed(() => {
   if (!posList.value.length) return 'belum ada berkas'
   const aktif = posList.value.filter(p => p.jenis !== 'lewati')
@@ -916,6 +933,51 @@ defineExpose({
       <ul v-if="peringatan.length" class="list-warn">
         <li v-for="(w, i) in peringatan" :key="i">{{ w }}</li>
       </ul>
+
+      <!-- Ringkasan hasil pembanding Rekening Koran / Kas-Bank sebelum diunduh -->
+      <div v-if="ringkasPembanding.rows.length" class="box-pembanding">
+        <div class="baris-aksi">
+          <b>Hasil Pembanding Pembayaran ({{ ringkasPembanding.rows.length }} transaksi cetak):</b>
+          <span class="status ok">Transfer Bank (di RK/Bank): {{ ringkasPembanding.nTransfer }} · {{ rupiah(ringkasPembanding.totTransfer) }}</span>
+          <span class="status warn">Tunai / Cash (tidak di RK): {{ ringkasPembanding.nTunai }} · {{ rupiah(ringkasPembanding.totTunai) }}</span>
+          <span v-if="ringkasPembanding.nBelum" class="chip">Belum dicek: {{ ringkasPembanding.nBelum }} · {{ rupiah(ringkasPembanding.totBelum) }}</span>
+        </div>
+        <details class="blok-daftar-pt" style="border-top:0;padding-top:4px">
+          <summary class="sub-hdr">
+            <b>Lihat rincian hasil pembanding sebelum unduh</b>
+            <span class="kecil">klik untuk buka / ubah metode</span>
+          </summary>
+          <div class="isi-daftar-pt tabel-wrap">
+            <table class="tbl">
+              <thead>
+                <tr>
+                  <th>Pos</th>
+                  <th>Tanggal</th>
+                  <th>Uraian</th>
+                  <th class="num">Nominal (Rp)</th>
+                  <th>Hasil Pembanding</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="r in ringkasPembanding.rows" :key="r.pos + '|' + r.id">
+                  <td>{{ r.pos }}</td>
+                  <td>{{ r.tgl }}</td>
+                  <td>{{ r.ket }}</td>
+                  <td class="num">{{ rupiah(r.nominal) }}</td>
+                  <td>
+                    <select class="sel-metode" :value="r.metode" @change="e => metodeEdit[r.id] = e.target.value" aria-label="Hasil pembanding pembayaran">
+                      <option value="">Belum dicek</option>
+                      <option value="transfer">Transfer Bank (di RK)</option>
+                      <option value="tunai">Tunai / Cash</option>
+                    </select>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </details>
+      </div>
+
       <p class="kecil">
         Berisi Excel Daftar Beban (100%, 3 sheet) + subfolder per pos dengan PDF{{ sertakanWord ? ' & Word (.docx)' : '' }} sesuai pilihan cakupan
         (<b>{{ modeCakupan === '55' ? '>55%' : modeCakupan === '100' ? 'Semua 100%' : '>55% & 100%' }}</b>)
@@ -1059,6 +1121,7 @@ defineExpose({
 .w-sm{width:64px}
 .w-md{width:110px}
 .list-warn{margin:0;padding-left:18px;font-size:13px;color:var(--warn)}
+.box-pembanding{display:grid;gap:6px;padding:10px;border:1px solid var(--rule);background:var(--sheet-2);border-radius:3px}
 .btn-preview{margin-left:auto}
 .modal-bg{position:fixed;inset:0;background:rgb(7 20 15 / .5);display:grid;place-items:center;padding:16px;z-index:1000}
 .modal-box{width:min(460px,94vw);max-height:86vh;display:grid;grid-template-rows:auto auto 1fr auto;gap:8px;background:var(--sheet);border:1px solid var(--rule);border-radius:4px;padding:12px;box-shadow:0 24px 64px rgb(7 20 15 / .3)}
