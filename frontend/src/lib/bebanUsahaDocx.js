@@ -364,7 +364,7 @@ export function buatDocxPos(pos, {
   const utamaHex = hex6(warnaUtama || fmt.warna)
   const warna2Hex = hex6(warnaSekunder || fmt.warna2)
   const tintHex = hex6(rgbKeHex(campurPutih(utamaRgb, 0.9)))
-  const font = fmt.font === 'times' ? 'Times New Roman' : 'Calibri'
+  const font = fmt.fontWord || (fmt.font === 'times' ? 'Times New Roman' : 'Calibri')
   const kodePt = (identitas.namaPt || 'PT').replace(/^PT\.?\s+/i, '').split(/\s+/).map(w => w[0] || '').join('').slice(0, 4) || 'PT'
   const kopRid = kop?.dataUrl && dataUrlKeBytes(kop.dataUrl) ? 'rIdKop' : ''
   const footerRid = footer?.dataUrl && dataUrlKeBytes(footer.dataUrl) ? 'rIdFoot' : ''
@@ -385,9 +385,9 @@ export function buatDocxPos(pos, {
     jabDirektur: identitas.jabDirektur || 'Direktur Utama',
     kodePt,
     kopRid,
-    kopDim: dimensiEmu(kop, 17, 3.0),
+    kopDim: dimensiEmu(kop, kop?.dariHalaman ? 18.6 : 17.5, 4.0),
     footerRid,
-    footerDim: dimensiEmu(footer, 17, 2.0),
+    footerDim: dimensiEmu(footer, footer?.dariHalaman ? 18.6 : 17.5, 2.5),
   }
 
   let bodyXml = ''
@@ -409,7 +409,7 @@ export function buatDocxSisa(pos, { items, formatId = 'bina-insani', warnaUtama,
   const utamaRgb = hexKeRgb(warnaUtama || fmt.warna)
   const utamaHex = hex6(warnaUtama || fmt.warna)
   const tintHex = hex6(rgbKeHex(campurPutih(utamaRgb, 0.9)))
-  const font = fmt.font === 'times' ? 'Times New Roman' : 'Calibri'
+  const font = fmt.fontWord || (fmt.font === 'times' ? 'Times New Roman' : 'Calibri')
   const kopRid = kop?.dataUrl && dataUrlKeBytes(kop.dataUrl) ? 'rIdKop' : ''
   const footerRid = footer?.dataUrl && dataUrlKeBytes(footer.dataUrl) ? 'rIdFoot' : ''
   const bodyXml = halamanRekapXml(items || [], {
@@ -430,9 +430,9 @@ export function buatDocxSisa(pos, { items, formatId = 'bina-insani', warnaUtama,
     jabDirektur: identitas.jabDirektur || 'Direktur Utama',
     kodePt: 'SISA',
     kopRid,
-    kopDim: dimensiEmu(kop, 17, 3.0),
+    kopDim: dimensiEmu(kop, kop?.dariHalaman ? 18.6 : 17.5, 4.0),
     footerRid,
-    footerDim: dimensiEmu(footer, 17, 2.0),
+    footerDim: dimensiEmu(footer, footer?.dariHalaman ? 18.6 : 17.5, 2.5),
   })
   return kemasDocx(bodyXml, { kop, footer })
 }
