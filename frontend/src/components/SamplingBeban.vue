@@ -250,7 +250,23 @@ const rekonsiliasi = computed(() => susunRekonsiliasi(akunMentah.value, lrGabung
 const peringatan = computed(() => validasiBeban({ posList: posList.value, rekonsiliasi: rekonsiliasi.value, identitas }))
 const bentrokAktif = computed(() => cekBentrokKap(pemakaian.value, formatId.value, identitas.kapTujuan, identitas.namaPt))
 
-// Ringkasan pembanding Rekening Koran / Kas-Bank sebelum diunduh (hanya pos aktif yang akan dicetak).
+// Ringkasan pembanding Rekening Koran / Kas-Bank per pos (100%) untuk tabel rekonsiliasi Tahap 1.
+const pembandingPerPos = computed(() => {
+  const m = {}
+  let totTransfer = 0, totTunai = 0
+  for (const p of posList.value) {
+    let transfer = 0, tunai = 0
+    for (const it of p.semua) {
+      if (it.metode === 'transfer') transfer += it.nominal
+      else if (it.metode === 'tunai') tunai += it.nominal
+    }
+    m[p.nama] = { transfer, tunai }
+    totTransfer += transfer; totTunai += tunai
+  }
+  return { per: m, totTransfer, totTunai }
+})
+
+// Ringkasan pembanding Rekening Koran / Kas-Bank (hanya pos aktif yang akan dicetak).
 const ringkasPembanding = computed(() => {
   const rows = []
   let nTransfer = 0, totTransfer = 0, nTunai = 0, totTunai = 0, nBelum = 0, totBelum = 0
@@ -641,18 +657,17 @@ defineExpose({
       <p v-if="err" class="galat">{{ err }}</p>
 
       <div class="grid-form">
-        <label>Nama PT <span class="wajib">*</span> <input v-model="identitas.namaPt" :class="{ kosong: !identitas.namaPt.trim() }" placeholder="mis. PT Bina Insani Tour"></label>
-        <label>KAP Tujuan
+        <label><span>Nama PT <span class="wajib">*</span></span><input v-model="identitas.namaPt" :class="{ kosong: !identitas.namaPt.trim() }" placeholder="mis. PT Bina Insani Tour"></label>
+        <label><span>KAP Tujuan</span>
           <select v-model="identitas.kapTujuan">
             <option v-for="k in DAFTAR_KAP" :key="k" :value="k">{{ k }}</option>
           </select>
         </label>
-        <label>Kota (tanggal surat) <input v-model="identitas.kota" placeholder="Jakarta"></label>
-        <label>Alamat PT (opsional) <input v-model="identitas.alamatPt" placeholder="Alamat di kop jika tanpa gambar"></label>
-        <label>Nama Pemohon <span class="wajib">*</span> <input v-model="identitas.pemohon" :class="{ kosong: !identitas.pemohon.trim() }" placeholder="Wajib diisi, mis. Amalia"></label>
-        <label>Jabatan Pemohon <input v-model="identitas.jabPemohon" placeholder="Staf Admin"></label>
-        <label>Nama Direktur / Penyetuju <span class="wajib">*</span> <input v-model="identitas.direktur" :class="{ kosong: !identitas.direktur.trim() }" placeholder="Wajib diisi, mis. Yos Meilano"></label>
-        <label>Jabatan Penyetuju <input v-model="identitas.jabDirektur" placeholder="Direktur Utama"></label>
+        <label><span>Kota (tanggal surat)</span><input v-model="identitas.kota" placeholder="Jakarta"></label>
+        <label><span>Nama Pemohon <span class="wajib">*</span></span><input v-model="identitas.pemohon" :class="{ kosong: !identitas.pemohon.trim() }" placeholder="Wajib diisi, mis. Amalia"></label>
+        <label><span>Jabatan Pemohon</span><input v-model="identitas.jabPemohon" placeholder="Staf Admin"></label>
+        <label><span>Nama Direktur / Penyetuju <span class="wajib">*</span></span><input v-model="identitas.direktur" :class="{ kosong: !identitas.direktur.trim() }" placeholder="Wajib diisi, mis. Yos Meilano"></label>
+        <label><span>Jabatan Penyetuju</span><input v-model="identitas.jabDirektur" placeholder="Direktur Utama"></label>
       </div>
 
       <div class="kop-baris">
@@ -775,6 +790,8 @@ defineExpose({
               <th>Pos Beban Usaha</th>
               <th class="num">Laporan Keuangan (Rp)</th>
               <th class="num">Buku Besar (Rp)</th>
+              <th class="num">Transfer (RK)</th>
+              <th class="num">Tunai (Cash)</th>
               <th class="num">Selisih</th>
               <th>Status</th>
             </tr>
@@ -792,6 +809,8 @@ defineExpose({
                 >
               </td>
               <td class="num">{{ rupiah(r.bukuBesar) }}</td>
+              <td class="num">{{ rupiah(pembandingPerPos.per[r.nama]?.transfer || 0) }}</td>
+              <td class="num">{{ rupiah(pembandingPerPos.per[r.nama]?.tunai || 0) }}</td>
               <td class="num">{{ rupiah(r.selisih) }}</td>
               <td><span class="status" :class="r.selisih === 0 ? 'ok' : 'warn'">{{ r.status }}</span></td>
             </tr>
@@ -801,11 +820,57 @@ defineExpose({
               <th colspan="2">Total Beban Usaha</th>
               <th class="num">{{ rupiah(rekonsiliasi.totalLapkeu) }}</th>
               <th class="num">{{ rupiah(rekonsiliasi.totalBukuBesar) }}</th>
+              <th class="num">{{ rupiah(pembandingPerPos.totTransfer) }}</th>
+              <th class="num">{{ rupiah(pembandingPerPos.totTunai) }}</th>
               <th class="num">{{ rupiah(rekonsiliasi.totalSelisih) }}</th>
               <th><span class="status" :class="rekonsiliasi.totalSelisih === 0 ? 'ok' : 'warn'">{{ rekonsiliasi.totalSelisih === 0 ? 'SESUAI' : 'SELISIH' }}</span></th>
             </tr>
           </tfoot>
         </table>
+      </div>
+
+      <!-- Ringkasan hasil pembanding Rekening Koran / Kas-Bank -->
+      <div v-if="ringkasPembanding.rows.length" class="box-pembanding">
+        <div class="baris-aksi">
+          <b>Hasil Pembanding Pembayaran ({{ ringkasPembanding.rows.length }} transaksi cetak):</b>
+          <span class="status ok">Transfer Bank (di RK/Bank): {{ ringkasPembanding.nTransfer }} · {{ rupiah(ringkasPembanding.totTransfer) }}</span>
+          <span class="status warn">Tunai / Cash (tidak di RK): {{ ringkasPembanding.nTunai }} · {{ rupiah(ringkasPembanding.totTunai) }}</span>
+          <span v-if="ringkasPembanding.nBelum" class="chip">Belum dicek: {{ ringkasPembanding.nBelum }} · {{ rupiah(ringkasPembanding.totBelum) }}</span>
+        </div>
+        <details class="blok-daftar-pt" style="border-top:0;padding-top:4px">
+          <summary class="sub-hdr">
+            <b>Lihat rincian hasil pembanding per transaksi</b>
+            <span class="kecil">klik untuk buka / ubah metode</span>
+          </summary>
+          <div class="isi-daftar-pt tabel-wrap">
+            <table class="tbl">
+              <thead>
+                <tr>
+                  <th>Pos</th>
+                  <th>Tanggal</th>
+                  <th>Uraian</th>
+                  <th class="num">Nominal (Rp)</th>
+                  <th>Hasil Pembanding</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="r in ringkasPembanding.rows" :key="r.pos + '|' + r.id">
+                  <td>{{ r.pos }}</td>
+                  <td>{{ r.tgl }}</td>
+                  <td>{{ r.ket }}</td>
+                  <td class="num">{{ rupiah(r.nominal) }}</td>
+                  <td>
+                    <select class="sel-metode" :value="r.metode" @change="e => metodeEdit[r.id] = e.target.value" aria-label="Hasil pembanding pembayaran">
+                      <option value="">Belum dicek</option>
+                      <option value="transfer">Transfer Bank (di RK)</option>
+                      <option value="tunai">Tunai / Cash</option>
+                    </select>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </details>
       </div>
 
       <div class="kontrol-t2">
@@ -933,50 +998,6 @@ defineExpose({
       <ul v-if="peringatan.length" class="list-warn">
         <li v-for="(w, i) in peringatan" :key="i">{{ w }}</li>
       </ul>
-
-      <!-- Ringkasan hasil pembanding Rekening Koran / Kas-Bank sebelum diunduh -->
-      <div v-if="ringkasPembanding.rows.length" class="box-pembanding">
-        <div class="baris-aksi">
-          <b>Hasil Pembanding Pembayaran ({{ ringkasPembanding.rows.length }} transaksi cetak):</b>
-          <span class="status ok">Transfer Bank (di RK/Bank): {{ ringkasPembanding.nTransfer }} · {{ rupiah(ringkasPembanding.totTransfer) }}</span>
-          <span class="status warn">Tunai / Cash (tidak di RK): {{ ringkasPembanding.nTunai }} · {{ rupiah(ringkasPembanding.totTunai) }}</span>
-          <span v-if="ringkasPembanding.nBelum" class="chip">Belum dicek: {{ ringkasPembanding.nBelum }} · {{ rupiah(ringkasPembanding.totBelum) }}</span>
-        </div>
-        <details class="blok-daftar-pt" style="border-top:0;padding-top:4px">
-          <summary class="sub-hdr">
-            <b>Lihat rincian hasil pembanding sebelum unduh</b>
-            <span class="kecil">klik untuk buka / ubah metode</span>
-          </summary>
-          <div class="isi-daftar-pt tabel-wrap">
-            <table class="tbl">
-              <thead>
-                <tr>
-                  <th>Pos</th>
-                  <th>Tanggal</th>
-                  <th>Uraian</th>
-                  <th class="num">Nominal (Rp)</th>
-                  <th>Hasil Pembanding</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="r in ringkasPembanding.rows" :key="r.pos + '|' + r.id">
-                  <td>{{ r.pos }}</td>
-                  <td>{{ r.tgl }}</td>
-                  <td>{{ r.ket }}</td>
-                  <td class="num">{{ rupiah(r.nominal) }}</td>
-                  <td>
-                    <select class="sel-metode" :value="r.metode" @change="e => metodeEdit[r.id] = e.target.value" aria-label="Hasil pembanding pembayaran">
-                      <option value="">Belum dicek</option>
-                      <option value="transfer">Transfer Bank (di RK)</option>
-                      <option value="tunai">Tunai / Cash</option>
-                    </select>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </details>
-      </div>
 
       <p class="kecil">
         Berisi Excel Daftar Beban (100%, 3 sheet) + subfolder per pos dengan PDF{{ sertakanWord ? ' & Word (.docx)' : '' }} sesuai pilihan cakupan
