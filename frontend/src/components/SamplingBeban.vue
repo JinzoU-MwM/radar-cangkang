@@ -12,6 +12,7 @@ import {
   cekBentrokKap, pilihFormatBelumDipakai, validasiBeban, rupiah,
 } from '../lib/bebanUsaha.js'
 import { bacaGambarKop, ekstrakWarnaKop, buatPdfPos, buatPdfSisa, kemasZipBeban } from '../lib/bebanUsahaPdf.js'
+import { buatDocxPos, buatDocxSisa } from '../lib/bebanUsahaDocx.js'
 import { bacaSheetExcel } from '../lib/bacaBerkas.js'
 
 const props = defineProps({
@@ -76,6 +77,7 @@ const modeCakupan = ref('55') // '55' | '100' | 'keduanya'
 const targetPersen = ref(55)
 const gabungTgl = ref(true)
 const sertakanSisa = ref(false)
+const sertakanWord = ref(true)
 const jenisPerPos = reactive({}) // { [namaPos]: jenisId }
 const manualPerPos = reactive({}) // { [namaPos]: { [itemId]: boolean } }
 const ketEdit = reactive({}) // { [itemId]: string }
@@ -327,16 +329,50 @@ function opsiPdf() {
   }
 }
 
-function namaFilePos(p, akhiran = '') {
+function namaFilePos(p, akhiran = '', ekst = 'pdf') {
   const dasar = p.jenis === 'slip-gaji' ? 'Rekap Gaji Karyawan' : `Rekap ${p.nama.replace(/^Beban\s+/i, '')}`
-  return `${dasar}${akhiran}.pdf`
+  return `${dasar}${akhiran}.${ekst}`
 }
 
 function unduhPdfPos(p, versi = '55') {
   const daftar = versi === '100' ? p.semua : p.terpilih
   if (!daftar.length) return
   const bytes = buatPdfPos(p, { ...opsiPdf(), items: daftar })
-  unduhBlob(bytes, namaFilePos(p, versi === '100' ? ' (100%)' : ''), 'application/pdf')
+  unduhBlob(bytes, namaFilePos(p, versi === '100' ? ' (100%)' : '', 'pdf'), 'application/pdf')
+}
+
+function unduhWordPos(p, versi = '55') {
+  const daftar = versi === '100' ? p.semua : p.terpilih
+  if (!daftar.length) return
+  const bytes = buatDocxPos(p, { ...opsiPdf(), items: daftar })
+  unduhBlob(bytes, namaFilePos(p, versi === '100' ? ' (100%)' : '', 'docx'), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+}
+
+function kumpulkanDokumenPos({ pakaiPdf = true, pakaiWord = true } = {}) {
+  const berkas = []
+  const lampiran = []
+  const oPdf = opsiPdf()
+  for (const p of posList.value) {
+    const folder = `${p.idx}. ${p.nama.replace(/^Beban\s+/i, '').replace(/[\\/:*?"<>|]+/g, ' ').trim()}`
+    for (const l of (lampiranPos[p.nama] || [])) {
+      lampiran.push({ path: `${folder}/${l.nama}`, data: l.data })
+    }
+    if (p.jenis === 'lewati') continue
+    if ((modeCakupan.value === '55' || modeCakupan.value === 'keduanya') && p.terpilih.length) {
+      if (pakaiPdf) berkas.push({ path: `${folder}/${namaFilePos(p, '', 'pdf')}`, data: buatPdfPos(p, { ...oPdf, items: p.terpilih }) })
+      if (pakaiWord) berkas.push({ path: `${folder}/${namaFilePos(p, '', 'docx')}`, data: buatDocxPos(p, { ...oPdf, items: p.terpilih }) })
+      if (sertakanSisa.value && p.sisa.length) {
+        if (pakaiPdf) berkas.push({ path: `${folder}/${namaFilePos(p, ' Sisa', 'pdf')}`, data: buatPdfSisa(p, { ...oPdf, items: p.sisa }) })
+        if (pakaiWord) berkas.push({ path: `${folder}/${namaFilePos(p, ' Sisa', 'docx')}`, data: buatDocxSisa(p, { ...oPdf, items: p.sisa }) })
+      }
+    }
+    if ((modeCakupan.value === '100' || modeCakupan.value === 'keduanya') && p.semua.length) {
+      const akh = modeCakupan.value === 'keduanya' ? ' (100%)' : ''
+      if (pakaiPdf) berkas.push({ path: `${folder}/${namaFilePos(p, akh, 'pdf')}`, data: buatPdfPos(p, { ...oPdf, items: p.semua }) })
+      if (pakaiWord) berkas.push({ path: `${folder}/${namaFilePos(p, akh, 'docx')}`, data: buatDocxPos(p, { ...oPdf, items: p.semua }) })
+    }
+  }
+  return { berkas, lampiran }
 }
 
 function buatZipBytes() {
@@ -348,27 +384,21 @@ function buatZipBytes() {
     rekonsiliasi: rekonsiliasi.value,
     posList: posList.value,
   })
-  const berkasPdf = []
-  const lampiran = []
-  const oPdf = opsiPdf()
-  for (const p of posList.value) {
-    const folder = `${p.idx}. ${p.nama.replace(/^Beban\s+/i, '').replace(/[\\/:*?"<>|]+/g, ' ').trim()}`
-    for (const l of (lampiranPos[p.nama] || [])) {
-      lampiran.push({ path: `${folder}/${l.nama}`, data: l.data })
-    }
-    if (p.jenis === 'lewati') continue
-    if ((modeCakupan.value === '55' || modeCakupan.value === 'keduanya') && p.terpilih.length) {
-      berkasPdf.push({ path: `${folder}/${namaFilePos(p)}`, data: buatPdfPos(p, { ...oPdf, items: p.terpilih }) })
-      if (sertakanSisa.value && p.sisa.length) {
-        berkasPdf.push({ path: `${folder}/${namaFilePos(p, ' Sisa')}`, data: buatPdfSisa(p, { ...oPdf, items: p.sisa }) })
-      }
-    }
-    if ((modeCakupan.value === '100' || modeCakupan.value === 'keduanya') && p.semua.length) {
-      const akh = modeCakupan.value === 'keduanya' ? ' (100%)' : ''
-      berkasPdf.push({ path: `${folder}/${namaFilePos(p, akh)}`, data: buatPdfPos(p, { ...oPdf, items: p.semua }) })
-    }
+  const { berkas, lampiran } = kumpulkanDokumenPos({ pakaiPdf: true, pakaiWord: sertakanWord.value })
+  return kemasZipBeban({ namaPt: identitas.namaPt, excelBytes, berkasPdf: berkas, lampiran })
+}
+
+function unduhWordSaja() {
+  err.value = ''
+  try {
+    const { berkas } = kumpulkanDokumenPos({ pakaiPdf: false, pakaiWord: true })
+    if (!berkas.length) throw new Error('Belum ada pos aktif untuk dicetak ke Word.')
+    const bytes = kemasZipBeban({ namaPt: identitas.namaPt, excelBytes: null, berkasPdf: berkas, lampiran: [] })
+    const ptAman = (identitas.namaPt || 'Beban_Usaha').replace(/[\\/:*?"<>|]+/g, ' ').trim()
+    unduhBlob(bytes, `${ptAman} - Beban Usaha (Word).zip`, 'application/zip')
+  } catch (e) {
+    err.value = e.message || String(e)
   }
-  return kemasZipBeban({ namaPt: identitas.namaPt, excelBytes, berkasPdf, lampiran })
 }
 
 function unduhZip() {
@@ -613,6 +643,9 @@ defineExpose({
               <button v-if="p.jenis !== 'lewati'" type="button" class="btn kecil-btn" @click="unduhPdfPos(p, modeCakupan === '100' ? '100' : '55')">
                 PDF
               </button>
+              <button v-if="p.jenis !== 'lewati'" type="button" class="btn kecil-btn" @click="unduhWordPos(p, modeCakupan === '100' ? '100' : '55')">
+                Word
+              </button>
               <label class="btn kecil-btn" title="Lampirkan bukti asli (PDF/gambar) ke folder pos ini di ZIP">
                 + Lampiran{{ lampiranPos[p.nama]?.length ? ` (${lampiranPos[p.nama].length})` : '' }}
                 <input type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.webp" hidden @change="e => tambahLampiranPos(p.nama, e)">
@@ -692,13 +725,17 @@ defineExpose({
         <li v-for="(w, i) in peringatan" :key="i">{{ w }}</li>
       </ul>
       <p class="kecil">
-        Berisi Excel Daftar Beban (100%, 3 sheet) + subfolder per pos dengan PDF sesuai pilihan cakupan
+        Berisi Excel Daftar Beban (100%, 3 sheet) + subfolder per pos dengan PDF{{ sertakanWord ? ' & Word (.docx)' : '' }} sesuai pilihan cakupan
         (<b>{{ modeCakupan === '55' ? '>55%' : modeCakupan === '100' ? 'Semua 100%' : '>55% & 100%' }}</b>)
         dan lampiran bukti asli yang ditambahkan. Pos Sewa &amp; Penyusutan tetap kosong bila diset Lewati.
       </p>
+      <label class="cek-inline"><input type="checkbox" v-model="sertakanWord"> Sertakan file Word (.docx) di dalam ZIP</label>
       <div class="baris-aksi">
         <button type="button" class="btn utama" :disabled="sibuk" @click="unduhZip">
           Unduh Semua Beban Usaha (ZIP)
+        </button>
+        <button type="button" class="btn" :disabled="sibuk" @click="unduhWordSaja">
+          Unduh Word Saja (.zip)
         </button>
         <button type="button" class="btn" :disabled="sibuk" @click="unduhExcel">
           Unduh Excel Saja (.xlsx)

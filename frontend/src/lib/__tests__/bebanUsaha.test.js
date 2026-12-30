@@ -17,6 +17,7 @@ import {
   validasiBeban,
 } from '../bebanUsaha.js'
 import { buatPdfPos, buatPdfSisa, kemasZipBeban } from '../bebanUsahaPdf.js'
+import { buatDocxPos, buatDocxSisa } from '../bebanUsahaDocx.js'
 
 const CONTOH_GL = `
 PT CONTOH WISATA
@@ -149,6 +150,28 @@ describe('bebanUsaha', () => {
     expect(String.fromCharCode(...sisaPdf.slice(0, 4))).toBe('%PDF')
     const zip = kemasZipBeban({ namaPt: 'PT Contoh', berkasPdf: [{ path: '1. Operasional/Rekap.pdf', data: sisaPdf }] })
     expect(unzipSync(zip)['1. Operasional/Rekap.pdf']).toBeDefined()
+  })
+
+  it('menghasilkan berkas Word (.docx) OOXML valid untuk semua 11 format dan rekap sisa', () => {
+    const pos = {
+      nama: 'Beban Gaji dan Tunjangan',
+      jenis: 'slip-gaji',
+      terpilih: [
+        { id: '1', tgl: '08/01/2025', noJurnal: '1004', ket: 'Gaji Pokok', nominal: 36_851_000 },
+        { id: '2', tgl: '28/01/2025', noJurnal: '1019', ket: 'Gaji Pokok', nominal: 31_224_000 },
+      ],
+    }
+    const identitas = { namaPt: 'PT Contoh Wisata', kota: 'Jakarta', pemohon: 'Amalia', direktur: 'Budi' }
+    for (const f of FORMAT_BEBAN) {
+      const docx = buatDocxPos(pos, { formatId: f.id, identitas })
+      const entries = unzipSync(docx)
+      expect(entries['[Content_Types].xml']).toBeDefined()
+      expect(entries['word/document.xml']).toBeDefined()
+      const xml = new TextDecoder().decode(entries['word/document.xml'])
+      expect(xml).toContain('36.851.000')
+    }
+    const sisa = buatDocxSisa(pos, { items: pos.terpilih.slice(1), formatId: 'bina-insani', identitas })
+    expect(unzipSync(sisa)['word/document.xml']).toBeDefined()
   })
 
   it('validasiBeban tidak memberi peringatan untuk pos Sewa & Penyusutan yang dilewati', () => {
