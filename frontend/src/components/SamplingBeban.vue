@@ -7,11 +7,12 @@ import { computed, reactive, ref, watch } from 'vue'
 import {
   DAFTAR_KAP, FORMAT_BEBAN, JENIS_DOKUMEN, KAMUS_ITEM,
   parseBukuBesarAccurate, parseLabaRugiAccurate, parseExcelDaftarBeban, bebanDariRekeningKoran,
-  susunRekonsiliasi, deteksiJenisPos, gabungPerTanggal, saringBeban, xlsxDaftarBeban,
+  susunRekonsiliasi, deteksiJenisPos, deteksiMetodeBayar, gabungPerTanggal, saringBeban, xlsxDaftarBeban,
   muatPemakaianFormat, simpanPemakaianFormat, catatPemakaianFormat, hapusPemakaianFormat,
   cekBentrokKap, pilihFormatBelumDipakai, validasiBeban, rupiah,
 } from '../lib/bebanUsaha.js'
 import { bacaGambarKop, ekstrakWarnaKop, buatPdfPos, buatPdfSisa, kemasZipBeban } from '../lib/bebanUsahaPdf.js'
+import { buatDocxPos, buatDocxSisa } from '../lib/bebanUsahaDocx.js'
 import { bacaSheetExcel } from '../lib/bacaBerkas.js'
 
 const props = defineProps({
@@ -24,6 +25,7 @@ const emit = defineEmits(['nama-pt', 'ringkas'])
 const sibuk = ref(false), pesan = ref(''), err = ref('')
 const sumberLabel = ref(''), tahunData = ref(String(new Date().getFullYear()))
 const akunMentah = ref([]) // [{ kode, nama, rows }]
+const metaKasBank = ref(null) // { kas: [...], bank: [...] } dari Buku Besar
 const lrPos = ref([]) // [{ nama, nominal }]
 const targetLrManual = reactive({}) // { [namaPos]: number }
 
@@ -76,9 +78,11 @@ const modeCakupan = ref('55') // '55' | '100' | 'keduanya'
 const targetPersen = ref(55)
 const gabungTgl = ref(true)
 const sertakanSisa = ref(false)
+const sertakanWord = ref(true)
 const jenisPerPos = reactive({}) // { [namaPos]: jenisId }
 const manualPerPos = reactive({}) // { [namaPos]: { [itemId]: boolean } }
 const ketEdit = reactive({}) // { [itemId]: string }
+const metodeEdit = reactive({}) // { [itemId]: '' | 'transfer' | 'tunai' }
 const rincianItem = reactive({}) // { [itemId]: [{ nama, satuan, qty, harga, total }] }
 const bukaPos = reactive({}) // { [namaPos]: boolean }
 const bukaRincian = reactive({}) // { [itemId]: boolean }
@@ -98,6 +102,7 @@ const posList = computed(() => akunMentah.value.map((a, idx) => {
   const itemsDasar = gabungPerTanggal(a.rows, { gabung: gabungTgl.value, namaPos: a.nama }).map(it => ({
     ...it,
     ket: ketEdit[it.id] ?? it.ket,
+    metode: metodeEdit[it.id] ?? deteksiMetodeBayar(it, { hasilRk: props.hasil, metaKasBank: metaKasBank.value }),
     items: rincianItem[it.id]?.length ? rincianItem[it.id] : null,
   }))
   const saring55 = saringBeban(itemsDasar, { mode: modeCakupan.value === '100' ? '100' : '55', targetPersen: targetPersen.value, manual: manualPerPos[a.nama] || {} })
@@ -182,6 +187,7 @@ async function unggahBukuBesar(ev) {
     }
     if (!res.akun.length) throw new Error('Tidak ditemukan akun Beban Usaha pada berkas ini. Pastikan format Buku Besar Rinci Accurate atau Excel Daftar Beban.')
     akunMentah.value = res.akun
+    metaKasBank.value = res.metaKasBank || null
     if (res.namaPt && !identitas.namaPt) identitas.namaPt = res.namaPt
     if (res.tahun) tahunData.value = res.tahun
     pesan.value = `Berhasil membaca ${res.akun.length} pos Beban Usaha.`
@@ -230,14 +236,16 @@ async function unggahKop(ev, jenis) {
   if (!file) return
   sibuk.value = true; err.value = ''
   try {
-    const img = await bacaGambarKop(file)
+    const res = await bacaGambarKop(file, { potongHalaman: jenis === 'kop' })
     if (jenis === 'kop') {
-      kop.value = img
-      const w = await ekstrakWarnaKop(img.dataUrl)
+      kop.value = res.kop
+      if (res.footer && !footer.value) footer.value = res.footer
+      const w = await ekstrakWarnaKop(res.kop.dataUrl)
       warnaKop.value = w
       if (w?.utama && ikutWarnaKop.value) warnaManual.value = w.utama
+      if (res.footer) pesan.value = 'Kop surat & footer otomatis dipotong dari halaman penuh.'
     } else {
-      footer.value = img
+      footer.value = res.kop
     }
   } catch (e) {
     err.value = `Gagal membaca ${jenis}: ${e.message || e}`
@@ -327,16 +335,50 @@ function opsiPdf() {
   }
 }
 
-function namaFilePos(p, akhiran = '') {
+function namaFilePos(p, akhiran = '', ekst = 'pdf') {
   const dasar = p.jenis === 'slip-gaji' ? 'Rekap Gaji Karyawan' : `Rekap ${p.nama.replace(/^Beban\s+/i, '')}`
-  return `${dasar}${akhiran}.pdf`
+  return `${dasar}${akhiran}.${ekst}`
 }
 
 function unduhPdfPos(p, versi = '55') {
   const daftar = versi === '100' ? p.semua : p.terpilih
   if (!daftar.length) return
   const bytes = buatPdfPos(p, { ...opsiPdf(), items: daftar })
-  unduhBlob(bytes, namaFilePos(p, versi === '100' ? ' (100%)' : ''), 'application/pdf')
+  unduhBlob(bytes, namaFilePos(p, versi === '100' ? ' (100%)' : '', 'pdf'), 'application/pdf')
+}
+
+function unduhWordPos(p, versi = '55') {
+  const daftar = versi === '100' ? p.semua : p.terpilih
+  if (!daftar.length) return
+  const bytes = buatDocxPos(p, { ...opsiPdf(), items: daftar })
+  unduhBlob(bytes, namaFilePos(p, versi === '100' ? ' (100%)' : '', 'docx'), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+}
+
+function kumpulkanDokumenPos({ pakaiPdf = true, pakaiWord = true } = {}) {
+  const berkas = []
+  const lampiran = []
+  const oPdf = opsiPdf()
+  for (const p of posList.value) {
+    const folder = `${p.idx}. ${p.nama.replace(/^Beban\s+/i, '').replace(/[\\/:*?"<>|]+/g, ' ').trim()}`
+    for (const l of (lampiranPos[p.nama] || [])) {
+      lampiran.push({ path: `${folder}/${l.nama}`, data: l.data })
+    }
+    if (p.jenis === 'lewati') continue
+    if ((modeCakupan.value === '55' || modeCakupan.value === 'keduanya') && p.terpilih.length) {
+      if (pakaiPdf) berkas.push({ path: `${folder}/${namaFilePos(p, '', 'pdf')}`, data: buatPdfPos(p, { ...oPdf, items: p.terpilih }) })
+      if (pakaiWord) berkas.push({ path: `${folder}/${namaFilePos(p, '', 'docx')}`, data: buatDocxPos(p, { ...oPdf, items: p.terpilih }) })
+      if (sertakanSisa.value && p.sisa.length) {
+        if (pakaiPdf) berkas.push({ path: `${folder}/${namaFilePos(p, ' Sisa', 'pdf')}`, data: buatPdfSisa(p, { ...oPdf, items: p.sisa }) })
+        if (pakaiWord) berkas.push({ path: `${folder}/${namaFilePos(p, ' Sisa', 'docx')}`, data: buatDocxSisa(p, { ...oPdf, items: p.sisa }) })
+      }
+    }
+    if ((modeCakupan.value === '100' || modeCakupan.value === 'keduanya') && p.semua.length) {
+      const akh = modeCakupan.value === 'keduanya' ? ' (100%)' : ''
+      if (pakaiPdf) berkas.push({ path: `${folder}/${namaFilePos(p, akh, 'pdf')}`, data: buatPdfPos(p, { ...oPdf, items: p.semua }) })
+      if (pakaiWord) berkas.push({ path: `${folder}/${namaFilePos(p, akh, 'docx')}`, data: buatDocxPos(p, { ...oPdf, items: p.semua }) })
+    }
+  }
+  return { berkas, lampiran }
 }
 
 function buatZipBytes() {
@@ -348,27 +390,21 @@ function buatZipBytes() {
     rekonsiliasi: rekonsiliasi.value,
     posList: posList.value,
   })
-  const berkasPdf = []
-  const lampiran = []
-  const oPdf = opsiPdf()
-  for (const p of posList.value) {
-    const folder = `${p.idx}. ${p.nama.replace(/^Beban\s+/i, '').replace(/[\\/:*?"<>|]+/g, ' ').trim()}`
-    for (const l of (lampiranPos[p.nama] || [])) {
-      lampiran.push({ path: `${folder}/${l.nama}`, data: l.data })
-    }
-    if (p.jenis === 'lewati') continue
-    if ((modeCakupan.value === '55' || modeCakupan.value === 'keduanya') && p.terpilih.length) {
-      berkasPdf.push({ path: `${folder}/${namaFilePos(p)}`, data: buatPdfPos(p, { ...oPdf, items: p.terpilih }) })
-      if (sertakanSisa.value && p.sisa.length) {
-        berkasPdf.push({ path: `${folder}/${namaFilePos(p, ' Sisa')}`, data: buatPdfSisa(p, { ...oPdf, items: p.sisa }) })
-      }
-    }
-    if ((modeCakupan.value === '100' || modeCakupan.value === 'keduanya') && p.semua.length) {
-      const akh = modeCakupan.value === 'keduanya' ? ' (100%)' : ''
-      berkasPdf.push({ path: `${folder}/${namaFilePos(p, akh)}`, data: buatPdfPos(p, { ...oPdf, items: p.semua }) })
-    }
+  const { berkas, lampiran } = kumpulkanDokumenPos({ pakaiPdf: true, pakaiWord: sertakanWord.value })
+  return kemasZipBeban({ namaPt: identitas.namaPt, excelBytes, berkasPdf: berkas, lampiran })
+}
+
+function unduhWordSaja() {
+  err.value = ''
+  try {
+    const { berkas } = kumpulkanDokumenPos({ pakaiPdf: false, pakaiWord: true })
+    if (!berkas.length) throw new Error('Belum ada pos aktif untuk dicetak ke Word.')
+    const bytes = kemasZipBeban({ namaPt: identitas.namaPt, excelBytes: null, berkasPdf: berkas, lampiran: [] })
+    const ptAman = (identitas.namaPt || 'Beban_Usaha').replace(/[\\/:*?"<>|]+/g, ' ').trim()
+    unduhBlob(bytes, `${ptAman} - Beban Usaha (Word).zip`, 'application/zip')
+  } catch (e) {
+    err.value = e.message || String(e)
   }
-  return kemasZipBeban({ namaPt: identitas.namaPt, excelBytes, berkasPdf, lampiran })
 }
 
 function unduhZip() {
@@ -485,51 +521,56 @@ defineExpose({
         </div>
       </div>
 
-      <!-- Daftar & Tambah Manual PT Pemakai Format -->
-      <div class="blok-daftar-pt">
-        <div class="sub-hdr">
+      <!-- Daftar & Tambah Manual PT Pemakai Format (terlipat bawaan agar halaman ringkas) -->
+      <details class="blok-daftar-pt">
+        <summary class="sub-hdr">
           <b>Daftar PT yang Sudah Menggunakan Format ({{ daftarPemakai.length }})</b>
-          <label class="cek-inline">Filter KAP
-            <select v-model="filterKapDaftar">
-              <option value="semua">Semua KAP</option>
+          <span class="kecil">klik untuk buka / tutup</span>
+        </summary>
+        <div class="isi-daftar-pt">
+          <div class="sub-hdr">
+            <label class="cek-inline">Filter KAP
+              <select v-model="filterKapDaftar">
+                <option value="semua">Semua KAP</option>
+                <option v-for="k in DAFTAR_KAP" :key="k" :value="k">{{ k }}</option>
+              </select>
+            </label>
+          </div>
+          <form class="form-tambah-pt" @submit.prevent="tambahCatatManual">
+            <select v-model="formatId" aria-label="Format">
+              <option v-for="f in FORMAT_BEBAN" :key="f.id" :value="f.id">{{ f.no }}. {{ f.nama }}</option>
+            </select>
+            <input v-model="ptManual" placeholder="Nama PT yang sudah memakai format ini…" required>
+            <select v-model="kapManual" aria-label="KAP">
               <option v-for="k in DAFTAR_KAP" :key="k" :value="k">{{ k }}</option>
             </select>
-          </label>
+            <button type="submit" class="btn utama kecil-btn">+ Tambah PT</button>
+          </form>
+          <div class="tabel-wrap">
+            <table class="tbl">
+              <thead>
+                <tr>
+                  <th style="width:220px">Format</th>
+                  <th>Nama PT</th>
+                  <th style="width:210px">KAP</th>
+                  <th style="width:70px">Aksi</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="r in daftarPemakai" :key="r.formatId + '|' + r.pt + '|' + r.kap">
+                  <td><b>{{ r.no }}. {{ r.namaFormat }}</b></td>
+                  <td>{{ r.pt }}</td>
+                  <td>{{ r.kap }}</td>
+                  <td><button type="button" class="btn kecil-btn" @click="hapusCatatFormat(r.formatId, r.pt, r.kap)">Hapus</button></td>
+                </tr>
+                <tr v-if="!daftarPemakai.length">
+                  <td colspan="4" class="kecil">Belum ada PT tercatat untuk filter ini.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </div>
-        <form class="form-tambah-pt" @submit.prevent="tambahCatatManual">
-          <select v-model="formatId" aria-label="Format">
-            <option v-for="f in FORMAT_BEBAN" :key="f.id" :value="f.id">{{ f.no }}. {{ f.nama }}</option>
-          </select>
-          <input v-model="ptManual" placeholder="Nama PT yang sudah memakai format ini…" required>
-          <select v-model="kapManual" aria-label="KAP">
-            <option v-for="k in DAFTAR_KAP" :key="k" :value="k">{{ k }}</option>
-          </select>
-          <button type="submit" class="btn utama kecil-btn">+ Tambah PT</button>
-        </form>
-        <div class="tabel-wrap">
-          <table class="tbl">
-            <thead>
-              <tr>
-                <th style="width:220px">Format</th>
-                <th>Nama PT</th>
-                <th style="width:210px">KAP</th>
-                <th style="width:70px">Aksi</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="r in daftarPemakai" :key="r.formatId + '|' + r.pt + '|' + r.kap">
-                <td><b>{{ r.no }}. {{ r.namaFormat }}</b></td>
-                <td>{{ r.pt }}</td>
-                <td>{{ r.kap }}</td>
-                <td><button type="button" class="btn kecil-btn" @click="hapusCatatFormat(r.formatId, r.pt, r.kap)">Hapus</button></td>
-              </tr>
-              <tr v-if="!daftarPemakai.length">
-                <td colspan="4" class="kecil">Belum ada PT tercatat untuk filter ini.</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+      </details>
     </section>
 
     <!-- Bagian 2: Tahap 1 Rekonsiliasi & Tahap 2 Filter -->
@@ -613,6 +654,9 @@ defineExpose({
               <button v-if="p.jenis !== 'lewati'" type="button" class="btn kecil-btn" @click="unduhPdfPos(p, modeCakupan === '100' ? '100' : '55')">
                 PDF
               </button>
+              <button v-if="p.jenis !== 'lewati'" type="button" class="btn kecil-btn" @click="unduhWordPos(p, modeCakupan === '100' ? '100' : '55')">
+                Word
+              </button>
               <label class="btn kecil-btn" title="Lampirkan bukti asli (PDF/gambar) ke folder pos ini di ZIP">
                 + Lampiran{{ lampiranPos[p.nama]?.length ? ` (${lampiranPos[p.nama].length})` : '' }}
                 <input type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.webp" hidden @change="e => tambahLampiranPos(p.nama, e)">
@@ -634,6 +678,7 @@ defineExpose({
                     <th>No. Jurnal</th>
                     <th>Uraian di Dokumen</th>
                     <th class="num">Nominal (Rp)</th>
+                    <th>Pembayaran</th>
                     <th>Rincian Item</th>
                   </tr>
                 </thead>
@@ -646,13 +691,20 @@ defineExpose({
                       <td><input class="inp-ket" :value="it.ket" @input="e => ketEdit[it.id] = e.target.value"></td>
                       <td class="num">{{ rupiah(it.nominal) }}</td>
                       <td>
+                        <select class="sel-metode" :value="it.metode" @change="e => metodeEdit[it.id] = e.target.value" aria-label="Metode pembayaran">
+                          <option value="">Belum dicek</option>
+                          <option value="transfer">Transfer Bank</option>
+                          <option value="tunai">Tunai</option>
+                        </select>
+                      </td>
+                      <td>
                         <button type="button" class="btn kecil-btn" @click="bukaRincian[it.id] = !bukaRincian[it.id]">
                           {{ rincianItem[it.id]?.length ? `${rincianItem[it.id].length} item` : 'Pecah item' }}
                         </button>
                       </td>
                     </tr>
                     <tr v-if="bukaRincian[it.id]">
-                      <td colspan="6" class="box-rincian">
+                      <td colspan="7" class="box-rincian">
                         <div class="kamus-bar">
                           <span class="kecil">Isi cepat dari kamus:</span>
                           <button v-for="(km, k) in KAMUS_ITEM" :key="k" type="button" class="btn kecil-btn" @click="tambahDariKamus(it.id, k, it.nominal)">{{ km.label }}</button>
@@ -692,13 +744,17 @@ defineExpose({
         <li v-for="(w, i) in peringatan" :key="i">{{ w }}</li>
       </ul>
       <p class="kecil">
-        Berisi Excel Daftar Beban (100%, 3 sheet) + subfolder per pos dengan PDF sesuai pilihan cakupan
+        Berisi Excel Daftar Beban (100%, 3 sheet) + subfolder per pos dengan PDF{{ sertakanWord ? ' & Word (.docx)' : '' }} sesuai pilihan cakupan
         (<b>{{ modeCakupan === '55' ? '>55%' : modeCakupan === '100' ? 'Semua 100%' : '>55% & 100%' }}</b>)
         dan lampiran bukti asli yang ditambahkan. Pos Sewa &amp; Penyusutan tetap kosong bila diset Lewati.
       </p>
+      <label class="cek-inline"><input type="checkbox" v-model="sertakanWord"> Sertakan file Word (.docx) di dalam ZIP</label>
       <div class="baris-aksi">
         <button type="button" class="btn utama" :disabled="sibuk" @click="unduhZip">
           Unduh Semua Beban Usaha (ZIP)
+        </button>
+        <button type="button" class="btn" :disabled="sibuk" @click="unduhWordSaja">
+          Unduh Word Saja (.zip)
         </button>
         <button type="button" class="btn" :disabled="sibuk" @click="unduhExcel">
           Unduh Excel Saja (.xlsx)
@@ -741,7 +797,12 @@ defineExpose({
 .tag-pt{display:inline-flex;align-items:center;gap:3px;font-size:11px;padding:1px 6px;border-radius:2px;background:var(--calm-bg);color:var(--ink)}
 .tag-pt.sama{background:var(--warn-bg);color:var(--warn);font-weight:600}
 .x-pt{border:0;background:transparent;color:inherit;cursor:pointer;padding:0 2px;font-size:12px;line-height:1}
-.blok-daftar-pt{display:grid;gap:8px;padding-top:10px;border-top:1px solid var(--rule)}
+.blok-daftar-pt{padding-top:10px;border-top:1px solid var(--rule)}
+.blok-daftar-pt > summary{cursor:pointer;list-style:none}
+.blok-daftar-pt > summary::-webkit-details-marker{display:none}
+.blok-daftar-pt > summary b::before{content:'▸ ';color:var(--ink-2)}
+.blok-daftar-pt[open] > summary b::before{content:'▾ '}
+.isi-daftar-pt{display:grid;gap:8px;padding-top:8px}
 .sub-hdr{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
 .sub-hdr select,.form-tambah-pt select,.form-tambah-pt input{border:1px solid var(--rule);background:var(--sheet);color:var(--ink);border-radius:3px;padding:5px 8px;font:400 13px var(--f-body)}
 .form-tambah-pt{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
@@ -755,6 +816,7 @@ defineExpose({
 .inp-num{width:130px;text-align:right;border:1px solid var(--rule);border-radius:3px;padding:3px 6px;font:inherit;background:var(--sheet);color:var(--ink)}
 .inp-persen{width:64px;border:1px solid var(--rule);border-radius:3px;padding:3px 6px;font:inherit;background:var(--sheet);color:var(--ink)}
 .inp-ket{width:100%;min-width:160px;border:1px solid var(--rule);border-radius:3px;padding:3px 6px;font:inherit;background:var(--sheet);color:var(--ink)}
+.sel-metode{border:1px solid var(--rule);border-radius:3px;padding:3px 6px;font:400 12px var(--f-body);background:var(--sheet);color:var(--ink)}
 .status{display:inline-block;padding:1px 7px;border-radius:2px;font-size:11.5px;font-weight:600}
 .status.ok{background:var(--good-bg);color:var(--good)}
 .status.warn{background:var(--warn-bg);color:var(--warn)}

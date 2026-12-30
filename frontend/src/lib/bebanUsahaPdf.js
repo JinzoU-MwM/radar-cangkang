@@ -69,34 +69,94 @@ export async function ekstrakWarnaKop(dataUrl) {
   })
 }
 
-// Baca berkas gambar (PNG/JPG/WEBP) atau halaman 1 PDF kop surat menjadi { dataUrl, w, h, format }.
-export async function bacaGambarKop(file) {
+// Potong otomatis kop (bagian atas) dan footer (bagian bawah) bila gambar/PDF yang diunggah adalah 1 halaman penuh A4/Letter.
+function potongKopDanFooter(canvas) {
+  const w = canvas.width, h = canvas.height
+  if (!w || !h || h / w <= 0.7) {
+    return { kop: { dataUrl: canvas.toDataURL('image/png'), w, h, format: 'PNG' }, footer: null }
+  }
+  const ctx = canvas.getContext('2d')
+  const d = ctx.getImageData(0, 0, w, h).data
+  // Hitung apakah baris y punya piksel bukan putih (minimal 0.4% lebar baris)
+  const ambang = Math.max(3, Math.floor(w * 0.004))
+  const adaIsi = y => {
+    let n = 0, off = y * w * 4
+    for (let x = 0; x < w; x += 2) {
+      const i = off + x * 4
+      if (d[i + 3] > 30 && (d[i] < 245 || d[i + 1] < 245 || d[i + 2] < 245)) {
+        if (++n >= ambang) return true
+      }
+    }
+    return false
+  }
+  const potong = (y0, y1) => {
+    const ch = Math.max(1, y1 - y0 + 1)
+    const c2 = document.createElement('canvas')
+    c2.width = w; c2.height = ch
+    c2.getContext('2d').drawImage(canvas, 0, y0, w, ch, 0, 0, w, ch)
+    return { dataUrl: c2.toDataURL('image/png'), w, h: ch, format: 'PNG' }
+  }
+  // Cari pita kop di 35% atas halaman (berhenti saat ketemu celah putih >= 2.5% tinggi)
+  const batasAtas = Math.floor(h * 0.35), celahMin = Math.max(10, Math.floor(h * 0.025))
+  let kTop = -1, kBot = -1, putih = 0
+  for (let y = 0; y < batasAtas; y++) {
+    if (adaIsi(y)) {
+      if (kTop < 0) kTop = y
+      kBot = y; putih = 0
+    } else if (kTop >= 0 && ++putih >= celahMin) break
+  }
+  // Cari pita footer di 25% bawah halaman (scan dari bawah ke atas)
+  const batasBawah = Math.floor(h * 0.75)
+  let fTop = -1, fBot = -1
+  putih = 0
+  for (let y = h - 1; y >= batasBawah; y--) {
+    if (adaIsi(y)) {
+      if (fBot < 0) fBot = y
+      fTop = y; putih = 0
+    } else if (fBot >= 0 && ++putih >= celahMin) break
+  }
+  const pad = Math.max(4, Math.floor(h * 0.006))
+  const kop = kTop >= 0 ? potong(Math.max(0, kTop - pad), Math.min(h - 1, kBot + pad)) : { dataUrl: canvas.toDataURL('image/png'), w, h, format: 'PNG' }
+  const footer = fTop >= 0 && fBot > fTop + 4 ? potong(Math.max(batasBawah, fTop - pad), Math.min(h - 1, fBot + pad)) : null
+  return { kop, footer }
+}
+
+// Baca berkas gambar (PNG/JPG/WEBP) atau halaman 1 PDF kop surat.
+// Bila berkas berupa 1 halaman penuh (A4/Letter), kop atas dan footer bawah dipotong otomatis agar pas lebar halaman.
+export async function bacaGambarKop(file, { potongHalaman = true } = {}) {
   if (!file) return null
+  let canvas
   if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') {
     const pdfjs = await import('pdfjs-dist')
     pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default
     const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise
     const page = await doc.getPage(1)
-    const vp = page.getViewport({ scale: 1.8 })
-    const c = document.createElement('canvas')
-    c.width = vp.width; c.height = vp.height
-    await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise
-    return { dataUrl: c.toDataURL('image/png'), w: vp.width, h: vp.height, format: 'PNG' }
+    const vp = page.getViewport({ scale: 2.0 })
+    canvas = document.createElement('canvas')
+    canvas.width = vp.width; canvas.height = vp.height
+    await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise
+  } else {
+    const dataUrl = await new Promise((res, rej) => {
+      const fr = new FileReader()
+      fr.onload = () => res(fr.result)
+      fr.onerror = rej
+      fr.readAsDataURL(file)
+    })
+    const img = await new Promise((res, rej) => {
+      const el = new Image()
+      el.onload = () => res(el)
+      el.onerror = rej
+      el.src = dataUrl
+    })
+    if (!potongHalaman || img.height / Math.max(1, img.width) <= 0.7) {
+      const format = /^data:image\/png/i.test(dataUrl) ? 'PNG' : 'JPEG'
+      return { kop: { dataUrl, w: img.width, h: img.height, format }, footer: null }
+    }
+    canvas = document.createElement('canvas')
+    canvas.width = img.width; canvas.height = img.height
+    canvas.getContext('2d').drawImage(img, 0, 0)
   }
-  const dataUrl = await new Promise((res, rej) => {
-    const fr = new FileReader()
-    fr.onload = () => res(fr.result)
-    fr.onerror = rej
-    fr.readAsDataURL(file)
-  })
-  const dim = await new Promise(res => {
-    const img = new Image()
-    img.onload = () => res({ w: img.width, h: img.height })
-    img.onerror = () => res({ w: 800, h: 160 })
-    img.src = dataUrl
-  })
-  const format = /^data:image\/png/i.test(dataUrl) ? 'PNG' : 'JPEG'
-  return { dataUrl, w: dim.w, h: dim.h, format }
+  return potongHalaman ? potongKopDanFooter(canvas) : { kop: { dataUrl: canvas.toDataURL('image/png'), w: canvas.width, h: canvas.height, format: 'PNG' }, footer: null }
 }
 
 // Gambar kop surat di atas halaman dan footer di bawah halaman; mengembalikan y awal isi halaman.
@@ -105,12 +165,14 @@ function gambarKopFooter(doc, { kop, footer, namaPt, alamatPt, formatId, utamaRg
   let y = 14
   if (kop?.dataUrl) {
     const rasio = kop.h / Math.max(1, kop.w)
-    const maksW = pw - 2 * m
+    const isBanner = rasio < 0.32
+    const maksW = isBanner ? pw - 20 : pw - 2 * m
     let w = maksW, h = w * rasio
-    if (h > 32) { h = 32; w = h / rasio }
-    const x = formatId === 'sinar-cahaya' ? (pw - w) / 2 : m
-    try { doc.addImage(kop.dataUrl, kop.format || 'PNG', x, 10, w, h) } catch {}
-    y = 10 + h + 6
+    const maksH = 38
+    if (h > maksH) { h = maksH; w = h / rasio }
+    const x = isBanner || formatId === 'sinar-cahaya' ? (pw - w) / 2 : m
+    try { doc.addImage(kop.dataUrl, kop.format || 'PNG', x, 8, w, h) } catch {}
+    y = 8 + h + 6
   } else if (namaPt) {
     doc.setFont(font, 'bold'); doc.setFontSize(13); doc.setTextColor(...utamaRgb)
     const align = formatId === 'sinar-cahaya' || formatId === 'wardah' ? 'center' : 'left'
@@ -127,10 +189,10 @@ function gambarKopFooter(doc, { kop, footer, namaPt, alamatPt, formatId, utamaRg
   }
   if (footer?.dataUrl) {
     const rasio = footer.h / Math.max(1, footer.w)
-    const maksW = pw - 2 * m
+    const maksW = rasio < 0.25 ? pw - 20 : pw - 2 * m
     let w = maksW, h = w * rasio
-    if (h > 22) { h = 22; w = h / rasio }
-    try { doc.addImage(footer.dataUrl, footer.format || 'PNG', (pw - w) / 2, ph - h - 8, w, h) } catch {}
+    if (h > 24) { h = 24; w = h / rasio }
+    try { doc.addImage(footer.dataUrl, footer.format || 'PNG', (pw - w) / 2, ph - h - 7, w, h) } catch {}
   }
   return y
 }
@@ -473,16 +535,19 @@ function gambarHalamanTransaksi(doc, item, {
     y += 8
   }
 
-  // Metode pembayaran (khusus reimbursement) atau kalimat pernyataan (wardah / bintang-madani)
+  // Metode pembayaran (khusus reimbursement): coret hanya bila terverifikasi dari rekening koran / Kas-Bank Buku Besar.
   if (jenis === 'reimbursement') {
     doc.setFont(font, 'normal'); doc.setFontSize(9); doc.setTextColor(40, 40, 40)
     const teksMetode = 'Metode pembayaran : Tunai / Transfer Bank (coret yang tidak perlu)'
     doc.text(teksMetode, m, y + 2)
-    // Coret kata "Tunai"
-    const xTunai = m + doc.getTextWidth('Metode pembayaran : ')
-    const wTunai = doc.getTextWidth('Tunai')
     doc.setDrawColor(40, 40, 40); doc.setLineWidth(0.35)
-    doc.line(xTunai, y + 1, xTunai + wTunai, y + 1)
+    if (item.metode === 'transfer') {
+      const xTunai = m + doc.getTextWidth('Metode pembayaran : ')
+      doc.line(xTunai, y + 1, xTunai + doc.getTextWidth('Tunai'), y + 1)
+    } else if (item.metode === 'tunai') {
+      const xTrf = m + doc.getTextWidth('Metode pembayaran : Tunai / ')
+      doc.line(xTrf, y + 1, xTrf + doc.getTextWidth('Transfer Bank'), y + 1)
+    }
     y += 7
   } else if (formatId === 'wardah' || formatId === 'bintang-madani') {
     doc.setFont(font, 'normal'); doc.setFontSize(9); doc.setTextColor(50, 50, 50)
