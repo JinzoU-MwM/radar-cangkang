@@ -364,7 +364,7 @@ export function buatDocxPos(pos, {
   const utamaHex = hex6(warnaUtama || fmt.warna)
   const warna2Hex = hex6(warnaSekunder || fmt.warna2)
   const tintHex = hex6(rgbKeHex(campurPutih(utamaRgb, 0.9)))
-  const font = fmt.font === 'times' ? 'Times New Roman' : 'Calibri'
+  const font = fmt.fontWord || (fmt.font === 'times' ? 'Times New Roman' : 'Calibri')
   const kodePt = (identitas.namaPt || 'PT').replace(/^PT\.?\s+/i, '').split(/\s+/).map(w => w[0] || '').join('').slice(0, 4) || 'PT'
   const kopRid = kop?.dataUrl && dataUrlKeBytes(kop.dataUrl) ? 'rIdKop' : ''
   const footerRid = footer?.dataUrl && dataUrlKeBytes(footer.dataUrl) ? 'rIdFoot' : ''
@@ -409,7 +409,7 @@ export function buatDocxSisa(pos, { items, formatId = 'bina-insani', warnaUtama,
   const utamaRgb = hexKeRgb(warnaUtama || fmt.warna)
   const utamaHex = hex6(warnaUtama || fmt.warna)
   const tintHex = hex6(rgbKeHex(campurPutih(utamaRgb, 0.9)))
-  const font = fmt.font === 'times' ? 'Times New Roman' : 'Calibri'
+  const font = fmt.fontWord || (fmt.font === 'times' ? 'Times New Roman' : 'Calibri')
   const kopRid = kop?.dataUrl && dataUrlKeBytes(kop.dataUrl) ? 'rIdKop' : ''
   const footerRid = footer?.dataUrl && dataUrlKeBytes(footer.dataUrl) ? 'rIdFoot' : ''
   const bodyXml = halamanRekapXml(items || [], {
