@@ -542,15 +542,26 @@ function gambarHalamanInvoice(doc, inv, { formatId, klien, variasi = null }) {
     doc.setFontSize(8)
     doc.text('Terima kasih atas kepercayaan Anda.', pw / 2, ph - 3, { align: 'center' })
     doc.setTextColor(25, 25, 25)
-  } else if (formatId === 'agency-promosi' || formatId === 'jasa-maintenance' || formatId === 'tagihan-utilitas' || formatId === 'ekspedisi-logistik' || formatId === 'modern-teal') {
+  } else if (formatId === 'agency-promosi' || formatId === 'jasa-maintenance' || formatId === 'tagihan-utilitas' || formatId === 'ekspedisi-logistik') {
     doc.setFillColor(...utamaRgb)
     doc.rect(0, 0, pw, 32, 'F')
-  } else if (formatId === 'hotel-dinas' || formatId === 'jasa-profesional' || formatId === 'dagang-garis-ganda' || formatId === 'korporat-emas') {
+  } else if (formatId === 'modern-teal') {
+    doc.setFillColor(...utamaRgb)
+    doc.rect(0, 0, 6, ph, 'F')
+    doc.setFillColor(...tintRgb)
+    doc.rect(6, 0, pw - 6, 30, 'F')
+  } else if (formatId === 'hotel-dinas' || formatId === 'jasa-profesional' || formatId === 'dagang-garis-ganda') {
     doc.setDrawColor(...utamaRgb)
     doc.setLineWidth(1.2)
     doc.line(m, 11, pw - m, 11)
     doc.setLineWidth(0.3)
     doc.line(m, 12.6, pw - m, 12.6)
+  } else if (formatId === 'korporat-emas') {
+    doc.setDrawColor(...utamaRgb)
+    doc.setLineWidth(0.9)
+    doc.rect(10, 10, pw - 20, ph - 20, 'S')
+    doc.setFillColor(...utamaRgb)
+    doc.rect(10, 10, pw - 20, 4, 'F')
   } else if (formatId === 'monokrom-audit' || formatId === 'nota-toko' || formatId === 'billing-serif-mono') {
     doc.setDrawColor(25, 25, 25)
     doc.setLineWidth(formatId === 'monokrom-audit' ? 0.8 : 0.5)
@@ -586,7 +597,7 @@ function gambarHalamanInvoice(doc, inv, { formatId, klien, variasi = null }) {
     doc.text('FAKTUR PENJUALAN', pw / 2, y, { align: 'center' })
     doc.line(pw / 2 - 22, y + 1.2, pw / 2 + 22, y + 1.2)
     y += 7
-  } else if (formatId === 'agency-promosi' || formatId === 'jasa-maintenance' || formatId === 'tagihan-utilitas' || formatId === 'ekspedisi-logistik' || formatId === 'modern-teal') {
+  } else if (formatId === 'agency-promosi' || formatId === 'jasa-maintenance' || formatId === 'tagihan-utilitas' || formatId === 'ekspedisi-logistik') {
     doc.setTextColor(255, 255, 255)
     doc.setFont(fmt.font, 'bold')
     doc.setFontSize(14)
@@ -649,7 +660,7 @@ function gambarHalamanInvoice(doc, inv, { formatId, klien, variasi = null }) {
     doc.setFontSize(13)
     doc.setTextColor(...utamaRgb)
     doc.text(String(v.nama || 'VENDOR').toUpperCase(), m, y)
-    const judul = formatId === 'nota-toko' ? 'NOTA KONTAN' : formatId === 'rekap-vendor' ? 'INVOICE REKAP' : formatId === 'hotel-dinas' ? 'GUEST FOLIO' : formatId === 'jasa-profesional' ? 'TAGIHAN JASA' : 'INVOICE'
+    const judul = formatId === 'nota-toko' ? 'NOTA KONTAN' : formatId === 'rekap-vendor' ? 'INVOICE REKAP' : formatId === 'hotel-dinas' ? 'GUEST FOLIO' : formatId === 'jasa-profesional' ? 'TAGIHAN JASA' : formatId === 'korporat-emas' ? 'COMMERCIAL INVOICE' : 'INVOICE'
     doc.setFontSize(15)
     doc.text(judul, pw - m, y, { align: 'right' })
     y += 5
@@ -762,8 +773,12 @@ function gambarHalamanInvoice(doc, inv, { formatId, klien, variasi = null }) {
     }
   }
 
-  // Cap LUNAS + Tanda tangan vendor
-  const yTtd = Math.min(ph - 44, Math.max(y + 6, 198))
+  // Cap LUNAS + Tanda tangan vendor (pindah halaman otomatis jika rincian panjang agar tidak bertumpuk)
+  let yTtd = Math.max(y + 6, 198)
+  if (yTtd > ph - 44) {
+    doc.addPage()
+    yTtd = 28
+  }
   if (inv.lunas) gambarCapLunas(doc, m, yTtd + 4, utamaRgb)
 
   doc.setFont(fmt.font, 'normal')

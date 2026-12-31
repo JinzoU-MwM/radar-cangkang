@@ -970,18 +970,34 @@ const PROVINSI_RX = /^(dki\s+jakarta|jawa\s+(barat|tengah|timur)|banten|di\s*yog
 export function ekstrakKotaDariAlamat(alamat = '') {
   const s = String(alamat || '').trim()
   if (!s) return ''
-  // Jika eksplisit ada "Kota ..." atau "Kab. ..." / "Kabupaten ..."
-  const mk = s.match(/\b(?:kota\s+adm(?:inistrasi)?\.?|kota|kabupaten|kab\.?)\s+([A-Za-z][A-Za-z\s]{1,28}?)(?:,|\s+\d{5}|$)/i)
+  // 1. Jika eksplisit ada "Kota ..." atau "Kab. ..." / "Kabupaten ..."
+  const mk = s.match(/\b(?:kota\s+adm(?:inistrasi)?\.?|kota|kabupaten|kab\.?)\s+([A-Za-z][A-Za-z\s]{1,28}?)(?:,|\s*-\s*|\s+\d{5}|$)/i)
   if (mk) return mk[1].trim()
-  // Jika tidak, ambil segmen koma terakhir yang bukan kode pos / nama provinsi
-  const bagian = s.split(',').map(x => x.replace(/\b\d{5}\b/g, '').trim()).filter(Boolean)
+  // 2. Pecah berdasarkan koma atau tanda hubung berjarak (" - ")
+  const bagian = s.split(/,|\s+-\s+/).map(x => x.replace(/\b\d{5}\b/g, '').trim()).filter(Boolean)
   for (let i = bagian.length - 1; i >= 0; i--) {
     const b = bagian[i].replace(/^(kec\.?|kecamatan|kel\.?|kelurahan)\s+/i, '').trim()
     if (!b || PROVINSI_RX.test(b)) continue
-    if (bagian.length > 1 && i === 0 && /^(jl\.?|jalan|ruko|gedung|komplek|perum)/i.test(b)) continue
+    if (bagian.length > 1 && i === 0 && /^(jl\.?|jalan|ruko|gedung|komplek|perum)/i.test(b)) {
+      // Alamat tanpa koma (mis. "JL. ... RANGKASBITUNG LEBAK - BANTEN"): ambil 1-2 kata kota di ujung sebelum provinsi
+      const kata = b.split(/\s+/).filter(w => w && !PROVINSI_RX.test(w))
+      if (kata.length >= 2) {
+        const duaAkhir = kata.slice(-2).join(' ')
+        if (/^(jakarta|tangerang|bandung|surabaya|semarang|bekasi|bogor|depok|medan|makassar|palembang|yogyakarta|sleman|bantul|denpasar|malang|sidoarjo|gresik|serang|cilegon|lebak|karawang|cirebon|sukabumi|tasikmalaya|pekanbaru|batam|padang|pontianak|balikpapan|samarinda|banjarmasin|manado)\b/i.test(duaAkhir)) {
+          return duaAkhir
+        }
+        return kata[kata.length - 1]
+      }
+      continue
+    }
     return b
   }
-  return bagian[bagian.length - 1] || s
+  const akhir = bagian[bagian.length - 1] || s
+  if (akhir.length > 32) {
+    const kata = akhir.split(/\s+/).filter(w => w && !PROVINSI_RX.test(w))
+    return kata[kata.length - 1] || akhir.slice(0, 28)
+  }
+  return akhir
 }
 
 // Acak kombinasi (Template per Pos + Font + Gaya Tabel + Palet Warna) yang DIJAMIN belum pernah

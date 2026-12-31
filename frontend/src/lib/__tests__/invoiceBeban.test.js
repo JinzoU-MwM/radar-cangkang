@@ -4,6 +4,7 @@ import {
   daftarOpsiGayaPos,
   deteksiKategoriVendor,
   buatNoInvoiceVendor,
+  buatSampelInvoiceKategori,
   pecahNominalKeItem,
   hitungRingkasanInvoice,
   bangunInvoiceDariBeban,
@@ -166,6 +167,26 @@ describe('invoiceBeban', () => {
     expect(ekstrakKotaDariAlamat('Jl. Raya No. 12, Kota Bekasi, Jawa Barat 17111')).toBe('Bekasi')
     expect(ekstrakKotaDariAlamat('Jl. Cibubur I No. 6, Jakarta Timur')).toBe('Jakarta Timur')
     expect(ekstrakKotaDariAlamat('Jl. Raya Rangkasbitung No. 10, Rangkasbitung, Banten')).toBe('Rangkasbitung')
+    expect(ekstrakKotaDariAlamat('JL. R.T. HARDIWINANGUN RUKO BARU RABINZA BLOK C NO 289 RANGKASBITUNG LEBAK - BANTEN')).toBe('LEBAK')
     expect(ekstrakKotaDariAlamat('Rangkasbitung')).toBe('Rangkasbitung')
+  })
+
+  it('seluruh 24 gaya invoice vendor punya layout berbeda dan bebas terbilang ganda', () => {
+    const dec = new TextDecoder('latin1')
+    const klien = { namaPt: 'PT Uji Audit', alamatPt: 'Jl. Merdeka 1, Jakarta', kota: 'Jakarta' }
+    const inv = buatSampelInvoiceKategori('atk', { tahun: 2025, urut: 1 })
+    const hashes = new Set()
+    for (const f of FORMAT_INVOICE_BEBAN) {
+      const pdf = buatPdfInvoiceBeban([{ ...inv, formatId: f.id }], {
+        formatId: f.id,
+        variasi: { warna: '#1e3a8a', font: 'helvetica' },
+        klien,
+      })
+      const txt = dec.decode(pdf)
+      expect(txt).not.toMatch(/rupiah rupiah|\bNaN\b|\bundefined\b/i)
+      const clean = txt.replace(/\/CreationDate\s*\([^)]*\)/g, '').replace(/\/ID\s*\[[^\]]*\]/g, '')
+      hashes.add(clean)
+    }
+    expect(hashes.size).toBe(FORMAT_INVOICE_BEBAN.length)
   })
 })

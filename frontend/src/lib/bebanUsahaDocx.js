@@ -29,6 +29,7 @@ function judulJenis(jenis) {
     case 'fee-agen': return 'SURAT PERNYATAAN PEMBAYARAN FEE AGEN'
     case 'rekap-periode': return 'REKAP PENGELUARAN BEBAN USAHA'
     case 'bkk': return 'BUKTI KAS / BANK KELUAR'
+    case 'invoice-vendor': return 'BUKTI PENGELUARAN / INVOICE'
     default: return 'FORM REIMBURSEMENT'
   }
 }
