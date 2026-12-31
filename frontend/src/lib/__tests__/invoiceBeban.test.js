@@ -167,7 +167,7 @@ describe('invoiceBeban', () => {
     expect(ekstrakKotaDariAlamat('Jl. Raya No. 12, Kota Bekasi, Jawa Barat 17111')).toBe('Bekasi')
     expect(ekstrakKotaDariAlamat('Jl. Cibubur I No. 6, Jakarta Timur')).toBe('Jakarta Timur')
     expect(ekstrakKotaDariAlamat('Jl. Raya Rangkasbitung No. 10, Rangkasbitung, Banten')).toBe('Rangkasbitung')
-    expect(ekstrakKotaDariAlamat('JL. R.T. HARDIWINANGUN RUKO BARU RABINZA BLOK C NO 289 RANGKASBITUNG LEBAK - BANTEN')).toBe('LEBAK')
+    expect(ekstrakKotaDariAlamat('JL. R.T. HARDIWINANGUN RUKO BARU RABINZA BLOK C NO 289 RANGKASBITUNG LEBAK - BANTEN')).toBe('Rangkasbitung')
     expect(ekstrakKotaDariAlamat('Rangkasbitung')).toBe('Rangkasbitung')
   })
 

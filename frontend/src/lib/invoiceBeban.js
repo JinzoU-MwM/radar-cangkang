@@ -967,37 +967,44 @@ export function cekSidikJariKap(riwayat, kap, sidikJari, tahun = '') {
 // Ekstrak nama kota singkat dari Alamat PT untuk tempat tanda tangan (mis. "Jl. X, Kota Bekasi, Jawa Barat" → "Bekasi").
 const PROVINSI_RX = /^(dki\s+jakarta|jawa\s+(barat|tengah|timur)|banten|di\s*yogyakarta|bali|sumatera\s+(utara|barat|selatan)|riau|kepulauan\s+riau|lampung|bengkulu|jambi|aceh|kalimantan\s+(barat|tengah|selatan|timur|utara)|sulawesi\s+(utara|tengah|selatan|tenggara|barat)|gorontalo|maluku(\s+utara)?|papua(\s+\w+)?|nusa\s+tenggara\s+(barat|timur)|indonesia|\d{5})$/i
 
+const KOTA_POPULER_RX = /\b(jakarta\s+(?:selatan|timur|barat|utara|pusat)|tangerang\s+selatan|bandung\s+barat|rangkasbitung|tangerang|jakarta|bandung|surabaya|semarang|bekasi|bogor|depok|medan|makassar|palembang|yogyakarta|sleman|bantul|denpasar|malang|sidoarjo|gresik|serang|cilegon|karawang|cirebon|sukabumi|tasikmalaya|pekanbaru|batam|padang|pontianak|balikpapan|samarinda|banjarmasin|manado|surakarta|solo|purwokerto|cimahi|cikarang|cibinong|ciputat|pamulang|lebak)\b/i
+
+function rapikanKapitalKota(s) {
+  const t = String(s || '').trim()
+  if (!t) return ''
+  if (t === t.toUpperCase() || t === t.toLowerCase()) {
+    return t.toLowerCase().replace(/\b\w/g, c => c.toUpperCase())
+  }
+  return t
+}
+
 export function ekstrakKotaDariAlamat(alamat = '') {
   const s = String(alamat || '').trim()
   if (!s) return ''
   // 1. Jika eksplisit ada "Kota ..." atau "Kab. ..." / "Kabupaten ..."
   const mk = s.match(/\b(?:kota\s+adm(?:inistrasi)?\.?|kota|kabupaten|kab\.?)\s+([A-Za-z][A-Za-z\s]{1,28}?)(?:,|\s*-\s*|\s+\d{5}|$)/i)
-  if (mk) return mk[1].trim()
-  // 2. Pecah berdasarkan koma atau tanda hubung berjarak (" - ")
+  if (mk) return rapikanKapitalKota(mk[1])
+  // 2. Cek nama kota/ibu kota kabupaten populer Indonesia (mis. Rangkasbitung sebelum Lebak, Jakarta Selatan sebelum Jakarta)
+  const mp = s.match(KOTA_POPULER_RX)
+  if (mp) return rapikanKapitalKota(mp[1])
+  // 3. Pecah berdasarkan koma atau tanda hubung berjarak (" - ")
   const bagian = s.split(/,|\s+-\s+/).map(x => x.replace(/\b\d{5}\b/g, '').trim()).filter(Boolean)
   for (let i = bagian.length - 1; i >= 0; i--) {
     const b = bagian[i].replace(/^(kec\.?|kecamatan|kel\.?|kelurahan)\s+/i, '').trim()
     if (!b || PROVINSI_RX.test(b)) continue
     if (bagian.length > 1 && i === 0 && /^(jl\.?|jalan|ruko|gedung|komplek|perum)/i.test(b)) {
-      // Alamat tanpa koma (mis. "JL. ... RANGKASBITUNG LEBAK - BANTEN"): ambil 1-2 kata kota di ujung sebelum provinsi
       const kata = b.split(/\s+/).filter(w => w && !PROVINSI_RX.test(w))
-      if (kata.length >= 2) {
-        const duaAkhir = kata.slice(-2).join(' ')
-        if (/^(jakarta|tangerang|bandung|surabaya|semarang|bekasi|bogor|depok|medan|makassar|palembang|yogyakarta|sleman|bantul|denpasar|malang|sidoarjo|gresik|serang|cilegon|lebak|karawang|cirebon|sukabumi|tasikmalaya|pekanbaru|batam|padang|pontianak|balikpapan|samarinda|banjarmasin|manado)\b/i.test(duaAkhir)) {
-          return duaAkhir
-        }
-        return kata[kata.length - 1]
-      }
+      if (kata.length) return rapikanKapitalKota(kata[kata.length - 1])
       continue
     }
-    return b
+    return rapikanKapitalKota(b)
   }
   const akhir = bagian[bagian.length - 1] || s
   if (akhir.length > 32) {
     const kata = akhir.split(/\s+/).filter(w => w && !PROVINSI_RX.test(w))
-    return kata[kata.length - 1] || akhir.slice(0, 28)
+    return rapikanKapitalKota(kata[kata.length - 1] || akhir.slice(0, 28))
   }
-  return akhir
+  return rapikanKapitalKota(akhir)
 }
 
 // Acak kombinasi (Template per Pos + Font + Gaya Tabel + Palet Warna) yang DIJAMIN belum pernah
