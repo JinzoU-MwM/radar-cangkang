@@ -66,11 +66,57 @@ const POS_GAYA_LAPKEU = [
   { id: 'gaji', nama: 'Gaji & Tunjangan', bawaan: `int:${FORMAT_BEBAN[0].id}` },
   ...KATEGORI_VENDOR.map(k => ({ id: k.id, nama: k.nama, bawaan: `inv:${k.formatBawaan}` })),
 ]
-const gayaPerPos = reactive(Object.fromEntries(POS_GAYA_LAPKEU.map(p => [p.id, p.bawaan])))
+
+// Bangun paket gaya bawaan yang BERBEDA dan bebas bentrok untuk tiap KAP.
+function bangunPaketGayaKap(kap, kapIdx) {
+  const bebasInt = FORMAT_BEBAN.filter(f => cekBentrokKap(pemakaian.value, f.id, kap, identitas.namaPt).length === 0)
+  const kolamInt = bebasInt.length ? bebasInt : FORMAT_BEBAN
+  const bebasInv = FORMAT_INVOICE_BEBAN.filter(f => cekBentrokInvKap(pemakaianInv.value, f.id, kap, identitas.namaPt).length === 0)
+  const kolamInv = bebasInv.length ? bebasInv : FORMAT_INVOICE_BEBAN
+  const hasil = {}
+  POS_GAYA_LAPKEU.forEach((p, posIdx) => {
+    if (p.id === 'gaji') {
+      hasil[p.id] = `int:${kolamInt[kapIdx % kolamInt.length].id}`
+    } else {
+      // Geser offset per KAP dan per pos supaya tiap KAP dapat kombinasi gaya yang unik & tidak kembar
+      const offset = (kapIdx * 3 + posIdx) % kolamInv.length
+      hasil[p.id] = `inv:${kolamInv[offset].id}`
+    }
+  })
+  return hasil
+}
+
+const gayaPerKap = reactive(
+  Object.fromEntries(DAFTAR_KAP.map((k, idx) => [k, bangunPaketGayaKap(k, idx)]))
+)
+const gayaPerPos = reactive({ ...gayaPerKap[DAFTAR_KAP[0]] })
 const kapAktifPanel = ref('') // kosong dulu → klik tombol KAP dulu baru muncul pilihan gaya
+
+function muatGayaKap(k) {
+  if (!k) return
+  if (!gayaPerKap[k]) {
+    const idx = Math.max(0, DAFTAR_KAP.indexOf(k))
+    gayaPerKap[k] = bangunPaketGayaKap(k, idx)
+  }
+  for (const p of POS_GAYA_LAPKEU) {
+    gayaPerPos[p.id] = gayaPerKap[k][p.id]
+  }
+}
+
+function simpanGayaKapAktif() {
+  const k = kapAktifPanel.value || identitas.kapTujuan
+  if (!k) return
+  if (!gayaPerKap[k]) gayaPerKap[k] = {}
+  for (const p of POS_GAYA_LAPKEU) {
+    gayaPerKap[k][p.id] = gayaPerPos[p.id]
+  }
+}
+
 function pilihKapPanel(k) {
+  if (kapAktifPanel.value) simpanGayaKapAktif()
   kapAktifPanel.value = k
   identitas.kapTujuan = k
+  muatGayaKap(k)
 }
 const pratinjauPosKey = ref('gaji')
 const pratinjauInvFmt = ref(null) // objek dari FORMAT_INVOICE_BEBAN
@@ -86,7 +132,16 @@ const ptManual = ref('')
 const kapManual = ref(DAFTAR_KAP[0])
 const formatManualPil = ref(`int:${FORMAT_BEBAN[0].id}`)
 const filterKapDaftar = ref('semua')
-watch(() => identitas.kapTujuan, v => { if (v) { kapManual.value = v; if (kapAktifPanel.value) kapAktifPanel.value = v } })
+watch(() => identitas.kapTujuan, v => {
+  if (!v) return
+  kapManual.value = v
+  if (kapAktifPanel.value && kapAktifPanel.value !== v) {
+    simpanGayaKapAktif()
+    kapAktifPanel.value = v
+    muatGayaKap(v)
+  }
+})
+watch(gayaPerPos, () => { if (kapAktifPanel.value) simpanGayaKapAktif() }, { deep: true })
 
 function cekBentrokGayaVal(val) {
   if (!val) return []
