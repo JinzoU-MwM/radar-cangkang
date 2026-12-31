@@ -232,7 +232,7 @@ function gambarTtd(doc, y, { jenis, formatId, kota, tglPanjang, pemohon, jabPemo
   const subDir = nmDir && nmDir.toLowerCase() === jbDir.toLowerCase() ? '' : jbDir
   doc.setFont(font, 'normal'); doc.setFontSize(9.5); doc.setTextColor(30, 30, 30)
 
-  if (formatId === 'voucher') {
+  if (formatId === 'voucher' || formatId === 'mono-akuntansi') {
     // 3 kolom berkotak: Dibuat oleh | Diperiksa oleh | Disetujui oleh
     const colW = (pw - 2 * m) / 3
     const cols = [
@@ -256,8 +256,8 @@ function gambarTtd(doc, y, { jenis, formatId, kota, tglPanjang, pemohon, jabPemo
   }
 
   const satuTtd = jenis === 'slip-gaji' && formatId !== 'catur'
-  if (satuTtd || formatId === 'sinar-cahaya' || formatId === 'wardah') {
-    const cx = formatId === 'sinar-cahaya' || formatId === 'wardah' ? pw / 2 : 148
+  if (satuTtd || formatId === 'sinar-cahaya' || formatId === 'wardah' || formatId === 'serif-dua-garis') {
+    const cx = formatId === 'sinar-cahaya' || formatId === 'wardah' || formatId === 'serif-dua-garis' ? pw / 2 : 148
     doc.text(tglLabel, cx, yStart, { align: 'center' })
     doc.text('Mengetahui & Menyetujui,', cx, yStart + 5.5, { align: 'center' })
     doc.setFont(font, 'bold')
@@ -299,21 +299,27 @@ function gambarHalamanTransaksi(doc, item, {
   const terb = kapitalAwal(terbilang(item.nominal))
 
   // Aksen tepi khusus format tertentu
-  if (formatId === 'voucher') {
+  if (formatId === 'voucher' || formatId === 'mono-akuntansi') {
     doc.setDrawColor(...utamaRgb); doc.setLineWidth(0.8)
     doc.rect(10, 8, pw - 20, 281)
     doc.setLineWidth(0.25)
     doc.rect(11.5, 9.5, pw - 23, 278)
-  } else if (formatId === 'charis') {
+  } else if (formatId === 'charis' || formatId === 'emerald-ringkas') {
     // Bilah warna tipis di sisi kiri halaman
     doc.setFillColor(...utamaRgb)
-    doc.rect(0, 0, 5, 297, 'F')
+    doc.rect(0, 0, formatId === 'emerald-ringkas' ? 3.5 : 5, 297, 'F')
+  } else if (formatId === 'maroon-korporat' || formatId === 'serif-dua-garis') {
+    // Garis ganda elegan di tepi atas & bawah halaman
+    doc.setDrawColor(...utamaRgb); doc.setLineWidth(0.9)
+    doc.line(m, 9, pw - m, 9); doc.line(m, 288, pw - m, 288)
+    doc.setLineWidth(0.25)
+    doc.line(m, 10.4, pw - m, 10.4); doc.line(m, 286.6, pw - m, 286.6)
   }
 
   let y = gambarKopFooter(doc, { kop, footer, namaPt, alamatPt, formatId, utamaRgb, font })
 
   // --- HEADER JUDUL BERBEDA PER FORMAT ---
-  if (formatId === 'fadilah') {
+  if (formatId === 'fadilah' || formatId === 'slate-minimalis') {
     doc.setDrawColor(...utamaRgb); doc.setLineWidth(0.9)
     doc.line(m, y, pw - m, y)
     doc.setFillColor(...tintRgb); doc.rect(pw - m - 64, y + 0.5, 64, 11, 'F')
@@ -323,7 +329,7 @@ function gambarHalamanTransaksi(doc, item, {
     doc.text(`PERIODE : ${periode}`, pw - m - 3, y + 7.2, { align: 'right' })
     doc.setLineWidth(0.5); doc.line(m, y + 12, pw - m, y + 12)
     y += 17
-  } else if (formatId === 'noorhana') {
+  } else if (formatId === 'noorhana' || formatId === 'teal-hr') {
     doc.setDrawColor(...utamaRgb); doc.setLineWidth(0.5)
     doc.rect(pw - m - 46, y - 1, 46, 9)
     doc.setFont(font, 'bold'); doc.setFontSize(8.5); doc.setTextColor(...utamaRgb)
@@ -332,28 +338,38 @@ function gambarHalamanTransaksi(doc, item, {
     doc.text(judul, m, y + 5)
     doc.setDrawColor(190, 190, 190); doc.line(m, y + 10, pw - m, y + 10)
     y += 15
-  } else if (formatId === 'charis') {
+  } else if (formatId === 'charis' || formatId === 'emerald-ringkas') {
     doc.setFillColor(...utamaRgb); doc.rect(m, y, 2.2, 12, 'F')
     doc.setFont(font, 'bold'); doc.setFontSize(16); doc.setTextColor(...utamaRgb)
     doc.text(judul, m + 5, y + 5.5)
     doc.setFont(font, 'normal'); doc.setFontSize(9.5); doc.setTextColor(80, 80, 80)
     doc.text(`Periode ${periode}`, m + 5, y + 11)
     y += 17
-  } else if (formatId === 'wardah' || formatId === 'bintang-madani') {
-    doc.setFont(font, 'bold'); doc.setFontSize(formatId === 'wardah' ? 15 : 13.5); doc.setTextColor(25, 25, 25)
+  } else if (formatId === 'navy-eksekutif') {
+    doc.setFillColor(...utamaRgb); doc.rect(m, y, cw, 14, 'F')
+    doc.setFont(font, 'bold'); doc.setFontSize(13); doc.setTextColor(255, 255, 255)
+    doc.text(judul, m + 5, y + 9.2)
+    doc.setFont(font, 'normal'); doc.setFontSize(8.5)
+    doc.text(`Periode ${periode}  ·  ${nomor}`, pw - m - 5, y + 9.2, { align: 'right' })
+    y += 19
+  } else if (formatId === 'wardah' || formatId === 'bintang-madani' || formatId === 'serif-dua-garis' || formatId === 'indigo-audit') {
+    doc.setFont(font, 'bold'); doc.setFontSize(formatId === 'wardah' || formatId === 'serif-dua-garis' ? 15 : 13.5); doc.setTextColor(25, 25, 25)
     doc.text(judul, pw / 2, y + 4, { align: 'center' })
     const tw = doc.getTextWidth(judul)
     doc.setDrawColor(35, 35, 35); doc.setLineWidth(0.45)
     doc.line((pw - tw) / 2, y + 5.5, (pw + tw) / 2, y + 5.5)
+    if (formatId === 'serif-dua-garis') {
+      doc.setLineWidth(0.2); doc.line((pw - tw) / 2, y + 6.7, (pw + tw) / 2, y + 6.7)
+    }
     doc.setFont(font, 'normal'); doc.setFontSize(fs - 0.5); doc.setTextColor(70, 70, 70)
-    doc.text(`Nomor: ${nomor}   |   Tanggal: ${tglPanjang}`, pw / 2, y + 11, { align: 'center' })
+    doc.text(`Nomor: ${nomor}   |   Tanggal: ${tglPanjang}`, pw / 2, y + 11.5, { align: 'center' })
     y += 17
   } else if (formatId === 'sinar-cahaya') {
     doc.setFont(font, 'bold'); doc.setFontSize(13); doc.setTextColor(15, 15, 15)
     doc.text(judul, pw / 2, y + 4, { align: 'center' })
     doc.setDrawColor(20, 20, 20); doc.setLineWidth(0.6); doc.line(m, y + 7, pw - m, y + 7)
     y += 13
-  } else if (formatId === 'voucher') {
+  } else if (formatId === 'voucher' || formatId === 'mono-akuntansi') {
     doc.setFillColor(...tintRgb); doc.setDrawColor(...utamaRgb); doc.setLineWidth(0.5)
     doc.rect(m, y, cw, 13, 'FD')
     doc.setFont(font, 'bold'); doc.setFontSize(12); doc.setTextColor(...utamaRgb)
@@ -363,7 +379,7 @@ function gambarHalamanTransaksi(doc, item, {
     doc.text(`TGL: ${tglPanjang}`, pw - m - 4, y + 10.5, { align: 'right' })
     y += 18
   } else {
-    doc.setFont(font, 'bold'); doc.setFontSize(formatId === 'catur' ? 14 : 13.5); doc.setTextColor(...utamaRgb)
+    doc.setFont(font, 'bold'); doc.setFontSize(formatId === 'catur' || formatId === 'amber-hangat' ? 14 : 13.5); doc.setTextColor(...utamaRgb)
     doc.text(judul, pw / 2, y + 4, { align: 'center' })
     doc.setFont(font, 'bold'); doc.setFontSize(fs); doc.setTextColor(60, 60, 60)
     doc.text(`PERIODE : ${periode}`, pw / 2, y + 10, { align: 'center' })
@@ -372,39 +388,53 @@ function gambarHalamanTransaksi(doc, item, {
 
   // --- BLOK IDENTITAS / META ---
   doc.setFont(font, 'normal'); doc.setFontSize(fs); doc.setTextColor(30, 30, 30)
-  if (formatId === 'fadilah') {
+  if (formatId === 'fadilah' || formatId === 'slate-minimalis' || formatId === 'navy-eksekutif') {
     doc.setFillColor(...tintRgb); doc.setDrawColor(180, 195, 190); doc.setLineWidth(0.3)
     doc.rect(m, y, cw, 16, 'FD')
-    doc.setFont(font, 'bold'); doc.text('Nama Pemohon', m + 3, y + 6); doc.text('Jabatan', m + 3, y + 12)
-    doc.text('No. Form', m + cw / 2 + 4, y + 6); doc.text('Tanggal', m + cw / 2 + 4, y + 12)
+    doc.setFont(font, 'bold')
+    doc.text(jenis === 'slip-gaji' ? 'Bagian / Karyawan' : 'Nama Pemohon', m + 3, y + 6)
+    doc.text('Jabatan', m + 3, y + 12)
+    doc.text('No. Dokumen', m + cw / 2 + 4, y + 6)
+    doc.text('Tanggal', m + cw / 2 + 4, y + 12)
     doc.setFont(font, 'normal')
-    doc.text(`: ${pemohon || '-'}`, m + 33, y + 6); doc.text(`: ${jabPemohon || 'Staf Admin'}`, m + 33, y + 12)
-    doc.text(`: ${nomor}`, m + cw / 2 + 28, y + 6); doc.text(`: ${tglPanjang}`, m + cw / 2 + 28, y + 12)
+    doc.text(`: ${pemohon || (jenis === 'slip-gaji' ? 'Seluruh Karyawan' : '-')}`, m + 35, y + 6)
+    doc.text(`: ${jabPemohon || 'Staf Admin'}`, m + 35, y + 12)
+    doc.text(`: ${nomor}`, m + cw / 2 + 30, y + 6)
+    doc.text(`: ${tglPanjang}`, m + cw / 2 + 30, y + 12)
     y += 22
-  } else if (formatId === 'bintang-madani') {
+  } else if (formatId === 'bintang-madani' || formatId === 'indigo-audit') {
     doc.setFont(font, 'bold'); doc.setTextColor(...utamaRgb)
-    doc.text('I. DASAR PENGELUARAN', m, y); y += 5
+    doc.text(jenis === 'slip-gaji' ? 'I. KETERANGAN PAYROLL' : 'I. DASAR PENGELUARAN', m, y); y += 5
     doc.setFont(font, 'normal'); doc.setTextColor(40, 40, 40)
-    doc.text(`Pengeluaran ${namaPos} untuk mendukung kegiatan operasional perusahaan periode ${periode}.`, m, y, { maxWidth: cw })
+    const teksDasar = jenis === 'slip-gaji'
+      ? `Pembayaran gaji dan tunjangan karyawan perusahaan untuk periode ${periode}.`
+      : `Pengeluaran ${namaPos} untuk mendukung kegiatan operasional perusahaan periode ${periode}.`
+    doc.text(teksDasar, m, y, { maxWidth: cw })
     y += 9
     doc.setFont(font, 'bold'); doc.setTextColor(...utamaRgb)
-    doc.text('II. IDENTITAS PENGAJUAN', m, y); y += 5.5
+    doc.text(jenis === 'slip-gaji' ? 'II. DATA PENERIMA / ADMIN' : 'II. IDENTITAS PENGAJUAN', m, y); y += 5.5
     doc.setFont(font, 'normal'); doc.setTextColor(30, 30, 30)
     doc.text(`Nama / Jabatan   : ${pemohon || '-'} (${jabPemohon || 'Staf Admin'})`, m, y); y += 5.5
     doc.text(`Tanggal / No.    : ${tglPanjang}  ·  ${nomor}`, m, y); y += 9
     doc.setFont(font, 'bold'); doc.setTextColor(...utamaRgb)
-    doc.text('III. RINCIAN BIAYA', m, y); y += 4.5
-  } else if (formatId === 'wardah') {
-    doc.text(`Tanggal Pengajuan   : ${tglPanjang}`, m, y); y += 6
-    doc.text(`Nama / Jabatan       : ${pemohon || '-'} (${jabPemohon || 'Staf Admin'})`, m, y); y += 6
-    doc.text(`Pos Beban                 : ${namaPos}`, m, y); y += 9
-  } else if (jenis !== 'slip-gaji' || formatId === 'catur' || formatId === 'noorhana' || formatId === 'voucher') {
+    doc.text(jenis === 'slip-gaji' ? 'III. RINCIAN GAJI' : 'III. RINCIAN BIAYA', m, y); y += 4.5
+  } else if (formatId === 'wardah' || formatId === 'serif-dua-garis') {
+    if (jenis === 'slip-gaji') {
+      doc.text(`Periode Gaji          : ${periode}`, m, y); y += 6
+      doc.text(`Karyawan / Bagian : ${pemohon || 'Seluruh Karyawan'} (${jabPemohon || 'Operasional'})`, m, y); y += 6
+      doc.text(`Tanggal Bayar       : ${tglPanjang}`, m, y); y += 9
+    } else {
+      doc.text(`Tanggal Pengajuan   : ${tglPanjang}`, m, y); y += 6
+      doc.text(`Nama / Jabatan       : ${pemohon || '-'} (${jabPemohon || 'Staf Admin'})`, m, y); y += 6
+      doc.text(`Pos Beban                 : ${namaPos}`, m, y); y += 9
+    }
+  } else if (jenis !== 'slip-gaji' || formatId === 'catur' || formatId === 'noorhana' || formatId === 'teal-hr' || formatId === 'voucher' || formatId === 'mono-akuntansi' || formatId === 'maroon-korporat' || formatId === 'amber-hangat') {
     const barisMeta = [
-      ['Nama Pemohon', pemohon || '-', 'Nomor', nomor],
+      [jenis === 'slip-gaji' ? 'Penerima / Admin' : 'Nama Pemohon', pemohon || '-', 'Nomor', nomor],
       ['Jabatan', jabPemohon || 'Staf Admin', 'Tanggal', tglPanjang],
     ]
     for (const [k1, v1, k2, v2] of barisMeta) {
-      doc.setFont(font, 'bold'); doc.text(k1, m, y); doc.setFont(font, 'normal'); doc.text(`: ${v1}`, m + 30, y)
+      doc.setFont(font, 'bold'); doc.text(k1, m, y); doc.setFont(font, 'normal'); doc.text(`: ${v1}`, m + 33, y)
       doc.setFont(font, 'bold'); doc.text(k2, m + cw * 0.56, y); doc.setFont(font, 'normal'); doc.text(`: ${v2}`, m + cw * 0.56 + 20, y)
       y += 5.8
     }
@@ -420,8 +450,8 @@ function gambarHalamanTransaksi(doc, item, {
     ? item.items.map((it, i) => ({ no: String(i + 1), tgl: tglPanjang, ket: `${it.nama}${it.qty ? ` (${it.qty} ${it.satuan || 'unit'})` : ''}`, nominal: it.total ?? (it.qty || 1) * (it.harga || 0) }))
     : [{ no: '1', tgl: tglPanjang, ket: jenis === 'slip-gaji' ? 'Gaji Pokok' : (item.ket || namaPos), nominal: item.nominal }]
 
-  const mono = formatId === 'sinar-cahaya' || formatId === 'catur' || formatId === 'wardah'
-  if (formatId === 'noorhana') {
+  const mono = formatId === 'sinar-cahaya' || formatId === 'catur' || formatId === 'wardah' || formatId === 'serif-dua-garis' || formatId === 'mono-akuntansi'
+  if (formatId === 'noorhana' || formatId === 'teal-hr') {
     // 2 kolom berdampingan untuk Slip Gaji maupun Reimbursement
     const half = cw / 2 - 3
     doc.setFont(font, 'bold'); doc.setFontSize(fs); doc.setTextColor(...utamaRgb)
@@ -450,7 +480,7 @@ function gambarHalamanTransaksi(doc, item, {
     doc.text('TOTAL', m + 2, y + 4); doc.text(rp(item.nominal), m + half - 2, y + 4, { align: 'right' })
     doc.text('TOTAL POTONGAN', m + half + 8, y + 4); doc.text('Rp -', pw - m - 2, y + 4, { align: 'right' })
     y += 12
-  } else if (formatId === 'catur' || formatId === 'wardah') {
+  } else if (formatId === 'catur' || formatId === 'wardah' || formatId === 'serif-dua-garis' || formatId === 'amber-hangat') {
     // Gaya polos tanpa kotak tabel (garis atas-bawah elegan + huruf Serif besar)
     doc.setDrawColor(40, 40, 40); doc.setLineWidth(0.5); doc.line(m, y, pw - m, y)
     doc.setFont(font, 'bold'); doc.setFontSize(fs); doc.setTextColor(25, 25, 25)
@@ -481,8 +511,8 @@ function gambarHalamanTransaksi(doc, item, {
         ? [{ label: 'No', w: 12, a: 'center' }, { label: 'Tanggal', w: 32, a: 'left' }, { label: 'Uraian Pembayaran', w: cw - 110, a: 'left' }, { label: 'Kategori', w: 28, a: 'left' }, { label: 'Jumlah (Rp)', w: 38, a: 'right' }]
         : [{ label: 'No', w: 12, a: 'center' }, { label: 'Tanggal', w: 34, a: 'left' }, { label: 'Uraian Pengeluaran', w: cw - 86, a: 'left' }, { label: 'Jumlah (Rp)', w: 40, a: 'right' }]
 
-    const rowH = formatId === 'charis' ? 9.5 : formatId === 'voucher' ? 7.5 : 8.2
-    const garisHorizSaja = formatId === 'fadilah' || formatId === 'charis'
+    const rowH = formatId === 'charis' || formatId === 'emerald-ringkas' ? 9.5 : formatId === 'voucher' || formatId === 'mono-akuntansi' ? 7.5 : 8.2
+    const garisHorizSaja = formatId === 'fadilah' || formatId === 'charis' || formatId === 'emerald-ringkas' || formatId === 'slate-minimalis'
     if (mono) {
       doc.setDrawColor(25, 25, 25); doc.setLineWidth(0.5)
       doc.rect(m, y, cw, rowH)
@@ -506,7 +536,7 @@ function gambarHalamanTransaksi(doc, item, {
 
     doc.setFont(font, 'normal'); doc.setFontSize(fs - 0.3); doc.setTextColor(30, 30, 30)
     daftarBaris.forEach((bRow, rIdx) => {
-      if (formatId === 'charis' && rIdx % 2 === 1) {
+      if ((formatId === 'charis' || formatId === 'navy-eksekutif' || formatId === 'emerald-ringkas') && rIdx % 2 === 1) {
         doc.setFillColor(...tintRgb); doc.rect(m, y, cw, rowH, 'F')
       }
       doc.setDrawColor(mono ? 40 : 200, mono ? 40 : 205, mono ? 40 : 202); doc.setLineWidth(mono ? 0.35 : 0.25)
@@ -524,7 +554,7 @@ function gambarHalamanTransaksi(doc, item, {
     })
 
     // Baris subtotal tabel
-    const footerGelap = formatId === 'bintang-madani'
+    const footerGelap = formatId === 'bintang-madani' || formatId === 'indigo-audit' || formatId === 'maroon-korporat'
     doc.setFillColor(...(footerGelap ? utamaRgb : mono ? [242, 242, 242] : tintRgb))
     doc.rect(m, y, cw, rowH, garisHorizSaja ? 'F' : 'FD')
     doc.setFont(font, 'bold'); doc.setTextColor(...(footerGelap ? [255, 255, 255] : [25, 25, 25]))
@@ -548,7 +578,7 @@ function gambarHalamanTransaksi(doc, item, {
 
   // --- KOTAK TOTAL & TERBILANG BERBEDA PER FORMAT ---
   const labelTot = jenis === 'slip-gaji' ? 'TOTAL GAJI DITERIMA' : jenis === 'pengajuan-reimburse' ? 'TOTAL PENGAJUAN REIMBURSEMENT' : 'TOTAL REIMBURSEMENT'
-  if (formatId === 'charis') {
+  if (formatId === 'charis' || formatId === 'navy-eksekutif' || formatId === 'indigo-audit') {
     // Banner pita gelap penuh berisi total besar + terbilang putih (tinggi otomatis bila terbilang 2 baris)
     doc.setFont(font, 'normal'); doc.setFontSize(8)
     const terbLines = doc.splitTextToSize(`(${terb.toUpperCase()})`, cw - 10)
@@ -560,7 +590,7 @@ function gambarHalamanTransaksi(doc, item, {
     doc.setFont(font, 'normal'); doc.setFontSize(8)
     doc.text(terbLines, pw - m - 5, y + 14, { align: 'right' })
     y += banH + 5
-  } else if (formatId === 'bina-insani') {
+  } else if (formatId === 'bina-insani' || formatId === 'amber-hangat') {
     // Kotak sorot kuning + kotak terbilang abu/tint (tinggi otomatis agar tidak keluar bingkai)
     doc.setFillColor(...warna2Rgb); doc.setDrawColor(...utamaRgb); doc.setLineWidth(0.35)
     doc.rect(m, y, cw, 10, 'FD')
@@ -574,7 +604,7 @@ function gambarHalamanTransaksi(doc, item, {
     doc.setFont(font, 'bold'); doc.setFontSize(8.5); doc.setTextColor(...utamaRgb); doc.text('Terbilang :', m + 4, y + 5)
     doc.setFont(font, 'italic'); doc.setFontSize(9); doc.setTextColor(35, 35, 35); doc.text(terbLines, m + 4, y + 10)
     y += boxH + 4
-  } else if (formatId === 'fadilah') {
+  } else if (formatId === 'fadilah' || formatId === 'emerald-ringkas' || formatId === 'slate-minimalis') {
     // Kotak total berbingkai + terbilang bergaris tebal kiri-kanan
     doc.setFillColor(...tintRgb); doc.setDrawColor(...utamaRgb); doc.setLineWidth(0.5)
     doc.rect(m, y, cw, 10, 'FD')
@@ -589,8 +619,14 @@ function gambarHalamanTransaksi(doc, item, {
     doc.setFont(font, 'bold'); doc.setFontSize(8.5); doc.setTextColor(50, 50, 50); doc.text('Terbilang :', m + 5, y + 4.8)
     doc.setFont(font, 'italic'); doc.setFontSize(9); doc.text(terbLines, m + 5, y + 9.8)
     y += boxH + 4
+  } else if (formatId === 'wardah' || formatId === 'serif-dua-garis') {
+    // Total sudah tercantum rapi di garis ganda bawah tabel; cukup tampilkan Terbilang di bawahnya
+    doc.setFont(font, 'italic'); doc.setFontSize(9); doc.setTextColor(40, 40, 40)
+    const terbLines = doc.splitTextToSize(`Terbilang: ${terb}`, cw)
+    doc.text(terbLines, m, y)
+    y += 3 + terbLines.length * 4.5
   } else {
-    // Minimalis / Serif / Noorhana / Voucher
+    // Minimalis / Catur / Noorhana / Voucher
     doc.setDrawColor(...(mono ? [40, 40, 40] : utamaRgb)); doc.setLineWidth(0.45)
     doc.rect(m, y, cw, 9.5)
     doc.setFont(font, 'bold'); doc.setFontSize(10); doc.setTextColor(25, 25, 25)
@@ -616,9 +652,12 @@ function gambarHalamanTransaksi(doc, item, {
       doc.line(xTrf, y + 1, xTrf + doc.getTextWidth('Transfer Bank'), y + 1)
     }
     y += 7
-  } else if (formatId === 'wardah' || formatId === 'bintang-madani') {
+  } else if (formatId === 'wardah' || formatId === 'bintang-madani' || formatId === 'serif-dua-garis' || formatId === 'indigo-audit') {
     doc.setFont(font, 'normal'); doc.setFontSize(9); doc.setTextColor(50, 50, 50)
-    doc.text('Pengeluaran tersebut benar untuk kepentingan operasional perusahaan dan telah diverifikasi sesuai bukti pendukung.', m, y + 2, { maxWidth: cw })
+    const pernyataan = jenis === 'slip-gaji'
+      ? 'Pembayaran gaji karyawan tersebut telah diverifikasi dan dibayarkan sesuai daftar payroll perusahaan.'
+      : 'Pengeluaran tersebut benar untuk kepentingan operasional perusahaan dan telah diverifikasi sesuai bukti pendukung.'
+    doc.text(pernyataan, m, y + 2, { maxWidth: cw })
     y += 9
   }
 
@@ -697,14 +736,14 @@ function gambarHalamanRekap(doc, items, {
 
 // Bangun PDF (Uint8Array) untuk satu pos Beban Usaha.
 export function buatPdfPos(pos, {
-  items, formatId = 'bina-insani', warnaUtama, warnaSekunder,
+  items, formatId = 'bina-insani', warnaUtama, warnaSekunder, fontOverride = '',
   kop = null, footer = null, identitas = {},
 } = {}) {
   const daftar = items || pos.terpilih || []
   const fmt = FORMAT_BEBAN.find(f => f.id === formatId) || FORMAT_BEBAN[0]
   const utamaRgb = hexKeRgb(warnaUtama || fmt.warna)
   const warna2Rgb = hexKeRgb(warnaSekunder || fmt.warna2, campurPutih(utamaRgb, 0.85))
-  const font = fmt.font || 'helvetica'
+  const font = fontOverride || fmt.font || 'helvetica'
   const doc = new jsPDF({ unit: 'mm', format: 'a4' })
   const kodePt = (identitas.namaPt || 'PT').replace(/^PT\.?\s+/i, '').split(/\s+/).map(w => w[0] || '').join('').slice(0, 4) || 'PT'
   const opsi = {

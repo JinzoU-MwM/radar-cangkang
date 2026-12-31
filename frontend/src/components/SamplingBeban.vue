@@ -58,6 +58,7 @@ const kop = ref(null), footer = ref(null)
 const ikutWarnaKop = ref(true)
 const warnaKop = ref(null) // { utama, warna2, gayaKop }
 const warnaManual = ref('#0f5c35')
+const warnaManualDiubah = ref(false)
 const formatId = ref(FORMAT_BEBAN[0].id)
 const pemakaian = ref(muatPemakaianFormat())
 const pemakaianInv = ref(muatPemakaianInvBeban())
@@ -173,10 +174,10 @@ function namaGayaVal(val) {
 
 const daftarBentrokTerpadu = computed(() => {
   const hasil = []
-  for (const p of POS_GAYA_LAPKEU) {
-    const val = gayaPerPos[p.id]
+  for (const k of kartuPosTampil.value) {
+    const val = getGayaPos(k.katId, k.posGl?.nama)
     const b = cekBentrokGayaVal(val)
-    if (b.length) hasil.push({ pos: p.nama, gaya: namaGayaVal(val), pts: b.map(x => x.pt).join(', ') })
+    if (b.length) hasil.push({ pos: k.nama, gaya: namaGayaVal(val), pts: b.map(x => x.pt).join(', ') })
   }
   return hasil
 })
@@ -264,6 +265,7 @@ function acakKombinasiUnik() {
   }
   simpanGayaKapAktif()
   kombinasiAktif.value = hasil
+  warnaManualDiubah.value = false
   if (!ikutWarnaKop.value || !warnaKop.value) {
     warnaManual.value = hasil.palet.utama
   }
@@ -272,6 +274,7 @@ function acakKombinasiUnik() {
 
 function resetKombinasiAktif() {
   kombinasiAktif.value = null
+  warnaManualDiubah.value = false
 }
 
 function variasiAktifPdf() {
@@ -352,8 +355,7 @@ function unduhPdfPosGaya(posId) {
       { id: 'ex1', tgl: `15/01/${tahunData.value || new Date().getFullYear()}`, noJurnal: '1004', ket: pMeta.nama, nominal: 5_000_000, metode: 'transfer' },
     ]
     const bytes = buatPdfPos({ nama: `Beban ${pMeta.nama}`, jenis, terpilih: itemsContoh }, {
-      ...opsiPdf(),
-      formatId: fId,
+      ...opsiPdf(fId),
       identitas: {
         ...identitas,
         namaPt: identitas.namaPt || 'PT Contoh Wisata',
@@ -382,8 +384,7 @@ function unduhWordPosGaya(posId, posGl = null) {
     { id: 'ex1', tgl: `15/01/${tahunData.value || new Date().getFullYear()}`, noJurnal: '1004', ket: pMeta.nama, nominal: 5_000_000, metode: 'transfer' },
   ]
   const bytes = buatDocxPos({ nama: `Beban ${pMeta.nama}`, jenis, terpilih: itemsContoh }, {
-    ...opsiPdf(),
-    formatId: fId,
+    ...opsiPdf(fId),
     identitas: {
       ...identitas,
       namaPt: identitas.namaPt || 'PT Contoh Wisata',
@@ -451,14 +452,8 @@ async function muatGambarPratinjau() {
     jenis: pratinjauJenis.value,
     terpilih: itemsContoh,
   }
-  const warnaUtama = (ikutWarnaKop.value && warnaKop.value?.utama) ? warnaKop.value.utama : f.warna
-  const warnaSekunder = (ikutWarnaKop.value && warnaKop.value?.warna2) ? warnaKop.value.warna2 : f.warna2
   pratinjauPdfBytes = buatPdfPos(posContoh, {
-    formatId: f.id,
-    warnaUtama,
-    warnaSekunder,
-    kop: kop.value,
-    footer: footer.value,
+    ...opsiPdf(f.id),
     identitas: {
       ...identitas,
       namaPt: identitas.namaPt || f.ptContoh,
@@ -968,7 +963,9 @@ function opsiPdf(targetFormatId = null) {
   const fObj = FORMAT_BEBAN.find(x => x.id === fId) || formatAktif.value
   const warnaUtama = (ikutWarnaKop.value && warnaKop.value?.utama)
     ? warnaKop.value.utama
-    : kombinasiAktif.value?.palet?.utama || fObj.warna
+    : warnaManualDiubah.value
+      ? warnaManual.value
+      : kombinasiAktif.value?.palet?.utama || fObj.warna
   const warnaSekunder = (ikutWarnaKop.value && warnaKop.value?.warna2)
     ? warnaKop.value.warna2
     : kombinasiAktif.value?.palet?.warna2 || fObj.warna2
@@ -976,6 +973,7 @@ function opsiPdf(targetFormatId = null) {
     formatId: fId,
     warnaUtama,
     warnaSekunder,
+    fontOverride: kombinasiAktif.value?.font?.id || '',
     kop: kop.value,
     footer: footer.value,
     identitas: { ...identitas },
@@ -1064,7 +1062,7 @@ function kumpulkanDokumenPos({ pakaiPdf = true, pakaiWord = true } = {}) {
     const oPos = opsiPdf(fInt)
     if ((modeCakupan.value === '55' || modeCakupan.value === 'keduanya') && p.terpilih.length) {
       if (pakaiPdf) berkas.push({ path: `${folder}/${namaFilePos(p, '', 'pdf')}`, data: buatPdfPosEfektif(p, p.terpilih) })
-      if (pakaiWord && g.tipe === 'int') berkas.push({ path: `${folder}/${namaFilePos(p, '', 'docx')}`, data: buatDocxPos(p, { ...oPos, items: p.terpilih }) })
+      if (pakaiWord) berkas.push({ path: `${folder}/${namaFilePos(p, '', 'docx')}`, data: buatDocxPos(p, { ...oPos, items: p.terpilih }) })
       if (sertakanSisa.value && p.sisa.length) {
         if (pakaiPdf) berkas.push({ path: `${folder}/${namaFilePos(p, ' Sisa', 'pdf')}`, data: buatPdfSisa(p, { ...oPos, items: p.sisa }) })
         if (pakaiWord) berkas.push({ path: `${folder}/${namaFilePos(p, ' Sisa', 'docx')}`, data: buatDocxSisa(p, { ...oPos, items: p.sisa }) })
@@ -1073,7 +1071,7 @@ function kumpulkanDokumenPos({ pakaiPdf = true, pakaiWord = true } = {}) {
     if ((modeCakupan.value === '100' || modeCakupan.value === 'keduanya') && p.semua.length) {
       const akh = modeCakupan.value === 'keduanya' ? ' (100%)' : ''
       if (pakaiPdf) berkas.push({ path: `${folder}/${namaFilePos(p, akh, 'pdf')}`, data: buatPdfPosEfektif(p, p.semua) })
-      if (pakaiWord && g.tipe === 'int') berkas.push({ path: `${folder}/${namaFilePos(p, akh, 'docx')}`, data: buatDocxPos(p, { ...oPos, items: p.semua }) })
+      if (pakaiWord) berkas.push({ path: `${folder}/${namaFilePos(p, akh, 'docx')}`, data: buatDocxPos(p, { ...oPos, items: p.semua }) })
     }
   }
   return { berkas, lampiran }
@@ -1224,7 +1222,7 @@ defineExpose({
         </label>
         <button v-if="footer" type="button" class="btn kecil-btn" @click="footer = null">Hapus footer</button>
         <label class="cek-inline"><input type="checkbox" v-model="ikutWarnaKop"> Ikuti warna kop surat</label>
-        <label class="cek-inline">Warna aksen <input type="color" v-model="warnaManual" :disabled="ikutWarnaKop && !!warnaKop"></label>
+        <label class="cek-inline">Warna aksen <input type="color" v-model="warnaManual" :disabled="ikutWarnaKop && !!warnaKop" @input="warnaManualDiubah = true"></label>
         <span v-if="warnaKop" class="chip">Warna kop terdeteksi: {{ warnaKop.utama }}</span>
       </div>
     </section>
@@ -1433,7 +1431,7 @@ defineExpose({
             v-for="k in kartuPosTampil"
             :key="k.key"
             class="baris-pos-gaya"
-            :class="{ bentrok: cekBentrokGayaVal(gayaPerPos[k.katId]).length > 0, buka: k.posGl && bukaPos[k.posGl.nama] }"
+            :class="{ bentrok: cekBentrokGayaVal(getGayaPos(k.katId, k.posGl?.nama)).length > 0, buka: k.posGl && bukaPos[k.posGl.nama] }"
           >
             <div class="pos-gaya-info">
               <b :title="k.nama">{{ k.nama }}</b>
@@ -1699,7 +1697,7 @@ defineExpose({
           <button v-if="pratinjauFmt || pratinjauInvFmt" type="button" class="btn utama kecil-btn" @click="pakaiFormatPratinjau">Pakai gaya ini</button>
           <template v-else-if="pratinjauPos">
             <button type="button" class="btn utama kecil-btn" @click="unduhPdfPos(pratinjauPos, modeCakupan === '100' ? '100' : '55')">Unduh PDF</button>
-            <button v-if="pratinjauPos.jenis !== 'invoice-vendor'" type="button" class="btn kecil-btn" @click="unduhWordPos(pratinjauPos, modeCakupan === '100' ? '100' : '55')">Unduh Word</button>
+            <button type="button" class="btn kecil-btn" @click="unduhWordPos(pratinjauPos, modeCakupan === '100' ? '100' : '55')">Unduh Word</button>
           </template>
           <button type="button" class="btn kecil-btn" @click="tutupPratinjau">Tutup</button>
         </div>

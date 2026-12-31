@@ -150,7 +150,7 @@ function gambarTabelItem(doc, items, yStart, {
   }
 
   // Baris Grand Total
-  if (formatId === 'printing-modern' || formatId === 'agency-promosi') {
+  if (formatId === 'printing-modern' || formatId === 'agency-promosi' || formatId === 'ritel-maroon' || formatId === 'modern-teal') {
     doc.setFillColor(...utamaRgb)
     doc.rect(xLabel - 3, y, cTotal - (xLabel - 3), 9, 'F')
     doc.setTextColor(255, 255, 255)
@@ -216,7 +216,7 @@ function gambarHalamanKwitansi(doc, inv, { fmt, utamaRgb, tintRgb, klien }) {
   const baris = [
     ['Sudah terima dari', klien.namaPt || '-'],
     ['Alamat', klien.alamatPt || '-'],
-    ['Uang sejumlah', `${kapitalAwal(terbilang(ringkas.total))} rupiah`],
+    ['Uang sejumlah', kapitalAwal(terbilang(ringkas.total))],
     ['Untuk pembayaran', inv.uraian || inv.posNama || 'Biaya Operasional'],
   ]
   doc.setFontSize(10.5)
@@ -337,7 +337,7 @@ function gambarHalamanTagihanGedung(doc, inv, { fmt, utamaRgb, tintRgb, klien })
 
   doc.setFont(fmt.font, 'italic')
   doc.setFontSize(8.5)
-  doc.text(`Terbilang: ${kapitalAwal(terbilang(ringkas.total))} rupiah`, m, y + 2)
+  doc.text(`Terbilang: ${kapitalAwal(terbilang(ringkas.total))}`, m, y + 2)
   if (v.bank) {
     doc.setFont(fmt.font, 'normal')
     doc.text(`Pembayaran melalui transfer ke: ${v.bank}`, m, y + 8)
@@ -456,7 +456,7 @@ function gambarHalamanFnbKafe(doc, inv, { fmt, utamaRgb, tintRgb, klien }) {
     ['SUDAH TERIMA DARI', klien.namaPt || '-'],
     ['DIBERIKAN KEPADA', v.nama || '-'],
     ['BERUPA', rincianText || inv.uraian || inv.posNama || 'Konsumsi Rapat / Jamuan'],
-    ['TOTAL PEMBAYARAN', `${rp(ringkas.total)} (${kapitalAwal(terbilang(ringkas.total))} rupiah)`],
+    ['TOTAL PEMBAYARAN', `${rp(ringkas.total)} (${kapitalAwal(terbilang(ringkas.total))})`],
   ]
   doc.setFontSize(9.5)
   doc.setTextColor(25, 25, 25)
@@ -724,10 +724,10 @@ function gambarHalamanInvoice(doc, inv, { formatId, klien, variasi = null }) {
   // Tabel item
   const gayaTabel =
     variasi?.gayaTabel
-      || (formatId === 'atk-kotak' ? 'kotak'
-        : formatId === 'printing-modern' || formatId === 'agency-promosi' || formatId === 'jasa-maintenance' || formatId === 'tagihan-utilitas' ? 'zebra'
-          : formatId === 'catering-minimalis' ? 'minimalis'
-            : formatId === 'monokrom-audit' || formatId === 'nota-toko' ? 'monokrom'
+      || (formatId === 'atk-kotak' || formatId === 'korporat-emas' || formatId === 'dagang-garis-ganda' ? 'kotak'
+        : formatId === 'printing-modern' || formatId === 'agency-promosi' || formatId === 'jasa-maintenance' || formatId === 'tagihan-utilitas' || formatId === 'ritel-maroon' || formatId === 'modern-teal' ? 'zebra'
+          : formatId === 'catering-minimalis' || formatId === 'minimalis-slate' ? 'minimalis'
+            : formatId === 'monokrom-audit' || formatId === 'nota-toko' || formatId === 'billing-serif-mono' ? 'monokrom'
               : 'klasik')
 
   y = gambarTabelItem(doc, inv.items, y, {
@@ -739,7 +739,7 @@ function gambarHalamanInvoice(doc, inv, { formatId, klien, variasi = null }) {
   doc.setFont(fmt.font, 'italic')
   doc.setFontSize(8.5)
   doc.setTextColor(60, 60, 60)
-  const terb = doc.splitTextToSize(`Terbilang: ${kapitalAwal(terbilang(ringkas.total))} rupiah`, pw - 2 * m)
+  const terb = doc.splitTextToSize(`Terbilang: ${kapitalAwal(terbilang(ringkas.total))}`, pw - 2 * m)
   doc.text(terb, m, y + 2)
   y += terb.length * 4.2 + 6
 
