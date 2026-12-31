@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   FORMAT_INVOICE_BEBAN,
+  daftarOpsiGayaPos,
   deteksiKategoriVendor,
   buatNoInvoiceVendor,
   pecahNominalKeItem,
@@ -19,6 +20,16 @@ describe('invoiceBeban', () => {
     expect(FORMAT_INVOICE_BEBAN).toHaveLength(18)
     const ids = new Set(FORMAT_INVOICE_BEBAN.map(f => f.id))
     expect(ids.size).toBe(18)
+  })
+
+  it('menyediakan 10 opsi gaya spesifik per pos (Gaji hanya berisi gaya Gaji/Internal)', () => {
+    const posIds = ['gaji', 'atk', 'cetak', 'konsumsi', 'pantry', 'maintenance', 'utilitas', 'sewa', 'dinas', 'operasional']
+    for (const id of posIds) {
+      const opsi = daftarOpsiGayaPos(id)
+      expect(opsi).toHaveLength(10)
+      expect(new Set(opsi.map(o => o.val)).size).toBe(10)
+    }
+    expect(daftarOpsiGayaPos('gaji').every(o => o.tipe === 'int')).toBe(true)
   })
 
   it('mendeteksi kategori vendor dari nama pos beban usaha', () => {
