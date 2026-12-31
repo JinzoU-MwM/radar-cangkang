@@ -41,6 +41,7 @@ export const JENIS_DOKUMEN = [
   { id: 'rekap-periode', nama: 'Rekap Multi-Tanggal (Per Bulan)' },
   { id: 'fee-agen', nama: 'Surat Pembayaran Fee Agen' },
   { id: 'bkk', nama: 'Bukti Kas/Bank Keluar (BKK)' },
+  { id: 'invoice-vendor', nama: 'Invoice Vendor (Eksternal)' },
   { id: 'lewati', nama: 'Kosongkan / Lewati' },
 ]
 
