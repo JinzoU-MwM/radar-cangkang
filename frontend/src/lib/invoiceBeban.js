@@ -967,7 +967,79 @@ export function cekSidikJariKap(riwayat, kap, sidikJari, tahun = '') {
 // Ekstrak nama kota singkat dari Alamat PT untuk tempat tanda tangan (mis. "Jl. X, Kota Bekasi, Jawa Barat" → "Bekasi").
 const PROVINSI_RX = /^(dki\s+jakarta|jawa\s+(barat|tengah|timur)|banten|di\s*yogyakarta|bali|sumatera\s+(utara|barat|selatan)|riau|kepulauan\s+riau|lampung|bengkulu|jambi|aceh|kalimantan\s+(barat|tengah|selatan|timur|utara)|sulawesi\s+(utara|tengah|selatan|tenggara|barat)|gorontalo|maluku(\s+utara)?|papua(\s+\w+)?|nusa\s+tenggara\s+(barat|timur)|indonesia|\d{5})$/i
 
-const KOTA_POPULER_RX = /\b(jakarta\s+(?:selatan|timur|barat|utara|pusat)|tangerang\s+selatan|bandung\s+barat|rangkasbitung|tangerang|jakarta|bandung|surabaya|semarang|bekasi|bogor|depok|medan|makassar|palembang|yogyakarta|sleman|bantul|denpasar|malang|sidoarjo|gresik|serang|cilegon|karawang|cirebon|sukabumi|tasikmalaya|pekanbaru|batam|padang|pontianak|balikpapan|samarinda|banjarmasin|manado|surakarta|solo|purwokerto|cimahi|cikarang|cibinong|ciputat|pamulang|lebak)\b/i
+// Daftar 98 Kota di Indonesia (93 Kota Otonom + 5 Kota Administrasi DKI Jakarta)
+const DAFTAR_98_KOTA = [
+  // Multi-kata dulu agar cocok lebih spesifik
+  'Jakarta Pusat', 'Jakarta Barat', 'Jakarta Selatan', 'Jakarta Timur', 'Jakarta Utara',
+  'Tangerang Selatan', 'Bandar Lampung', 'Banda Aceh', 'Padang Panjang', 'Pagar Alam',
+  'Palangka Raya', 'Sungai Penuh', 'Tebing Tinggi', 'Tidore Kepulauan',
+  // Sumatra
+  'Langsa', 'Lhokseumawe', 'Sabang', 'Subulussalam',
+  'Medan', 'Binjai', 'Gunungsitoli', 'Padangsidimpuan', 'Pematangsiantar', 'Sibolga', 'Tanjungbalai',
+  'Padang', 'Bukittinggi', 'Pariaman', 'Payakumbuh', 'Sawahlunto', 'Solok',
+  'Pekanbaru', 'Dumai', 'Batam', 'Tanjungpinang', 'Jambi', 'Bengkulu',
+  'Palembang', 'Lubuklinggau', 'Prabumulih', 'Pangkalpinang', 'Metro',
+  // Jawa & Banten
+  'Serang', 'Cilegon', 'Tangerang',
+  'Bandung', 'Banjar', 'Bekasi', 'Bogor', 'Cimahi', 'Cirebon', 'Depok', 'Sukabumi', 'Tasikmalaya',
+  'Semarang', 'Surakarta', 'Solo', 'Magelang', 'Pekalongan', 'Salatiga', 'Tegal', 'Yogyakarta',
+  'Surabaya', 'Batu', 'Blitar', 'Kediri', 'Madiun', 'Malang', 'Mojokerto', 'Pasuruan', 'Probolinggo',
+  // Kalimantan
+  'Pontianak', 'Singkawang', 'Banjarbaru', 'Banjarmasin', 'Samarinda', 'Balikpapan', 'Bontang', 'Tarakan',
+  // Sulawesi
+  'Manado', 'Bitung', 'Kotamobagu', 'Tomohon', 'Gorontalo', 'Palu', 'Makassar', 'Palopo', 'Parepare', 'Kendari', 'Baubau',
+  // Bali & Nusa Tenggara
+  'Denpasar', 'Mataram', 'Bima', 'Kupang',
+  // Maluku & Papua
+  'Ambon', 'Tual', 'Ternate', 'Jayapura', 'Sorong',
+  // Fallback nama kota umum
+  'Jakarta',
+]
+
+// Pemetaan Kabupaten → Ibu Kota Kabupaten (untuk daerah yang nama ibu kotanya berbeda dari nama kabupatennya)
+const IBU_KOTA_KAB = {
+  // Jawa & Banten
+  lebak: 'Rangkasbitung', serang: 'Ciruas', tangerang: 'Tigaraksa', bekasi: 'Cikarang',
+  bogor: 'Cibinong', bandung: 'Soreang', 'bandung barat': 'Ngamprah', cirebon: 'Sumber',
+  sukabumi: 'Palabuhanratu', tasikmalaya: 'Singaparna', banyumas: 'Purwokerto',
+  grobogan: 'Purwodadi', magelang: 'Mungkid', pekalongan: 'Kajen', semarang: 'Ungaran',
+  tegal: 'Slawi', gunungkidul: 'Wonosari', 'kulon progo': 'Wates', blitar: 'Kanigoro',
+  kediri: 'Ngasem', madiun: 'Caruban', malang: 'Kepanjen', mojokerto: 'Mojosari',
+  pasuruan: 'Bangil', probolinggo: 'Kraksaan',
+  // Sumatra
+  'deli serdang': 'Lubuk Pakam', asahan: 'Kisaran', karo: 'Kabanjahe', labuhanbatu: 'Rantauprapat',
+  langkat: 'Stabat', simalungun: 'Raya', agam: 'Lubuk Basung', 'tanah datar': 'Batusangkar',
+  pasaman: 'Lubuk Sikaping', kampar: 'Bangkinang', bintan: 'Bandar Seri Bentan', batanghari: 'Muara Bulian',
+  merangin: 'Bangko', 'aceh besar': 'Jantho', 'aceh barat': 'Meulaboh', 'aceh selatan': 'Tapaktuan',
+  pidie: 'Sigli', 'lampung selatan': 'Kalianda', 'lampung tengah': 'Gunung Sugih',
+  'lampung utara': 'Kotabumi', 'bengkulu selatan': 'Manna',
+  // Kalimantan
+  banjar: 'Martapura', 'barito kuala': 'Marabahan', tabalong: 'Tanjung', 'tanah bumbu': 'Batulicin',
+  'kutai kartanegara': 'Tenggarong', 'kutai timur': 'Sangatta', berau: 'Tanjung Redeb', paser: 'Tana Paser',
+  'kubu raya': 'Sungai Raya', 'kapuas hulu': 'Putussibau', bulungan: 'Tanjung Selor',
+  'kotawaringin barat': 'Pangkalan Bun', 'kotawaringin timur': 'Sampit',
+  // Sulawesi
+  gowa: 'Sungguminasa', bone: 'Watampone', wajo: 'Sengkang', jeneponto: 'Bontosunggu',
+  luwu: 'Belopa', 'tana toraja': 'Makale', minahasa: 'Tondano', 'minahasa utara': 'Airmadidi',
+  banggai: 'Luwuk', donggala: 'Banawa', sigi: 'Sigi Biromaru', 'polewali mandar': 'Polewali',
+  buton: 'Pasarwajo',
+  // Bali & Nusa Tenggara
+  badung: 'Mangupura', buleleng: 'Singaraja', jembrana: 'Negara', karangasem: 'Amlapura',
+  klungkung: 'Semarapura', 'lombok barat': 'Gerung', 'lombok tengah': 'Praya', 'lombok timur': 'Selong',
+  sumbawa: 'Sumbawa Besar', belu: 'Atambua', 'flores timur': 'Larantuka', sikka: 'Maumere',
+  'manggarai barat': 'Labuan Bajo',
+  // Maluku & Papua
+  'maluku tengah': 'Masohi', 'maluku tenggara': 'Langgur', 'halmahera utara': 'Tobelo',
+  'kepulauan sula': 'Sanana', jayapura: 'Sentani', mimika: 'Timika', jayawijaya: 'Wamena',
+  merauke: 'Merauke', sorong: 'Aimas', 'sorong selatan': 'Teminabuan', 'boven digoel': 'Tanah Merah',
+}
+
+const escRx = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const IBU_KOTA_LIST = [...new Set(Object.values(IBU_KOTA_KAB))].filter(x => x.toLowerCase() !== 'raya' && x.toLowerCase() !== 'negara' && x.toLowerCase() !== 'sumber' && x.toLowerCase() !== 'tanjung').sort((a, b) => b.length - a.length)
+const IBU_KOTA_KHUSUS_RX = new RegExp(`\\b(${IBU_KOTA_LIST.map(escRx).join('|')})\\b`, 'i')
+const KOTA_98_RX = new RegExp(`\\b(${[...DAFTAR_98_KOTA].sort((a, b) => b.length - a.length).map(escRx).join('|')})\\b`, 'i')
+const KAB_UNIK_KEYS = Object.keys(IBU_KOTA_KAB).filter(k => !DAFTAR_98_KOTA.some(c => c.toLowerCase() === k)).sort((a, b) => b.length - a.length)
+const KAB_UNIK_RX = new RegExp(`\\b(${KAB_UNIK_KEYS.map(escRx).join('|')})\\b`, 'i')
 
 function rapikanKapitalKota(s) {
   const t = String(s || '').trim()
@@ -978,38 +1050,28 @@ function rapikanKapitalKota(s) {
   return t
 }
 
-const IBU_KOTA_KAB = {
-  lebak: 'Rangkasbitung',
-  banyumas: 'Purwokerto',
-  'bandung barat': 'Ngamprah',
-  'kulon progo': 'Wates',
-  gunungkidul: 'Wonosari',
-}
-
-const IBU_KOTA_KHUSUS_RX = /\b(rangkasbitung|purwokerto|cibinong|cikarang|tigaraksa|soreang|ngamprah|ungaran|slawi|kepanjen|wonosari|wates|pelabuhanratu|singaparna|ciruas)\b/i
-
 export function ekstrakKotaDariAlamat(alamat = '') {
   const s = String(alamat || '').trim()
   if (!s) return ''
-  // 1. Jika eksplisit ada "Kota ..." → langsung pakai nama kotanya
+  // 1. Jika eksplisit ada "Kota ..." → langsung pakai nama kotanya (tanpa kata "Kota")
   const mKota = s.match(/\bkota(?:\s+adm(?:inistrasi)?\.?)?\s+([A-Za-z][A-Za-z\s]{1,28}?)(?:,|\s*-\s*|\s+\d{5}|$)/i)
   if (mKota) return rapikanKapitalKota(mKota[1])
-  // 2. Prioritaskan ibu kota kabupaten yang lazim dipakai di tanggal surat (mis. Rangkasbitung untuk Kab. Lebak)
+  // 2. Prioritaskan nama ibu kota kabupaten yang eksplisit tertulis (mis. Rangkasbitung, Cibinong, Cikarang, Purwokerto, Labuan Bajo)
   const mIbu = s.match(IBU_KOTA_KHUSUS_RX)
   if (mIbu) return rapikanKapitalKota(mIbu[1])
-  // 3. Jika ada "Kab. ..." / "Kabupaten ..." → petakan ke ibu kota kabupaten bila ada, selain itu pakai nama kabupatennya
+  // 3. Jika eksplisit ada "Kab. ..." / "Kabupaten ..." → petakan ke ibu kota kabupatennya bila berbeda, selain itu pakai nama kabupatennya tanpa "Kabupaten"
   const mKab = s.match(/\b(?:kabupaten|kab\.?)\s+([A-Za-z][A-Za-z\s]{1,28}?)(?:,|\s*-\s*|\s+\d{5}|$)/i)
   if (mKab) {
     const kab = mKab[1].trim()
     return IBU_KOTA_KAB[kab.toLowerCase()] || rapikanKapitalKota(kab)
   }
-  // 4. Cek nama kota populer Indonesia (mis. Jakarta Selatan sebelum Jakarta)
-  const mp = s.match(KOTA_POPULER_RX)
-  if (mp) {
-    const hit = mp[1].trim()
-    return IBU_KOTA_KAB[hit.toLowerCase()] || rapikanKapitalKota(hit)
-  }
-  // 5. Pecah berdasarkan koma atau tanda hubung berjarak (" - ")
+  // 4. Cek salah satu dari 98 Kota di Indonesia
+  const m98 = s.match(KOTA_98_RX)
+  if (m98) return rapikanKapitalKota(m98[1])
+  // 5. Cek nama kabupaten unik tanpa awalan "Kab." (mis. Lebak → Rangkasbitung, Badung → Mangupura)
+  const mKabUnik = s.match(KAB_UNIK_RX)
+  if (mKabUnik) return IBU_KOTA_KAB[mKabUnik[1].toLowerCase()] || rapikanKapitalKota(mKabUnik[1])
+  // 6. Fallback: pecah berdasarkan koma atau tanda hubung berjarak (" - ")
   const bagian = s.split(/,|\s+-\s+/).map(x => x.replace(/\b\d{5}\b/g, '').trim()).filter(Boolean)
   for (let i = bagian.length - 1; i >= 0; i--) {
     const b = bagian[i].replace(/^(kec\.?|kecamatan|kel\.?|kelurahan)\s+/i, '').trim()
