@@ -232,7 +232,7 @@ function gambarTtd(doc, y, { jenis, formatId, kota, tglPanjang, pemohon, jabPemo
   const subDir = nmDir && nmDir.toLowerCase() === jbDir.toLowerCase() ? '' : jbDir
   doc.setFont(font, 'normal'); doc.setFontSize(9.5); doc.setTextColor(30, 30, 30)
 
-  if (formatId === 'voucher') {
+  if (formatId === 'voucher' || formatId === 'mono-akuntansi') {
     // 3 kolom berkotak: Dibuat oleh | Diperiksa oleh | Disetujui oleh
     const colW = (pw - 2 * m) / 3
     const cols = [
@@ -256,8 +256,8 @@ function gambarTtd(doc, y, { jenis, formatId, kota, tglPanjang, pemohon, jabPemo
   }
 
   const satuTtd = jenis === 'slip-gaji' && formatId !== 'catur'
-  if (satuTtd || formatId === 'sinar-cahaya' || formatId === 'wardah') {
-    const cx = formatId === 'sinar-cahaya' || formatId === 'wardah' ? pw / 2 : 148
+  if (satuTtd || formatId === 'sinar-cahaya' || formatId === 'wardah' || formatId === 'serif-dua-garis') {
+    const cx = formatId === 'sinar-cahaya' || formatId === 'wardah' || formatId === 'serif-dua-garis' ? pw / 2 : 148
     doc.text(tglLabel, cx, yStart, { align: 'center' })
     doc.text('Mengetahui & Menyetujui,', cx, yStart + 5.5, { align: 'center' })
     doc.setFont(font, 'bold')
@@ -736,14 +736,14 @@ function gambarHalamanRekap(doc, items, {
 
 // Bangun PDF (Uint8Array) untuk satu pos Beban Usaha.
 export function buatPdfPos(pos, {
-  items, formatId = 'bina-insani', warnaUtama, warnaSekunder,
+  items, formatId = 'bina-insani', warnaUtama, warnaSekunder, fontOverride = '',
   kop = null, footer = null, identitas = {},
 } = {}) {
   const daftar = items || pos.terpilih || []
   const fmt = FORMAT_BEBAN.find(f => f.id === formatId) || FORMAT_BEBAN[0]
   const utamaRgb = hexKeRgb(warnaUtama || fmt.warna)
   const warna2Rgb = hexKeRgb(warnaSekunder || fmt.warna2, campurPutih(utamaRgb, 0.85))
-  const font = fmt.font || 'helvetica'
+  const font = fontOverride || fmt.font || 'helvetica'
   const doc = new jsPDF({ unit: 'mm', format: 'a4' })
   const kodePt = (identitas.namaPt || 'PT').replace(/^PT\.?\s+/i, '').split(/\s+/).map(w => w[0] || '').join('').slice(0, 4) || 'PT'
   const opsi = {

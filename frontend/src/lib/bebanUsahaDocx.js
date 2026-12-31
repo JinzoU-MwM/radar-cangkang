@@ -99,7 +99,7 @@ function blokTtdXml({ jenis, formatId, kota, tglPanjang, pemohon, jabPemohon, di
   const tampilDir = nmDir || '( ........................... )'
   const subPem = nmPem && nmPem.toLowerCase() === jbPem.toLowerCase() ? '' : jbPem
   const subDir = nmDir && nmDir.toLowerCase() === jbDir.toLowerCase() ? '' : jbDir
-  if (formatId === 'voucher') {
+  if (formatId === 'voucher' || formatId === 'mono-akuntansi') {
     return tabelXml([
       {
         cells: [
@@ -118,8 +118,8 @@ function blokTtdXml({ jenis, formatId, kota, tglPanjang, pemohon, jabPemohon, di
     ], { lebar: [3200, 3200, 3200], borderColor: '999999' })
   }
   const satuTtd = jenis === 'slip-gaji' && formatId !== 'catur'
-  if (satuTtd || formatId === 'sinar-cahaya' || formatId === 'wardah') {
-    const al = formatId === 'sinar-cahaya' || formatId === 'wardah' ? 'center' : 'right'
+  if (satuTtd || formatId === 'sinar-cahaya' || formatId === 'wardah' || formatId === 'serif-dua-garis') {
+    const al = formatId === 'sinar-cahaya' || formatId === 'wardah' || formatId === 'serif-dua-garis' ? 'center' : 'right'
     return [
       p(r(tglLabel, { sz: 19, font }), { align: al, before: 260, after: 40 }),
       p(r('Mengetahui & Menyetujui,', { sz: 19, font }), { align: al, before: 0, after: 560 }),
@@ -148,7 +148,7 @@ function halamanTransaksiXml(item, {
   const judul = judulJenis(jenis)
   const kat = kategoriPos(namaPos)
   const terb = kapitalAwal(terbilang(item.nominal))
-  const mono = formatId === 'sinar-cahaya' || formatId === 'catur' || formatId === 'wardah'
+  const mono = formatId === 'sinar-cahaya' || formatId === 'catur' || formatId === 'wardah' || formatId === 'serif-dua-garis' || formatId === 'mono-akuntansi'
   const hdrBg = mono ? 'EFEFEF' : utamaHex
   const hdrFg = mono ? '1E1E1E' : 'FFFFFF'
 
@@ -162,35 +162,38 @@ function halamanTransaksiXml(item, {
   }
 
   // Judul & Periode
-  if (formatId === 'fadilah') {
+  if (formatId === 'fadilah' || formatId === 'slate-minimalis' || formatId === 'navy-eksekutif') {
     out.push(tabelXml([{
       cells: [
-        { text: judul, b: true, sz: 26, color: utamaHex, font },
-        { text: `PERIODE : ${periode}`, b: true, sz: 18, align: 'right', shd: tintHex, font },
+        { text: judul, b: true, sz: 26, color: formatId === 'navy-eksekutif' ? 'FFFFFF' : utamaHex, shd: formatId === 'navy-eksekutif' ? utamaHex : '', font },
+        { text: `PERIODE : ${periode}`, b: true, sz: 18, align: 'right', color: formatId === 'navy-eksekutif' ? 'FFFFFF' : '1E1E1E', shd: formatId === 'navy-eksekutif' ? utamaHex : tintHex, font },
       ],
     }], { lebar: [6000, 3600], borderColor: utamaHex }))
   } else {
-    const al = formatId === 'charis' ? 'left' : 'center'
-    out.push(p(r(judul, { b: true, sz: 28, u: formatId === 'wardah' || formatId === 'bintang-madani', color: mono ? '1E1E1E' : utamaHex, font }), { align: al, before: 120, after: 40 }))
-    out.push(p(r(formatId === 'wardah' || formatId === 'bintang-madani' ? `Nomor: ${nomor}  |  Tanggal: ${tglPanjang}` : `PERIODE : ${periode}`, { b: true, sz: 19, color: '444444', font }), { align: al, before: 0, after: 140 }))
+    const al = formatId === 'charis' || formatId === 'emerald-ringkas' ? 'left' : 'center'
+    const gayaSurat = formatId === 'wardah' || formatId === 'bintang-madani' || formatId === 'serif-dua-garis' || formatId === 'indigo-audit'
+    out.push(p(r(judul, { b: true, sz: 28, u: gayaSurat, color: mono ? '1E1E1E' : utamaHex, font }), { align: al, before: 120, after: 40 }))
+    out.push(p(r(gayaSurat ? `Nomor: ${nomor}  |  Tanggal: ${tglPanjang}` : `PERIODE : ${periode}`, { b: true, sz: 19, color: '444444', font }), { align: al, before: 0, after: 140 }))
   }
 
   // Meta pengajuan
-  if (jenis !== 'slip-gaji' || formatId === 'catur' || formatId === 'noorhana' || formatId === 'voucher') {
+  if (jenis !== 'slip-gaji' || formatId === 'catur' || formatId === 'noorhana' || formatId === 'teal-hr' || formatId === 'voucher' || formatId === 'mono-akuntansi' || formatId === 'wardah' || formatId === 'serif-dua-garis') {
+    const lblNama = jenis === 'slip-gaji' ? 'Penerima / Admin' : 'Nama Pemohon'
+    const isTintMeta = formatId === 'fadilah' || formatId === 'slate-minimalis' || formatId === 'navy-eksekutif'
     out.push(tabelXml([
       {
         cells: [
-          { text: `Nama Pemohon : ${pemohon || '-'}`, sz: 19, shd: formatId === 'fadilah' ? tintHex : '', font },
-          { text: `Nomor : ${nomor}`, sz: 19, shd: formatId === 'fadilah' ? tintHex : '', font },
+          { text: `${lblNama} : ${pemohon || (jenis === 'slip-gaji' ? 'Seluruh Karyawan' : '-')}`, sz: 19, shd: isTintMeta ? tintHex : '', font },
+          { text: `Nomor : ${nomor}`, sz: 19, shd: isTintMeta ? tintHex : '', font },
         ],
       },
       {
         cells: [
-          { text: `Jabatan : ${jabPemohon || 'Staf Admin'}`, sz: 19, shd: formatId === 'fadilah' ? tintHex : '', font },
-          { text: `Tanggal : ${tglPanjang}`, sz: 19, shd: formatId === 'fadilah' ? tintHex : '', font },
+          { text: `Jabatan : ${jabPemohon || 'Staf Admin'}`, sz: 19, shd: isTintMeta ? tintHex : '', font },
+          { text: `Tanggal : ${tglPanjang}`, sz: 19, shd: isTintMeta ? tintHex : '', font },
         ],
       },
-    ], { lebar: [4800, 4800], tanpaBorder: formatId !== 'fadilah', borderColor: 'B8C7C2' }))
+    ], { lebar: [4800, 4800], tanpaBorder: !isTintMeta, borderColor: 'B8C7C2' }))
     out.push(p('', { before: 40, after: 40 }))
   } else {
     out.push(p(r('Rekap Gaji Seluruh Karyawan', { b: true, sz: 20, color: utamaHex, font }), { before: 60, after: 80 }))
@@ -230,8 +233,8 @@ function halamanTransaksiXml(item, {
 
   // Kotak Total & Terbilang
   const labelTot = jenis === 'slip-gaji' ? 'TOTAL GAJI DITERIMA' : jenis === 'pengajuan-reimburse' ? 'TOTAL PENGAJUAN REIMBURSEMENT' : 'TOTAL REIMBURSEMENT'
-  const totBg = formatId === 'charis' ? utamaHex : formatId === 'bina-insani' ? warna2Hex : tintHex
-  const totFg = formatId === 'charis' ? 'FFFFFF' : '1E1E1E'
+  const totBg = (formatId === 'charis' || formatId === 'navy-eksekutif' || formatId === 'indigo-audit') ? utamaHex : (formatId === 'bina-insani' || formatId === 'amber-hangat') ? warna2Hex : tintHex
+  const totFg = (formatId === 'charis' || formatId === 'navy-eksekutif' || formatId === 'indigo-audit') ? 'FFFFFF' : '1E1E1E'
   out.push(p('', { before: 80, after: 20 }))
   out.push(tabelXml([{
     cells: [
