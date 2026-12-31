@@ -16,20 +16,24 @@ import {
 import { buatPdfInvoiceBeban, kemasZipInvoiceBeban } from '../invoiceBebanPdf.js'
 
 describe('invoiceBeban', () => {
-  it('memiliki 18 gaya invoice vendor lintas KAP dengan id unik', () => {
-    expect(FORMAT_INVOICE_BEBAN).toHaveLength(18)
+  it('memiliki 24 gaya invoice vendor lintas KAP dengan id unik', () => {
+    expect(FORMAT_INVOICE_BEBAN).toHaveLength(24)
     const ids = new Set(FORMAT_INVOICE_BEBAN.map(f => f.id))
-    expect(ids.size).toBe(18)
+    expect(ids.size).toBe(24)
   })
 
-  it('menyediakan 10 opsi gaya spesifik per pos (Gaji hanya berisi gaya Gaji/Internal)', () => {
-    const posIds = ['gaji', 'atk', 'cetak', 'konsumsi', 'pantry', 'maintenance', 'utilitas', 'sewa', 'dinas', 'operasional']
-    for (const id of posIds) {
+  it('menyediakan 20 gaya Gaji dan 16 gaya spesifik per pos lainnya', () => {
+    const gajiOpsi = daftarOpsiGayaPos('gaji')
+    expect(gajiOpsi).toHaveLength(20)
+    expect(new Set(gajiOpsi.map(o => o.val)).size).toBe(20)
+    expect(gajiOpsi.every(o => o.tipe === 'int')).toBe(true)
+
+    const posLain = ['atk', 'cetak', 'konsumsi', 'pantry', 'maintenance', 'utilitas', 'sewa', 'dinas', 'operasional']
+    for (const id of posLain) {
       const opsi = daftarOpsiGayaPos(id)
-      expect(opsi).toHaveLength(10)
-      expect(new Set(opsi.map(o => o.val)).size).toBe(10)
+      expect(opsi).toHaveLength(16)
+      expect(new Set(opsi.map(o => o.val)).size).toBe(16)
     }
-    expect(daftarOpsiGayaPos('gaji').every(o => o.tipe === 'int')).toBe(true)
   })
 
   it('mendeteksi kategori vendor dari nama pos beban usaha', () => {
@@ -110,7 +114,7 @@ describe('invoiceBeban', () => {
     expect(cekBentrokInvKap(pem, rekomendasi, 'KAP Iskandar & Roni', 'PT Lain')).toHaveLength(0)
   })
 
-  it('menghasilkan PDF valid untuk semua 18 gaya invoice dan mengemas ZIP', () => {
+  it('menghasilkan PDF valid untuk semua 24 gaya invoice dan mengemas ZIP', () => {
     const inv = {
       posIdx: 1,
       posNama: 'Beban ATK',

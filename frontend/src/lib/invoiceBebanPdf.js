@@ -529,10 +529,10 @@ function gambarHalamanInvoice(doc, inv, { formatId, klien }) {
   const tglTeks = tanggalPanjang(inv.tgl) || inv.tgl || '-'
 
   // Aksen latar khusus per gaya
-  if (formatId === 'catering-minimalis') {
+  if (formatId === 'catering-minimalis' || formatId === 'minimalis-slate') {
     doc.setFillColor(...utamaRgb)
     doc.rect(8, 12, 4, ph - 24, 'F')
-  } else if (formatId === 'printing-modern') {
+  } else if (formatId === 'printing-modern' || formatId === 'ritel-maroon') {
     doc.setFillColor(...utamaRgb)
     doc.rect(0, 0, pw, 6, 'F')
     doc.rect(0, ph - 8, pw, 8, 'F')
@@ -541,16 +541,16 @@ function gambarHalamanInvoice(doc, inv, { formatId, klien }) {
     doc.setFontSize(8)
     doc.text('Terima kasih atas kepercayaan Anda.', pw / 2, ph - 3, { align: 'center' })
     doc.setTextColor(25, 25, 25)
-  } else if (formatId === 'agency-promosi' || formatId === 'jasa-maintenance' || formatId === 'tagihan-utilitas' || formatId === 'ekspedisi-logistik') {
+  } else if (formatId === 'agency-promosi' || formatId === 'jasa-maintenance' || formatId === 'tagihan-utilitas' || formatId === 'ekspedisi-logistik' || formatId === 'modern-teal') {
     doc.setFillColor(...utamaRgb)
     doc.rect(0, 0, pw, 32, 'F')
-  } else if (formatId === 'hotel-dinas' || formatId === 'jasa-profesional') {
+  } else if (formatId === 'hotel-dinas' || formatId === 'jasa-profesional' || formatId === 'dagang-garis-ganda' || formatId === 'korporat-emas') {
     doc.setDrawColor(...utamaRgb)
     doc.setLineWidth(1.2)
     doc.line(m, 11, pw - m, 11)
     doc.setLineWidth(0.3)
     doc.line(m, 12.6, pw - m, 12.6)
-  } else if (formatId === 'monokrom-audit' || formatId === 'nota-toko') {
+  } else if (formatId === 'monokrom-audit' || formatId === 'nota-toko' || formatId === 'billing-serif-mono') {
     doc.setDrawColor(25, 25, 25)
     doc.setLineWidth(formatId === 'monokrom-audit' ? 0.8 : 0.5)
     doc.rect(10, 10, pw - 20, ph - 20, 'S')
@@ -585,7 +585,7 @@ function gambarHalamanInvoice(doc, inv, { formatId, klien }) {
     doc.text('FAKTUR PENJUALAN', pw / 2, y, { align: 'center' })
     doc.line(pw / 2 - 22, y + 1.2, pw / 2 + 22, y + 1.2)
     y += 7
-  } else if (formatId === 'agency-promosi' || formatId === 'jasa-maintenance' || formatId === 'tagihan-utilitas' || formatId === 'ekspedisi-logistik') {
+  } else if (formatId === 'agency-promosi' || formatId === 'jasa-maintenance' || formatId === 'tagihan-utilitas' || formatId === 'ekspedisi-logistik' || formatId === 'modern-teal') {
     doc.setTextColor(255, 255, 255)
     doc.setFont(fmt.font, 'bold')
     doc.setFontSize(14)
