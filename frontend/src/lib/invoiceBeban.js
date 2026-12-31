@@ -964,6 +964,26 @@ export function cekSidikJariKap(riwayat, kap, sidikJari, tahun = '') {
   return daftar.filter(x => x.sidikJari === sidikJari && (!tahun || !x.tahun || String(x.tahun) === String(tahun)))
 }
 
+// Ekstrak nama kota singkat dari Alamat PT untuk tempat tanda tangan (mis. "Jl. X, Kota Bekasi, Jawa Barat" → "Bekasi").
+const PROVINSI_RX = /^(dki\s+jakarta|jawa\s+(barat|tengah|timur)|banten|di\s*yogyakarta|bali|sumatera\s+(utara|barat|selatan)|riau|kepulauan\s+riau|lampung|bengkulu|jambi|aceh|kalimantan\s+(barat|tengah|selatan|timur|utara)|sulawesi\s+(utara|tengah|selatan|tenggara|barat)|gorontalo|maluku(\s+utara)?|papua(\s+\w+)?|nusa\s+tenggara\s+(barat|timur)|indonesia|\d{5})$/i
+
+export function ekstrakKotaDariAlamat(alamat = '') {
+  const s = String(alamat || '').trim()
+  if (!s) return ''
+  // Jika eksplisit ada "Kota ..." atau "Kab. ..." / "Kabupaten ..."
+  const mk = s.match(/\b(?:kota\s+adm(?:inistrasi)?\.?|kota|kabupaten|kab\.?)\s+([A-Za-z][A-Za-z\s]{1,28}?)(?:,|\s+\d{5}|$)/i)
+  if (mk) return mk[1].trim()
+  // Jika tidak, ambil segmen koma terakhir yang bukan kode pos / nama provinsi
+  const bagian = s.split(',').map(x => x.replace(/\b\d{5}\b/g, '').trim()).filter(Boolean)
+  for (let i = bagian.length - 1; i >= 0; i--) {
+    const b = bagian[i].replace(/^(kec\.?|kecamatan|kel\.?|kelurahan)\s+/i, '').trim()
+    if (!b || PROVINSI_RX.test(b)) continue
+    if (bagian.length > 1 && i === 0 && /^(jl\.?|jalan|ruko|gedung|komplek|perum)/i.test(b)) continue
+    return b
+  }
+  return bagian[bagian.length - 1] || s
+}
+
 // Acak kombinasi (Template per Pos + Font + Gaya Tabel + Palet Warna) yang DIJAMIN belum pernah
 // dipakai di KAP & tahun audit aktif.
 export function acakKombinasiUnikKap({
