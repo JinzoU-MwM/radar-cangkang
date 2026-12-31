@@ -18,7 +18,7 @@ import {
   buatNoInvoiceVendor, buatSampelInvoiceKategori, pecahNominalKeItem,
   muatPemakaianInvBeban, simpanPemakaianInvBeban, catatPemakaianInvBeban,
   hapusPemakaianInvBeban, cekBentrokInvKap,
-  muatSidikJariKap, simpanSidikJariKap, catatSidikJariKap, acakKombinasiUnikKap,
+  muatSidikJariKap, simpanSidikJariKap, catatSidikJariKap, acakKombinasiUnikKap, ekstrakKotaDariAlamat,
 } from '../lib/invoiceBeban.js'
 import { buatPdfInvoiceBeban } from '../lib/invoiceBebanPdf.js'
 import { bacaSheetExcel, bacaBerkasRekening, JENIS_DITERIMA, AKSEN_TERIMA } from '../lib/bacaBerkas.js'
@@ -52,6 +52,7 @@ const identitas = reactive({
 })
 watch(() => props.namaPt, v => { if (v && v !== identitas.namaPt) identitas.namaPt = v })
 watch(() => identitas.namaPt, v => { if (v !== props.namaPt) emit('nama-pt', v) })
+watch(() => identitas.alamatPt, v => { identitas.kota = ekstrakKotaDariAlamat(v) }, { immediate: true })
 
 const kop = ref(null), footer = ref(null)
 const ikutWarnaKop = ref(true)
@@ -353,6 +354,35 @@ function unduhPdfPosGaya(posId) {
   }
 }
 
+function unduhWordPosGaya(posId, posGl = null) {
+  const posCocok = posGl || posList.value.find(p => p.katGaya === posId && p.jenis !== 'lewati' && (modeCakupan.value === '100' ? p.semua.length : p.terpilih.length))
+  if (posCocok) {
+    unduhWordPos(posCocok, modeCakupan.value === '100' ? '100' : '55')
+    return
+  }
+  const val = gayaPerPos[posId] || `int:${FORMAT_BEBAN[0].id}`
+  const fId = val.startsWith('int:') ? val.slice(4) : formatId.value
+  const pMeta = POS_GAYA_LAPKEU.find(x => x.id === posId) || { nama: 'Operasional' }
+  const aman = pMeta.nama.replace(/[\\/:*?"<>|]+/g, ' ').trim()
+  const jenis = posId === 'gaji' ? 'slip-gaji' : posId === 'dinas' ? 'spd' : posId === 'utilitas' ? 'pengajuan-reimburse' : 'reimbursement'
+  const itemsContoh = [
+    { id: 'ex1', tgl: `15/01/${tahunData.value || new Date().getFullYear()}`, noJurnal: '1004', ket: pMeta.nama, nominal: 5_000_000, metode: 'transfer' },
+  ]
+  const bytes = buatDocxPos({ nama: `Beban ${pMeta.nama}`, jenis, terpilih: itemsContoh }, {
+    ...opsiPdf(),
+    formatId: fId,
+    identitas: {
+      ...identitas,
+      namaPt: identitas.namaPt || 'PT Contoh Wisata',
+      kota: identitas.kota || 'Jakarta',
+      pemohon: identitas.pemohon || 'Admin',
+      direktur: identitas.direktur || 'Direktur',
+    },
+    items: itemsContoh,
+  })
+  unduhBlob(bytes, `Rekap ${aman}.docx`, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+}
+
 function geserPratinjauInv(delta) {
   if (!pratinjauInvFmt.value || pratinjauSibuk.value) return
   const idx = FORMAT_INVOICE_BEBAN.findIndex(f => f.id === pratinjauInvFmt.value.id)
@@ -568,7 +598,6 @@ const peringatan = computed(() => {
   if (!String(identitas.namaPt || '').trim()) list.unshift('Nama PT wajib diisi.')
   if (!String(identitas.alamatPt || '').trim()) list.unshift('Alamat PT wajib diisi.')
   if (!String(identitas.kapTujuan || '').trim()) list.unshift('KAP Tujuan wajib dipilih.')
-  if (!String(identitas.kota || '').trim()) list.push('Kota (tanggal surat) wajib diisi.')
   if (!String(identitas.jabPemohon || '').trim()) list.push('Jabatan Pemohon wajib diisi.')
   if (!String(identitas.jabDirektur || '').trim()) list.push('Jabatan Penyetuju wajib diisi.')
   return list
@@ -1135,14 +1164,13 @@ defineExpose({
 
       <div class="grid-form">
         <label><span>Nama PT <span class="wajib">*</span></span><input v-model="identitas.namaPt" :class="{ kosong: !identitas.namaPt.trim() }" placeholder="Wajib diisi, mis. PT Bina Insani Tour"></label>
-        <label><span>Alamat PT <span class="wajib">*</span></span><input v-model="identitas.alamatPt" :class="{ kosong: !identitas.alamatPt.trim() }" placeholder="Wajib diisi, mis. Jl. MT Haryono Kav. 10, Jakarta"></label>
+        <label><span>Alamat PT <span class="wajib">*</span><small v-if="identitas.kota" style="font-weight:400;margin-left:4px">(Kota: {{ identitas.kota }})</small></span><input v-model="identitas.alamatPt" :class="{ kosong: !identitas.alamatPt.trim() }" placeholder="Wajib diisi, mis. Jl. Raya No. 10, Rangkasbitung"></label>
         <label><span>KAP Tujuan <span class="wajib">*</span></span>
           <select v-model="identitas.kapTujuan" :class="{ kosong: !identitas.kapTujuan }">
             <option value="">-- Wajib pilih KAP Tujuan --</option>
             <option v-for="k in DAFTAR_KAP" :key="k" :value="k">{{ k }}</option>
           </select>
         </label>
-        <label><span>Kota (tanggal surat) <span class="wajib">*</span></span><input v-model="identitas.kota" :class="{ kosong: !identitas.kota.trim() }" placeholder="Wajib diisi, mis. Jakarta"></label>
         <label><span>Nama Pemohon <span class="wajib">*</span></span><input v-model="identitas.pemohon" :class="{ kosong: !identitas.pemohon.trim() }" placeholder="Wajib diisi, mis. Amalia"></label>
         <label><span>Jabatan Pemohon <span class="wajib">*</span></span><input v-model="identitas.jabPemohon" :class="{ kosong: !identitas.jabPemohon.trim() }" placeholder="Wajib diisi, mis. Staf Admin"></label>
         <label><span>Nama Direktur / Penyetuju <span class="wajib">*</span></span><input v-model="identitas.direktur" :class="{ kosong: !identitas.direktur.trim() }" placeholder="Wajib diisi, mis. Yos Meilano"></label>
@@ -1402,12 +1430,17 @@ defineExpose({
                   {{ o.no }}. {{ o.nama }}{{ cekBentrokGayaVal(o.val).length ? ' (terpakai di KAP ini)' : '' }}
                 </option>
               </select>
-              <button type="button" class="btn kecil-btn" @click="k.posGl ? bukaPratinjauPos(k.posGl) : bukaPratinjauPosGaya(k.katId)">
-                Pratinjau
-              </button>
-              <button type="button" class="btn kecil-btn" @click="k.posGl ? unduhPdfPos(k.posGl, modeCakupan === '100' ? '100' : '55') : unduhPdfPosGaya(k.katId)">
-                PDF
-              </button>
+              <div class="baris-aksi">
+                <button type="button" class="btn kecil-btn" @click="k.posGl ? bukaPratinjauPos(k.posGl) : bukaPratinjauPosGaya(k.katId)">
+                  Pratinjau
+                </button>
+                <button type="button" class="btn kecil-btn" @click="k.posGl ? unduhPdfPos(k.posGl, modeCakupan === '100' ? '100' : '55') : unduhPdfPosGaya(k.katId)">
+                  PDF
+                </button>
+                <button type="button" class="btn kecil-btn" @click="unduhWordPosGaya(k.katId, k.posGl)">
+                  Word
+                </button>
+              </div>
             </div>
 
             <!-- Rincian transaksi & pecah item (muncul saat tombol Rincian diklik) -->
@@ -1715,7 +1748,7 @@ defineExpose({
 .baris-pos-gaya.bentrok{border-color:var(--warn);background:var(--warn-bg)}
 .pos-gaya-info{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0;font-size:13px}
 .pos-gaya-info b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pos-gaya-kontrol{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:5px;align-items:center}
+.pos-gaya-kontrol{display:grid;gap:6px}
 .sel-gaya{width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);border-radius:6px;padding:6px 10px;font:600 13px var(--f-body);cursor:pointer}
 .sel-gaya:hover{border-color:var(--ink)}
 .modal-bg{position:fixed;inset:0;background:rgb(7 20 15 / .5);display:grid;place-items:center;padding:16px;z-index:1000}

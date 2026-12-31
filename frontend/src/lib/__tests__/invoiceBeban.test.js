@@ -15,6 +15,7 @@ import {
   acakKombinasiUnikKap,
   catatSidikJariKap,
   cekSidikJariKap,
+  ekstrakKotaDariAlamat,
 } from '../invoiceBeban.js'
 import { buatPdfInvoiceBeban, kemasZipInvoiceBeban } from '../invoiceBebanPdf.js'
 
@@ -159,5 +160,12 @@ describe('invoiceBeban', () => {
     const k2 = acakKombinasiUnikKap({ kap: 'KAP Iskandar & Roni', tahun: '2025', riwayatSidikJari: riwayat, seed: 101 })
     expect(k2.sidikJari).not.toBe(k1.sidikJari)
     expect(cekSidikJariKap(riwayat, 'KAP Iskandar & Roni', k2.sidikJari, '2025')).toHaveLength(0)
+  })
+
+  it('mengekstrak nama kota secara otomatis dari Alamat PT', () => {
+    expect(ekstrakKotaDariAlamat('Jl. Raya No. 12, Kota Bekasi, Jawa Barat 17111')).toBe('Bekasi')
+    expect(ekstrakKotaDariAlamat('Jl. Cibubur I No. 6, Jakarta Timur')).toBe('Jakarta Timur')
+    expect(ekstrakKotaDariAlamat('Jl. Raya Rangkasbitung No. 10, Rangkasbitung, Banten')).toBe('Rangkasbitung')
+    expect(ekstrakKotaDariAlamat('Rangkasbitung')).toBe('Rangkasbitung')
   })
 })
