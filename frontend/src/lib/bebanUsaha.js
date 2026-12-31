@@ -509,7 +509,7 @@ export function gabungPerTanggal(rows, { gabung = true, namaPos = '' } = {}) {
   })
 }
 
-// Tahap 2: Filter transaksi per pos — utamakan nominal terbesar (jika sama, urut dari awal tahun) hingga mencapai >= targetPersen (55%), atau 100%.
+// Tahap 2: Filter transaksi per pos — ambil berurutan dari awal tahun (Januari dst.) hingga mencapai >= targetPersen (55%), atau 100%.
 // manual: { [item.id]: true | false } untuk timpa pilihan otomatis per baris.
 export function saringBeban(items, { mode = '55', targetPersen = 55, manual = {} } = {}) {
   const daftar = items || []
@@ -520,10 +520,10 @@ export function saringBeban(items, { mode = '55', targetPersen = 55, manual = {}
   if (mode === '100') {
     for (const x of daftar) terpilihId.add(x.id)
   } else {
-    // Urutkan nominal terbesar dulu, lalu tanggal paling awal (awal tahun); berhenti tepat saat kumulatif >= ambang (>55% sedikit).
-    const urutBesar = [...daftar].sort((a, b) => b.nominal - a.nominal || (keIso(a.tgl) || '').localeCompare(keIso(b.tgl) || ''))
+    // Urutkan kronologis dari awal tahun (Januari dst.); berhenti tepat saat kumulatif >= ambang (mis. >=55%).
+    const urutan = [...daftar].sort((a, b) => (keIso(a.tgl) || '').localeCompare(keIso(b.tgl) || ''))
     let kum = 0
-    for (const x of urutBesar) {
+    for (const x of urutan) {
       if (kum >= ambang) break
       terpilihId.add(x.id)
       kum += x.nominal

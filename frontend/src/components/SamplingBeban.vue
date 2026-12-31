@@ -610,7 +610,11 @@ const posList = computed(() => akunMentah.value.map((a, idx) => {
       items: rincianItem[it.id]?.length ? rincianItem[it.id] : null,
     }
   })
-  const saring55 = saringBeban(itemsDasar, { mode: modeCakupan.value === '100' ? '100' : '55', targetPersen: targetPersen.value, manual: manualPerPos[a.nama] || {} })
+  const saring55 = saringBeban(itemsDasar, {
+    mode: modeCakupan.value === '100' ? '100' : '55',
+    targetPersen: targetPersen.value,
+    manual: manualPerPos[a.nama] || {},
+  })
   return {
     idx: idx + 1,
     kode: a.kode || '',

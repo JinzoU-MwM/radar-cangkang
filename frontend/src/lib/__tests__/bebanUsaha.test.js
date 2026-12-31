@@ -80,21 +80,20 @@ describe('bebanUsaha', () => {
     expect(deteksiJenisPos('Beban Oprasional')).toBe('reimbursement')
   })
 
-  it('menggabung baris bertanggal sama dan menyaring >55% mengutamakan nominal terbesar (seri urut awal tahun) serta mode 100%', () => {
+  it('menggabung baris bertanggal sama dan menyaring >55% berurutan dari awal tahun serta mode 100%', () => {
     const gl = parseBukuBesarAccurate(CONTOH_GL)
     const gaji = gabungPerTanggal(gl.akun[0].rows, { gabung: true, namaPos: 'Beban Gaji dan Tunjangan' })
     expect(gaji).toHaveLength(3) // 08/01 (30jt), 28/01 (15jt gabungan), 15/02 (55jt)
     expect(gaji[1].nominal).toBe(15_000_000)
 
     const s55 = saringBeban(gaji, { mode: '55', targetPersen: 55 })
-    expect(s55.terpilih).toHaveLength(1)
-    expect(s55.terpilih[0].nominal).toBe(55_000_000)
-    expect(s55.persenTerpilih).toBeCloseTo(55, 5)
+    expect(s55.terpilih.map(x => x.tgl)).toEqual(['08/01/2025', '28/01/2025', '15/02/2025'])
 
+    // 06/01 (2jt = 10%) + 08/01 (12jt = 70% >= 55%) → berhenti, 31/01 (6jt) tidak dimasukkan
     const op = gabungPerTanggal(gl.akun[2].rows, { gabung: true, namaPos: 'Beban Oprasional' })
     const op55 = saringBeban(op, { mode: '55', targetPersen: 55 })
-    expect(op55.terpilih.map(x => x.nominal)).toEqual([12_000_000]) // 60% (>55% sedikit)
-    expect(op55.sisa.map(x => x.nominal)).toEqual([2_000_000, 6_000_000])
+    expect(op55.terpilih.map(x => x.nominal)).toEqual([2_000_000, 12_000_000])
+    expect(op55.sisa.map(x => x.nominal)).toEqual([6_000_000])
 
     const op100 = saringBeban(op, { mode: '100' })
     expect(op100.terpilih).toHaveLength(3)
