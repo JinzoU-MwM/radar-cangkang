@@ -978,16 +978,38 @@ function rapikanKapitalKota(s) {
   return t
 }
 
+const IBU_KOTA_KAB = {
+  lebak: 'Rangkasbitung',
+  banyumas: 'Purwokerto',
+  'bandung barat': 'Ngamprah',
+  'kulon progo': 'Wates',
+  gunungkidul: 'Wonosari',
+}
+
+const IBU_KOTA_KHUSUS_RX = /\b(rangkasbitung|purwokerto|cibinong|cikarang|tigaraksa|soreang|ngamprah|ungaran|slawi|kepanjen|wonosari|wates|pelabuhanratu|singaparna|ciruas)\b/i
+
 export function ekstrakKotaDariAlamat(alamat = '') {
   const s = String(alamat || '').trim()
   if (!s) return ''
-  // 1. Jika eksplisit ada "Kota ..." atau "Kab. ..." / "Kabupaten ..."
-  const mk = s.match(/\b(?:kota\s+adm(?:inistrasi)?\.?|kota|kabupaten|kab\.?)\s+([A-Za-z][A-Za-z\s]{1,28}?)(?:,|\s*-\s*|\s+\d{5}|$)/i)
-  if (mk) return rapikanKapitalKota(mk[1])
-  // 2. Cek nama kota/ibu kota kabupaten populer Indonesia (mis. Rangkasbitung sebelum Lebak, Jakarta Selatan sebelum Jakarta)
+  // 1. Jika eksplisit ada "Kota ..." → langsung pakai nama kotanya
+  const mKota = s.match(/\bkota(?:\s+adm(?:inistrasi)?\.?)?\s+([A-Za-z][A-Za-z\s]{1,28}?)(?:,|\s*-\s*|\s+\d{5}|$)/i)
+  if (mKota) return rapikanKapitalKota(mKota[1])
+  // 2. Prioritaskan ibu kota kabupaten yang lazim dipakai di tanggal surat (mis. Rangkasbitung untuk Kab. Lebak)
+  const mIbu = s.match(IBU_KOTA_KHUSUS_RX)
+  if (mIbu) return rapikanKapitalKota(mIbu[1])
+  // 3. Jika ada "Kab. ..." / "Kabupaten ..." → petakan ke ibu kota kabupaten bila ada, selain itu pakai nama kabupatennya
+  const mKab = s.match(/\b(?:kabupaten|kab\.?)\s+([A-Za-z][A-Za-z\s]{1,28}?)(?:,|\s*-\s*|\s+\d{5}|$)/i)
+  if (mKab) {
+    const kab = mKab[1].trim()
+    return IBU_KOTA_KAB[kab.toLowerCase()] || rapikanKapitalKota(kab)
+  }
+  // 4. Cek nama kota populer Indonesia (mis. Jakarta Selatan sebelum Jakarta)
   const mp = s.match(KOTA_POPULER_RX)
-  if (mp) return rapikanKapitalKota(mp[1])
-  // 3. Pecah berdasarkan koma atau tanda hubung berjarak (" - ")
+  if (mp) {
+    const hit = mp[1].trim()
+    return IBU_KOTA_KAB[hit.toLowerCase()] || rapikanKapitalKota(hit)
+  }
+  // 5. Pecah berdasarkan koma atau tanda hubung berjarak (" - ")
   const bagian = s.split(/,|\s+-\s+/).map(x => x.replace(/\b\d{5}\b/g, '').trim()).filter(Boolean)
   for (let i = bagian.length - 1; i >= 0; i--) {
     const b = bagian[i].replace(/^(kec\.?|kecamatan|kel\.?|kelurahan)\s+/i, '').trim()
