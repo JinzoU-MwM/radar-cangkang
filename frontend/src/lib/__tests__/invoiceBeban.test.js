@@ -15,10 +15,10 @@ import {
 import { buatPdfInvoiceBeban, kemasZipInvoiceBeban } from '../invoiceBebanPdf.js'
 
 describe('invoiceBeban', () => {
-  it('memiliki 12 gaya invoice vendor lintas KAP dengan id unik', () => {
-    expect(FORMAT_INVOICE_BEBAN).toHaveLength(12)
+  it('memiliki 18 gaya invoice vendor lintas KAP dengan id unik', () => {
+    expect(FORMAT_INVOICE_BEBAN).toHaveLength(18)
     const ids = new Set(FORMAT_INVOICE_BEBAN.map(f => f.id))
-    expect(ids.size).toBe(12)
+    expect(ids.size).toBe(18)
   })
 
   it('mendeteksi kategori vendor dari nama pos beban usaha', () => {
@@ -99,7 +99,7 @@ describe('invoiceBeban', () => {
     expect(cekBentrokInvKap(pem, rekomendasi, 'KAP Iskandar & Roni', 'PT Lain')).toHaveLength(0)
   })
 
-  it('menghasilkan PDF valid untuk semua 12 gaya invoice dan mengemas ZIP', () => {
+  it('menghasilkan PDF valid untuk semua 18 gaya invoice dan mengemas ZIP', () => {
     const inv = {
       posIdx: 1,
       posNama: 'Beban ATK',
