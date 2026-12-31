@@ -13,6 +13,7 @@ import {
   deteksiKategoriVendor,
   pilihVendorBawaan,
   buatNoInvoiceVendor,
+  buatSampelInvoiceKategori,
   pecahNominalKeItem,
   hitungRingkasanInvoice,
   bangunInvoiceDariBeban,
@@ -134,31 +135,18 @@ watch(() => props.dataBeban?.posList?.length || 0, (len, prev) => {
 function tambahInvoiceManual(kategori = 'atk') {
   err.value = ''
   const urut = invoices.value.length + 1
-  const katObj = KATEGORI_VENDOR.find(k => k.id === kategori) || KATEGORI_VENDOR[0]
-  const vendor = pilihVendorBawaan(kategori, urut - 1)
-  const tgl = `15/${String(((urut - 1) % 12) + 1).padStart(2, '0')}/${props.dataBeban?.tahunData || new Date().getFullYear()}`
-  const target = kategori === 'konsumsi' ? 1_275_000 : kategori === 'cetak' ? 1_500_000 : 1_300_000
-  const inv = {
-    id: `inv-manual-${Date.now()}-${urut}`,
-    posIdx: 0,
-    posNama: katObj.nama,
-    kategori,
-    tgl,
-    noInvoice: buatNoInvoiceVendor(vendor.kode, tgl, urut),
-    noOrder: '',
-    uraian: katObj.nama,
-    targetNominal: target,
-    vendor: { ...vendor },
-    formatId: '',
-    diskon: 0,
-    modePpn: 'tanpa',
-    tarifPpn: 11,
-    lunas: true,
-    catatan: '',
-    items: pecahNominalKeItem(target, kategori, urut - 1),
-  }
+  const tahun = props.dataBeban?.tahunData || new Date().getFullYear()
+  const inv = buatSampelInvoiceKategori(kategori, { tahun, urut })
   invoices.value.push(inv)
   bukaInv[inv.id] = true
+}
+
+function muatSemuaContohKategori() {
+  err.value = ''
+  const tahun = props.dataBeban?.tahunData || new Date().getFullYear()
+  const baru = KATEGORI_VENDOR.map((k, idx) => buatSampelInvoiceKategori(k.id, { tahun, urut: invoices.value.length + idx + 1 }))
+  invoices.value.push(...baru)
+  pesan.value = `${baru.length} contoh invoice lintas 9 kategori Beban Usaha berhasil ditambahkan.`
 }
 
 function hapusInvoice(id) {
@@ -225,9 +213,10 @@ const ringkasanTab = computed(() => {
 })
 watch(ringkasanTab, v => emit('ringkas', v), { immediate: true })
 
-// Pratinjau modal (mendukung pratinjau 12 gaya maupun pratinjau invoice aktual)
+// Pratinjau modal (mendukung pratinjau 12 gaya × 9 kategori sampel maupun pratinjau invoice aktual)
 const pratinjauFmt = ref(null)
 const pratinjauInv = ref(null)
+const pratinjauKategori = ref('atk')
 const pratinjauHal = ref(1), pratinjauTotalHal = ref(1)
 let pratinjauPdfBytes = null
 const pratinjauImg = ref('')
@@ -260,22 +249,9 @@ async function muatPratinjauFormat() {
   const f = pratinjauFmt.value
   if (!f) return
   pratinjauImg.value = ''
-  const contoh = invoices.value[0] || {
-    posIdx: 1,
-    posNama: 'Beban Alat Tulis Kantor',
-    kategori: 'atk',
-    tgl: '13/01/2025',
-    noInvoice: '0027/ERMICH/I/2025',
-    noOrder: '1004',
-    uraian: 'Pembelian ATK & Perlengkapan Kantor',
-    vendor: pilihVendorBawaan('atk', 0),
-    diskon: 0,
-    modePpn: f.id === 'korporat-pkp' ? 'exclude' : 'tanpa',
-    tarifPpn: 11,
-    lunas: true,
-    catatan: '',
-    items: pecahNominalKeItem(1_300_000, 'atk', 0),
-  }
+  const tahun = props.dataBeban?.tahunData || new Date().getFullYear()
+  const contoh = buatSampelInvoiceKategori(pratinjauKategori.value, { tahun, urut: f.no })
+  if (f.id === 'korporat-pkp') contoh.modePpn = 'exclude'
   pratinjauPdfBytes = buatPdfInvoiceBeban([{ ...contoh, formatId: f.id }], {
     formatId: f.id,
     klien: {
@@ -525,10 +501,15 @@ defineExpose({
             <option value="semua">Semua Pos ({{ invoices.length }})</option>
             <option v-for="pos in daftarPosUnik" :key="pos" :value="pos">{{ pos }}</option>
           </select>
+          <button type="button" class="btn utama kecil-btn" @click="muatSemuaContohKategori">+ Muat 9 Contoh Lengkap</button>
           <button type="button" class="btn kecil-btn" @click="tambahInvoiceManual('atk')">+ ATK</button>
           <button type="button" class="btn kecil-btn" @click="tambahInvoiceManual('cetak')">+ Percetakan</button>
           <button type="button" class="btn kecil-btn" @click="tambahInvoiceManual('konsumsi')">+ Konsumsi</button>
+          <button type="button" class="btn kecil-btn" @click="tambahInvoiceManual('pantry')">+ Pantry</button>
           <button type="button" class="btn kecil-btn" @click="tambahInvoiceManual('maintenance')">+ Perawatan</button>
+          <button type="button" class="btn kecil-btn" @click="tambahInvoiceManual('utilitas')">+ Utilitas</button>
+          <button type="button" class="btn kecil-btn" @click="tambahInvoiceManual('sewa')">+ Sewa</button>
+          <button type="button" class="btn kecil-btn" @click="tambahInvoiceManual('dinas')">+ Dinas</button>
           <button type="button" class="btn kecil-btn" @click="tambahInvoiceManual('operasional')">+ Lainnya</button>
         </div>
       </div>
@@ -651,6 +632,15 @@ defineExpose({
           <button type="button" class="btn kecil-btn" @click="tutupPratinjau" aria-label="Tutup">×</button>
         </div>
         <div v-if="pratinjauFmt" class="modal-sub">
+          <div class="pil-grup">
+            <button
+              v-for="k in KATEGORI_VENDOR"
+              :key="k.id"
+              type="button"
+              :class="{ on: pratinjauKategori === k.id }"
+              @click="pratinjauKategori = k.id; muatPratinjauFormat()"
+            >{{ k.nama.split(' ')[0] }}</button>
+          </div>
           <span class="kecil">{{ pratinjauFmt.ringkas }}</span>
         </div>
         <div class="modal-isi">
@@ -730,7 +720,10 @@ defineExpose({
 .modal-bg{position:fixed;inset:0;background:rgb(7 20 15 / .5);display:grid;place-items:center;padding:16px;z-index:1000}
 .modal-box{width:min(460px,94vw);max-height:86vh;display:grid;grid-template-rows:auto auto 1fr auto;gap:8px;background:var(--sheet);border:1px solid var(--rule);border-radius:4px;padding:12px;box-shadow:0 24px 64px rgb(7 20 15 / .3)}
 .modal-hdr{display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid var(--rule);padding-bottom:6px}
-.modal-sub{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.modal-sub{display:grid;gap:6px}
+.pil-grup{display:flex;gap:4px;flex-wrap:wrap}
+.pil-grup button{border:1px solid var(--rule);background:var(--sheet);color:var(--ink);border-radius:999px;padding:3px 9px;font:500 12px var(--f-body);cursor:pointer}
+.pil-grup button.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
 .modal-isi{overflow:auto;border:1px solid var(--rule-2);background:var(--sheet-2);padding:6px;display:grid;place-items:center}
 .modal-isi img{width:100%;height:auto;display:block;border:1px solid var(--rule)}
 .modal-ftr{display:flex;justify-content:flex-end;gap:6px}

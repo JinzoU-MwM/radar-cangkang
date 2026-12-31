@@ -174,37 +174,85 @@ export const PRESET_VENDOR = {
     { nama: 'PT Ermich Karya Abadi', alamat: 'Ruko Cipayung Green View Blok A No. 6, Jakarta Timur', telp: '021-22084418', email: 'sales@ermichkarya.co.id', npwp: '02.418.291.4-009.000', kode: 'ERMICH', bank: 'Bank BCA 5240-1182-90 a.n. PT Ermich Karya Abadi' },
     { nama: 'PT Era Sukses Mandiri', alamat: 'Jl. Pintu Ps. Tengah No. 22, Jatinegara, Jakarta Timur', telp: '021-8512904', email: 'order@erasukses.co.id', npwp: '03.112.884.1-002.000', kode: 'ESS', bank: 'Bank Mandiri 126-00-0918273-4 a.n. PT Era Sukses Mandiri' },
     { nama: 'CV Graha Pustaka Stationery', alamat: 'Jl. Dewi Sartika No. 118, Cawang, Jakarta Timur', telp: '021-8094412', email: 'cs@grahapustaka.id', npwp: '71.294.102.8-005.000', kode: 'GPS', bank: 'Bank BNI 0812-4490-21 a.n. CV Graha Pustaka Stationery' },
+    { nama: 'PT Sinar Kertas Nusantara', alamat: 'Jl. Mangga Dua Raya Blok C No. 14, Jakarta Pusat', telp: '021-6120984', email: 'invoice@sinarkertas.co.id', npwp: '01.884.102.3-026.000', kode: 'SKN', bank: 'Bank BCA 0353-8821-40 a.n. PT Sinar Kertas Nusantara' },
   ],
   cetak: [
     { nama: 'Jingga Digital Printing', alamat: 'Jl. Raya Kalibata No. 29, Kramat Jati, Jakarta Timur', telp: '021-80871234', email: 'order@jinggaprint.id', npwp: '82.104.552.1-009.000', kode: 'JDP', bank: 'Bank BCA 2740-8812-19 a.n. Jingga Digital Printing' },
     { nama: 'Studio Kreasi Media', alamat: 'Jl. Tebet Barat Dalam Raya No. 41, Jakarta Selatan', telp: '021-83709112', email: 'billing@kreasimedia.id', npwp: '91.442.301.2-015.000', kode: 'SKM', bank: 'Bank Mandiri 124-00-0774120-1 a.n. Studio Kreasi Media' },
+    { nama: 'CV Grafika Prima Offset', alamat: 'Jl. Otista Raya No. 55, Bidara Cina, Jakarta Timur', telp: '021-85901124', email: 'order@grafikaprima.id', npwp: '73.551.890.4-002.000', kode: 'GPO', bank: 'Bank BNI 0441-9920-18 a.n. CV Grafika Prima Offset' },
   ],
   konsumsi: [
     { nama: 'Sarasa Catering & Kitchen', alamat: 'Jl. Otto Iskandardinata No. 82/17, Bidara Cina, Jakarta Timur', telp: '021-8194520', email: 'order@sarasakitchen.id', npwp: '74.512.009.3-002.000', kode: 'SRS', bank: 'Bank BSI 7142-9901-22 a.n. Sarasa Catering' },
     { nama: 'Dapur Nusantara Boga', alamat: 'Jl. Raya Pasar Minggu Km. 18 No. 14, Jakarta Selatan', telp: '021-7984411', email: 'admin@nusantaraboga.id', npwp: '76.331.490.2-017.000', kode: 'DNB', bank: 'Bank BCA 6020-3318-45 a.n. Dapur Nusantara Boga' },
+    { nama: 'Sajian Berkah Catering', alamat: 'Jl. Raya Condet No. 102, Batu Ampar, Jakarta Timur', telp: '021-80882190', email: 'cs@sajianberkah.id', npwp: '81.220.415.7-009.000', kode: 'SBC', bank: 'Bank BSI 7088-1124-09 a.n. Sajian Berkah Catering' },
   ],
   pantry: [
     { nama: 'TB Sumber Makmur Jaya', alamat: 'Jl. Raya Bogor Km. 24 No. 88, Ciracas, Jakarta Timur', telp: '021-8402198', email: 'kasir@sumbermakmur.id', npwp: '64.201.771.9-009.000', kode: 'SMJ', bank: 'Bank BRI 0341-01-002918-50-2 a.n. Sumber Makmur Jaya' },
     { nama: 'PT Sentral Suplai Kantor', alamat: 'Jl. Ahmad Yani Kav. 49, Cempaka Putih, Jakarta Pusat', telp: '021-42880192', email: 'finance@sentralsuplai.co.id', npwp: '02.881.419.5-027.000', kode: 'SSK', bank: 'Bank BCA 4910-2204-88 a.n. PT Sentral Suplai Kantor' },
+    { nama: 'CV Berkah Grosir Harian', alamat: 'Jl. Raya Bekasi Km. 19, Pulogadung, Jakarta Timur', telp: '021-4608821', email: 'order@berkahgrosir.id', npwp: '79.310.882.5-003.000', kode: 'BGH', bank: 'Bank Mandiri 125-00-0441820-9 a.n. CV Berkah Grosir Harian' },
   ],
   maintenance: [
     { nama: 'CV Teknika Mandiri Servis', alamat: 'Jl. Raya Bekasi Timur No. 64, Pulogadung, Jakarta Timur', telp: '021-47862210', email: 'service@teknikamandiri.id', npwp: '72.901.344.6-003.000', kode: 'TMS', bank: 'Bank Mandiri 125-00-1182940-8 a.n. CV Teknika Mandiri Servis' },
     { nama: 'PT Karya Elektro Solusi', alamat: 'Jl. Letjen Suprapto No. 19, Kemayoran, Jakarta Pusat', telp: '021-4209184', email: 'billing@karyaelektro.co.id', npwp: '03.401.229.8-026.000', kode: 'KES', bank: 'Bank BCA 3910-5512-09 a.n. PT Karya Elektro Solusi' },
+    { nama: 'CV Sejuk Jaya AC & Elektrik', alamat: 'Jl. Kalimalang Raya No. 33, Duren Sawit, Jakarta Timur', telp: '021-8642190', email: 'teknisi@sejukjaya.id', npwp: '74.119.882.1-008.000', kode: 'SJA', bank: 'Bank BCA 5780-4412-66 a.n. CV Sejuk Jaya' },
   ],
   utilitas: [
     { nama: 'PT Jaringan Prima Fiber', alamat: 'Menara Kuningan Lt. 12, Jl. HR Rasuna Said, Jakarta Selatan', telp: '021-30019900', email: 'billing@primafiber.net.id', npwp: '01.992.441.7-011.000', kode: 'JPF', bank: 'VA BCA 70012-081299401 a.n. PT Jaringan Prima Fiber' },
     { nama: 'Pengelola Gedung & Utilitas', alamat: 'Gedung Perkantoran Lt. Dasar, Jakarta', telp: '021-57901122', email: 'tenant@buildingmgmt.id', npwp: '02.119.882.3-012.000', kode: 'BMG', bank: 'Bank Mandiri 102-00-0881290-3 a.n. Pengelola Gedung' },
+    { nama: 'PT Koneksi Data Nusantara', alamat: 'Jl. TB Simatupang Kav. 88, Jakarta Selatan', telp: '021-29408811', email: 'ar@koneksidata.co.id', npwp: '02.661.773.9-017.000', kode: 'KDN', bank: 'VA Mandiri 88012-00918274 a.n. PT Koneksi Data Nusantara' },
   ],
   sewa: [
     { nama: 'Pengelola Graha Niaga', alamat: 'Jl. MT Haryono Kav. 10, Jakarta Timur', telp: '021-83784400', email: 'leasing@grahaniaga.co.id', npwp: '01.552.104.2-002.000', kode: 'PGN', bank: 'Bank BCA 0753-0192-84 a.n. Pengelola Graha Niaga' },
+    { nama: 'PT Properti Sentosa Abadi', alamat: 'Jl. Jend. Ahmad Yani Kav. 62, Jakarta Timur', telp: '021-42891002', email: 'tenant@propertisentosa.co.id', npwp: '01.774.221.8-003.000', kode: 'PSA', bank: 'Bank Mandiri 120-00-0991283-1 a.n. PT Properti Sentosa Abadi' },
   ],
   dinas: [
     { nama: 'PT Nusantara Solusi Bisnis', alamat: 'Jl. Jend. Sudirman Kav. 52, Jakarta Selatan', telp: '021-5150882', email: 'finance@nusantarasolusi.co.id', npwp: '02.771.903.4-012.000', kode: 'NSB', bank: 'Bank Mandiri 103-00-0991822-5 a.n. PT Nusantara Solusi Bisnis' },
+    { nama: 'CV Trans Eksekutif Wisata', alamat: 'Jl. Bandara Soekarno-Hatta Kav. 12, Tangerang', telp: '021-55910284', email: 'booking@transeksekutif.id', npwp: '78.221.904.3-415.000', kode: 'TEW', bank: 'Bank BCA 6050-7712-30 a.n. CV Trans Eksekutif Wisata' },
   ],
   operasional: [
     { nama: 'CV Mitra Niaga Sentosa', alamat: 'Jl. Pemuda No. 72, Rawamangun, Jakarta Timur', telp: '021-4892214', email: 'admin@mitraniaga.id', npwp: '75.882.119.4-003.000', kode: 'MNS', bank: 'Bank BCA 0943-1128-76 a.n. CV Mitra Niaga Sentosa' },
     { nama: 'PT Sentral Suplai Kantor', alamat: 'Jl. Ahmad Yani Kav. 49, Cempaka Putih, Jakarta Pusat', telp: '021-42880192', email: 'finance@sentralsuplai.co.id', npwp: '02.881.419.5-027.000', kode: 'SSK', bank: 'Bank BCA 4910-2204-88 a.n. PT Sentral Suplai Kantor' },
+    { nama: 'CV Ekspedisi Cepat Nusantara', alamat: 'Jl. Raya Bogor Km. 21 No. 45, Kramat Jati, Jakarta Timur', telp: '021-8095510', email: 'billing@ekspedisicepat.id', npwp: '77.441.209.6-009.000', kode: 'ECN', bank: 'Bank BNI 0551-2280-94 a.n. CV Ekspedisi Cepat Nusantara' },
   ],
+}
+
+// Paket sampel lengkap lintas kategori (9 kategori Beban Usaha) untuk pratinjau maupun simulasi cepat 1 klik.
+export function buatSampelInvoiceKategori(kategori = 'atk', { tahun = new Date().getFullYear(), urut = 1 } = {}) {
+  const katObj = KATEGORI_VENDOR.find(k => k.id === kategori) || KATEGORI_VENDOR[0]
+  const vendor = pilihVendorBawaan(kategori, (urut - 1) % 3)
+  const targetMap = {
+    atk: 1_300_000,
+    cetak: 2_375_000,
+    konsumsi: 3_060_000,
+    pantry: 685_000,
+    maintenance: 1_450_000,
+    utilitas: 550_000,
+    sewa: 3_750_000,
+    dinas: 2_850_000,
+    operasional: 1_125_000,
+  }
+  const target = targetMap[kategori] || 1_250_000
+  const bln = String(((urut - 1) % 12) + 1).padStart(2, '0')
+  const tgl = `${String(10 + ((urut * 3) % 17)).padStart(2, '0')}/${bln}/${tahun}`
+  return {
+    id: `inv-sampel-${kategori}-${Date.now()}-${urut}`,
+    posIdx: urut,
+    posNama: `Beban ${katObj.nama}`,
+    kategori,
+    tgl,
+    noInvoice: buatNoInvoiceVendor(vendor.kode, tgl, urut * 7),
+    noOrder: `PO-${tahun}-${String(urut).padStart(3, '0')}`,
+    uraian: katObj.nama,
+    targetNominal: target,
+    vendor: { ...vendor },
+    formatId: '',
+    diskon: 0,
+    modePpn: 'tanpa',
+    tarifPpn: 11,
+    lunas: true,
+    catatan: '',
+    items: pecahNominalKeItem(target, kategori, urut - 1),
+  }
 }
 
 export const KATALOG_ITEM_VENDOR = {
