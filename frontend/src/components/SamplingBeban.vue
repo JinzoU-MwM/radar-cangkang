@@ -586,61 +586,6 @@ const posGayaTampil = computed(() => {
 function posBukuBesarUntuk(katId) {
   return posList.value.find(p => p.katGaya === katId && p.jenis !== 'lewati') || null
 }
-
-// Export & Import JSON Riwayat KAP (Format Internal + Gaya Invoice + Sidik Jari Kombinasi) antar komputer tim.
-function eksporRiwayatKap() {
-  const payload = {
-    versi: 1,
-    waktu: new Date().toISOString(),
-    pemakaianInternal: pemakaian.value,
-    pemakaianInvoice: pemakaianInv.value,
-    sidikJariKap: riwayatSidikJari.value,
-  }
-  const bytes = new TextEncoder().encode(JSON.stringify(payload, null, 2))
-  unduhBlob(bytes, `Riwayat_KAP_Beban_Usaha_${new Date().toISOString().slice(0, 10)}.json`, 'application/json')
-  pesan.value = 'Riwayat pemakaian gaya & sidik jari KAP berhasil diekspor (JSON).'
-}
-
-async function imporRiwayatKap(ev) {
-  const file = ev.target.files?.[0]
-  ev.target.value = ''
-  if (!file) return
-  err.value = ''
-  try {
-    const data = JSON.parse(await file.text())
-    if (!data || typeof data !== 'object') throw new Error('Format JSON tidak valid.')
-    let pInt = { ...pemakaian.value }
-    if (data.pemakaianInternal && typeof data.pemakaianInternal === 'object') {
-      for (const [fId, list] of Object.entries(data.pemakaianInternal)) {
-        for (const x of (Array.isArray(list) ? list : [])) {
-          pInt = catatPemakaianFormat(pInt, fId, x.pt, x.kap)
-        }
-      }
-    }
-    let pInv = { ...pemakaianInv.value }
-    if (data.pemakaianInvoice && typeof data.pemakaianInvoice === 'object') {
-      for (const [fId, list] of Object.entries(data.pemakaianInvoice)) {
-        for (const x of (Array.isArray(list) ? list : [])) {
-          pInv = catatPemakaianInvBeban(pInv, fId, x.pt, x.kap)
-        }
-      }
-    }
-    let rSj = { ...riwayatSidikJari.value }
-    if (data.sidikJariKap && typeof data.sidikJariKap === 'object') {
-      for (const [kap, list] of Object.entries(data.sidikJariKap)) {
-        for (const x of (Array.isArray(list) ? list : [])) {
-          rSj = catatSidikJariKap(rSj, { kap, tahun: x.tahun, sidikJari: x.sidikJari, pt: x.pt, ringkas: x.ringkas })
-        }
-      }
-    }
-    pemakaian.value = pInt; simpanPemakaianFormat(pInt)
-    pemakaianInv.value = pInv; simpanPemakaianInvBeban(pInv)
-    riwayatSidikJari.value = rSj; simpanSidikJariKap(rSj)
-    pesan.value = `Riwayat KAP dari "${file.name}" berhasil digabungkan.`
-  } catch (e) {
-    err.value = `Gagal mengimpor riwayat KAP: ${e.message || e}`
-  }
-}
 const bentrokAktif = computed(() => cekBentrokKap(pemakaian.value, formatId.value, identitas.kapTujuan, identitas.namaPt))
 
 // Ringkasan pembanding Rekening Koran / Kas-Bank per pos (100%) untuk tabel rekonsiliasi Tahap 1.
@@ -1526,16 +1471,9 @@ defineExpose({
                 <option v-for="k in DAFTAR_KAP" :key="k" :value="k">{{ k }}</option>
               </select>
             </label>
-            <div class="baris-aksi">
-              <button type="button" class="btn kecil-btn" @click="eksporRiwayatKap">Ekspor Riwayat (JSON)</button>
-              <label class="btn kecil-btn">
-                Impor Riwayat (JSON)
-                <input type="file" accept=".json" hidden @change="imporRiwayatKap">
-              </label>
-              <button type="button" class="btn kecil-btn" @click="bersihkanCatatanKapAktif">
-                Bersihkan catatan {{ kapAktifPanel || identitas.kapTujuan }}
-              </button>
-            </div>
+            <button type="button" class="btn kecil-btn" @click="bersihkanCatatanKapAktif">
+              Bersihkan catatan {{ kapAktifPanel || identitas.kapTujuan }}
+            </button>
           </div>
           <form class="form-tambah-pt" @submit.prevent="tambahCatatManual">
             <select v-model="formatManualPil" aria-label="Format atau Gaya">
