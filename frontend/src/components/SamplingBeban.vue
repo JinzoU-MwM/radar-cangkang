@@ -470,9 +470,17 @@ const hasilRkPembanding = computed(() => {
   }
 })
 
-// Daftar pos lengkap hasil Tahap 1 + Tahap 2
+// Daftar pos lengkap hasil Tahap 1 + Tahap 2 (jenis dokumen otomatis sinkron dengan pilihan gaya di panel atas)
 const posList = computed(() => akunMentah.value.map((a, idx) => {
-  const jenis = jenisPerPos[a.nama] || deteksiJenisPos(a.nama)
+  const jenisBawaan = deteksiJenisPos(a.nama)
+  const kat = jenisBawaan === 'slip-gaji' ? 'gaji' : deteksiKategoriVendor(a.nama)
+  const valPanel = gayaPerPos[kat] || `int:${formatId.value}`
+  let jenisOtomatis = jenisBawaan
+  if (jenisBawaan !== 'lewati') {
+    jenisOtomatis = valPanel.startsWith('inv:') ? 'invoice-vendor' : jenisBawaan
+  }
+  const jenis = jenisPerPos[a.nama] || jenisOtomatis
+  const gayaLabel = labelOpsiPos(kat, valPanel)
   const itemsDasar = gabungPerTanggal(a.rows, { gabung: gabungTgl.value, namaPos: a.nama }).map(it => {
     const det = deteksiMetodeDetail(it, { hasilRk: hasilRkPembanding.value, metaKasBank: metaKasBank.value })
     const metode = metodeEdit[it.id] ?? det.metode
@@ -491,6 +499,8 @@ const posList = computed(() => akunMentah.value.map((a, idx) => {
     kode: a.kode || '',
     nama: a.nama,
     rows: a.rows,
+    katGaya: kat,
+    gayaLabel,
     jenis,
     ...saring55,
   }
@@ -838,15 +848,22 @@ function opsiPdf() {
   }
 }
 
+function labelOpsiPos(kat, val) {
+  const found = daftarOpsiGayaPos(kat).find(o => o.val === val)
+  return found ? `${found.no}. ${found.nama}` : namaGayaVal(val)
+}
+
 function kunciGayaUntukPos(p) {
-  const kat = p.jenis === 'slip-gaji' ? 'gaji' : deteksiKategoriVendor(p.nama)
+  const kat = p.katGaya || (p.jenis === 'slip-gaji' ? 'gaji' : deteksiKategoriVendor(p.nama))
   const val = gayaPerPos[kat] || `int:${formatId.value}`
-  if (p.jenis === 'invoice-vendor' && !val.startsWith('inv:')) {
-    const kObj = KATEGORI_VENDOR.find(k => k.id === kat) || KATEGORI_VENDOR[0]
-    return { kat, tipe: 'inv', id: kObj.formatBawaan }
+  // Hormati pilihan dropdown Tahap 2: jika jenis === 'invoice-vendor' → pakai gaya invoice;
+  // jika jenis dokumen internal (reimbursement, slip-gaji, spd, bkk, dll.) → pakai gaya dokumen internal.
+  if (p.jenis === 'invoice-vendor') {
+    const id = val.startsWith('inv:') ? val.slice(4) : (KATEGORI_VENDOR.find(k => k.id === kat)?.formatBawaan || FORMAT_INVOICE_BEBAN[0].id)
+    return { kat, tipe: 'inv', id }
   }
-  if (val.startsWith('inv:')) return { kat, tipe: 'inv', id: val.slice(4) }
-  return { kat, tipe: 'int', id: val.replace(/^int:/, '') }
+  const id = val.startsWith('int:') ? val.slice(4) : formatId.value
+  return { kat, tipe: 'int', id }
 }
 
 function buatPdfPosEfektif(p, items) {
@@ -1355,7 +1372,10 @@ defineExpose({
               <span v-if="p.jenis !== 'lewati'" class="chip-persen">
                 Terpilih: {{ p.terpilih.length }} tgl · {{ rupiah(p.totalTerpilih) }} ({{ p.persenTerpilih.toFixed(1) }}%)
               </span>
-              <span v-else class="chip">Dikosongkan</span>
+              <span v-if="p.jenis !== 'lewati' && p.gayaLabel" class="chip" :title="'Gaya aktif dari panel atas'">
+                {{ p.gayaLabel }}
+              </span>
+              <span v-else-if="p.jenis === 'lewati'" class="chip">Dikosongkan</span>
               <select :value="p.jenis" @change="e => jenisPerPos[p.nama] = e.target.value" aria-label="Jenis dokumen">
                 <option v-for="j in JENIS_DOKUMEN" :key="j.id" :value="j.id">{{ j.nama }}</option>
               </select>
