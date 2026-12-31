@@ -5,11 +5,11 @@
 // Tahap 3 (Cetak): 11 format dokumen internal lintas KAP dengan warna ikut kop surat + pencatatan pemakaian format per KAP & PT.
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import {
-  DAFTAR_KAP, FORMAT_BEBAN, JENIS_DOKUMEN, KAMUS_ITEM,
+  DAFTAR_KAP, FORMAT_BEBAN, KAMUS_ITEM,
   parseBukuBesarAccurate, parseLabaRugiAccurate, parseExcelDaftarBeban, bebanDariRekeningKoran,
   susunRekonsiliasi, deteksiJenisPos, deteksiMetodeDetail, rapikanNamaBank, gabungPerTanggal, saringBeban, xlsxDaftarBeban,
   muatPemakaianFormat, simpanPemakaianFormat, catatPemakaianFormat, hapusPemakaianFormat,
-  cekBentrokKap, pilihFormatBelumDipakai, validasiBeban, rupiah,
+  cekBentrokKap, validasiBeban, rupiah,
 } from '../lib/bebanUsaha.js'
 import { bacaGambarKop, ekstrakWarnaKop, buatPdfPos, buatPdfSisa, kemasZipBeban } from '../lib/bebanUsahaPdf.js'
 import { buatDocxPos, buatDocxSisa } from '../lib/bebanUsahaDocx.js'
@@ -92,7 +92,19 @@ const gayaPerKap = reactive(
   Object.fromEntries(DAFTAR_KAP.map((k, idx) => [k, bangunPaketGayaKap(k, idx)]))
 )
 const gayaPerPos = reactive({ ...gayaPerKap[DAFTAR_KAP[0]] })
+// Override per nama pos Buku Besar agar 2 pos berkategori sama (mis. Wifi & Listrik) bisa beda gaya secara independen.
+const gayaPerPosKhusus = reactive({})
 const kapAktifPanel = ref('') // kosong dulu → klik tombol KAP dulu baru muncul pilihan gaya
+
+function getGayaPos(katId, namaPosGl = '') {
+  if (namaPosGl && gayaPerPosKhusus[namaPosGl]) return gayaPerPosKhusus[namaPosGl]
+  return gayaPerPos[katId] || `int:${FORMAT_BEBAN[0].id}`
+}
+
+function setGayaPos(katId, namaPosGl, val) {
+  if (namaPosGl) gayaPerPosKhusus[namaPosGl] = val
+  else gayaPerPos[katId] = val
+}
 
 function muatGayaKap(k) {
   if (!k) return
@@ -103,6 +115,7 @@ function muatGayaKap(k) {
   for (const p of POS_GAYA_LAPKEU) {
     gayaPerPos[p.id] = gayaPerKap[k][p.id]
   }
+  for (const key of Object.keys(gayaPerPosKhusus)) delete gayaPerPosKhusus[key]
 }
 
 function simpanGayaKapAktif() {
@@ -490,6 +503,23 @@ function pakaiFormatPratinjau() {
   }
   tutupPratinjau()
 }
+async function geserGayaPratinjauPos(delta) {
+  if (!pratinjauPos.value || pratinjauSibuk.value) return
+  const p = pratinjauPos.value
+  const kat = p.katGaya || 'operasional'
+  const opsi = daftarOpsiGayaPos(kat)
+  const curVal = getGayaPos(kat, p.nama)
+  const idx = Math.max(0, opsi.findIndex(o => o.val === curVal))
+  const next = opsi[(idx + delta + opsi.length) % opsi.length]
+  setGayaPos(kat, p.nama, next.val)
+  const posTerbaru = posList.value.find(x => x.nama === p.nama) || p
+  pratinjauPos.value = posTerbaru
+  const daftar = modeCakupan.value === '100' ? posTerbaru.semua : posTerbaru.terpilih
+  if (!daftar.length) return
+  pratinjauPdfBytes = buatPdfPosEfektif(posTerbaru, daftar)
+  await renderHalamanPratinjau(Math.min(pratinjauHal.value, daftar.length))
+}
+
 function geserFormatPratinjau(delta) {
   if (!pratinjauFmt.value || pratinjauSibuk.value) return
   const idx = FORMAT_BEBAN.findIndex(f => f.id === pratinjauFmt.value.id)
@@ -550,7 +580,7 @@ const hasilRkPembanding = computed(() => {
 const posList = computed(() => akunMentah.value.map((a, idx) => {
   const jenisBawaan = deteksiJenisPos(a.nama)
   const kat = jenisBawaan === 'slip-gaji' ? 'gaji' : deteksiKategoriVendor(a.nama)
-  const valPanel = gayaPerPos[kat] || `int:${formatId.value}`
+  const valPanel = getGayaPos(kat, a.nama)
   let jenisOtomatis = jenisBawaan
   if (jenisBawaan !== 'lewati') {
     jenisOtomatis = valPanel.startsWith('inv:') ? 'invoice-vendor' : jenisBawaan
@@ -626,7 +656,6 @@ const kartuPosTampil = computed(() => {
     posGl: posList.value.find(x => x.katGaya === p.id && x.jenis !== 'lewati') || null,
   }))
 })
-const bentrokAktif = computed(() => cekBentrokKap(pemakaian.value, formatId.value, identitas.kapTujuan, identitas.namaPt))
 
 // Ringkasan pembanding Rekening Koran / Kas-Bank per pos (100%) untuk tabel rekonsiliasi Tahap 1.
 const pembandingPerPos = computed(() => {
@@ -871,11 +900,6 @@ async function unggahKop(ev, jenis) {
   }
 }
 
-function hapusCatatFormat(fId, pt, kap) {
-  pemakaian.value = hapusPemakaianFormat(pemakaian.value, fId, pt, kap)
-  simpanPemakaianFormat(pemakaian.value)
-}
-
 function toggleBaris(namaPos, itemId, val) {
   if (!manualPerPos[namaPos]) manualPerPos[namaPos] = {}
   manualPerPos[namaPos][itemId] = val
@@ -937,11 +961,21 @@ function unduhExcel() {
   unduhBlob(bytes, `Daftar_Beban_${ptAman}_${tahunData.value}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
 }
 
-function opsiPdf() {
+// Gunakan warna khas masing-masing format (tidak lagi terkunci di warna gaya #1),
+// kecuali jika "Ikuti warna kop surat" aktif dan kop sudah diunggah, atau Kombinasi Unik sedang aktif.
+function opsiPdf(targetFormatId = null) {
+  const fId = targetFormatId || formatId.value
+  const fObj = FORMAT_BEBAN.find(x => x.id === fId) || formatAktif.value
+  const warnaUtama = (ikutWarnaKop.value && warnaKop.value?.utama)
+    ? warnaKop.value.utama
+    : kombinasiAktif.value?.palet?.utama || fObj.warna
+  const warnaSekunder = (ikutWarnaKop.value && warnaKop.value?.warna2)
+    ? warnaKop.value.warna2
+    : kombinasiAktif.value?.palet?.warna2 || fObj.warna2
   return {
-    formatId: formatId.value,
-    warnaUtama: warnaEfektif.value,
-    warnaSekunder: warnaSekunderEfektif.value,
+    formatId: fId,
+    warnaUtama,
+    warnaSekunder,
     kop: kop.value,
     footer: footer.value,
     identitas: { ...identitas },
@@ -955,7 +989,7 @@ function labelOpsiPos(kat, val) {
 
 function kunciGayaUntukPos(p) {
   const kat = p.katGaya || (p.jenis === 'slip-gaji' ? 'gaji' : deteksiKategoriVendor(p.nama))
-  const val = gayaPerPos[kat] || `int:${formatId.value}`
+  const val = getGayaPos(kat, p.nama)
   // Hormati pilihan dropdown Tahap 2: jika jenis === 'invoice-vendor' → pakai gaya invoice;
   // jika jenis dokumen internal (reimbursement, slip-gaji, spd, bkk, dll.) → pakai gaya dokumen internal.
   if (p.jenis === 'invoice-vendor') {
@@ -990,7 +1024,7 @@ function buatPdfPosEfektif(p, items) {
     }))
     return buatPdfInvoiceBeban(invList, { formatId: g.id, variasi: variasiAktifPdf(), klien: { ...identitas } })
   }
-  return buatPdfPos(p, { ...opsiPdf(), formatId: g.id, items })
+  return buatPdfPos(p, { ...opsiPdf(g.id), items })
 }
 
 function namaFilePos(p, akhiran = '', ekst = 'pdf') {
@@ -1011,7 +1045,7 @@ function unduhWordPos(p, versi = '55') {
   const daftar = versi === '100' ? p.semua : p.terpilih
   if (!daftar.length) return
   const g = kunciGayaUntukPos(p)
-  const bytes = buatDocxPos(p, { ...opsiPdf(), formatId: g.tipe === 'int' ? g.id : formatId.value, items: daftar })
+  const bytes = buatDocxPos(p, { ...opsiPdf(g.tipe === 'int' ? g.id : formatId.value), items: daftar })
   unduhBlob(bytes, namaFilePos(p, versi === '100' ? ' (100%)' : '', 'docx'), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
 }
 
@@ -1027,18 +1061,19 @@ function kumpulkanDokumenPos({ pakaiPdf = true, pakaiWord = true } = {}) {
     if (p.jenis === 'lewati') continue
     const g = kunciGayaUntukPos(p)
     const fInt = g.tipe === 'int' ? g.id : formatId.value
+    const oPos = opsiPdf(fInt)
     if ((modeCakupan.value === '55' || modeCakupan.value === 'keduanya') && p.terpilih.length) {
       if (pakaiPdf) berkas.push({ path: `${folder}/${namaFilePos(p, '', 'pdf')}`, data: buatPdfPosEfektif(p, p.terpilih) })
-      if (pakaiWord && g.tipe === 'int') berkas.push({ path: `${folder}/${namaFilePos(p, '', 'docx')}`, data: buatDocxPos(p, { ...oPdf, formatId: fInt, items: p.terpilih }) })
+      if (pakaiWord && g.tipe === 'int') berkas.push({ path: `${folder}/${namaFilePos(p, '', 'docx')}`, data: buatDocxPos(p, { ...oPos, items: p.terpilih }) })
       if (sertakanSisa.value && p.sisa.length) {
-        if (pakaiPdf) berkas.push({ path: `${folder}/${namaFilePos(p, ' Sisa', 'pdf')}`, data: buatPdfSisa(p, { ...oPdf, formatId: fInt, items: p.sisa }) })
-        if (pakaiWord) berkas.push({ path: `${folder}/${namaFilePos(p, ' Sisa', 'docx')}`, data: buatDocxSisa(p, { ...oPdf, formatId: fInt, items: p.sisa }) })
+        if (pakaiPdf) berkas.push({ path: `${folder}/${namaFilePos(p, ' Sisa', 'pdf')}`, data: buatPdfSisa(p, { ...oPos, items: p.sisa }) })
+        if (pakaiWord) berkas.push({ path: `${folder}/${namaFilePos(p, ' Sisa', 'docx')}`, data: buatDocxSisa(p, { ...oPos, items: p.sisa }) })
       }
     }
     if ((modeCakupan.value === '100' || modeCakupan.value === 'keduanya') && p.semua.length) {
       const akh = modeCakupan.value === 'keduanya' ? ' (100%)' : ''
       if (pakaiPdf) berkas.push({ path: `${folder}/${namaFilePos(p, akh, 'pdf')}`, data: buatPdfPosEfektif(p, p.semua) })
-      if (pakaiWord && g.tipe === 'int') berkas.push({ path: `${folder}/${namaFilePos(p, akh, 'docx')}`, data: buatDocxPos(p, { ...oPdf, formatId: fInt, items: p.semua }) })
+      if (pakaiWord && g.tipe === 'int') berkas.push({ path: `${folder}/${namaFilePos(p, akh, 'docx')}`, data: buatDocxPos(p, { ...oPos, items: p.semua }) })
     }
   }
   return { berkas, lampiran }
@@ -1402,7 +1437,7 @@ defineExpose({
           >
             <div class="pos-gaya-info">
               <b :title="k.nama">{{ k.nama }}</b>
-              <span v-if="cekBentrokGayaVal(gayaPerPos[k.katId]).length" class="tag-pt sama">
+              <span v-if="cekBentrokGayaVal(getGayaPos(k.katId, k.posGl?.nama)).length" class="tag-pt sama">
                 Terpakai di {{ kapAktifPanel.replace(/^KAP\s+/i, '') }}
               </span>
             </div>
@@ -1425,7 +1460,12 @@ defineExpose({
               </label>
             </div>
             <div class="pos-gaya-kontrol">
-              <select v-model="gayaPerPos[k.katId]" class="sel-gaya" :aria-label="'Gaya ' + k.nama">
+              <select
+                :value="getGayaPos(k.katId, k.posGl?.nama)"
+                class="sel-gaya"
+                :aria-label="'Gaya ' + k.nama"
+                @change="e => setGayaPos(k.katId, k.posGl?.nama, e.target.value)"
+              >
                 <option v-for="o in daftarOpsiGayaPos(k.katId)" :key="o.val" :value="o.val">
                   {{ o.no }}. {{ o.nama }}{{ cekBentrokGayaVal(o.val).length ? ' (terpakai di KAP ini)' : '' }}
                 </option>
@@ -1615,9 +1655,11 @@ defineExpose({
             <button type="button" class="btn kecil-btn" :disabled="pratinjauSibuk" title="Gaya berikutnya (→)" @click="geserPratinjauInv(1)">›</button>
             <span class="kap-tag">{{ pratinjauInvFmt.kapAcuan }}</span>
           </div>
-          <div v-else-if="pratinjauPos">
+          <div v-else-if="pratinjauPos" class="baris-aksi">
             <b>{{ pratinjauPos.nama }}</b>
-            <span class="kap-tag" style="margin-left:6px">{{ formatAktif.nama }}</span>
+            <button type="button" class="btn kecil-btn" :disabled="pratinjauSibuk" title="Gaya sebelumnya" @click="geserGayaPratinjauPos(-1)">‹</button>
+            <span class="kap-tag">{{ labelOpsiPos(pratinjauPos.katGaya, getGayaPos(pratinjauPos.katGaya, pratinjauPos.nama)) }}</span>
+            <button type="button" class="btn kecil-btn" :disabled="pratinjauSibuk" title="Gaya berikutnya" @click="geserGayaPratinjauPos(1)">›</button>
           </div>
           <button type="button" class="btn kecil-btn" @click="tutupPratinjau" aria-label="Tutup">×</button>
         </div>
