@@ -574,18 +574,29 @@ const peringatan = computed(() => {
   return list
 })
 
-// Filter tampilan kartu pos di Bagian 3: otomatis hanya pos yang ada di Buku Besar bila sudah diunggah.
+// Kartu pos yang tampil di Bagian 3:
+// - Jika Buku Besar sudah diunggah & "Hanya pos di Buku Besar" aktif: tampilkan SETIAP pos aktual
+//   dari Buku Besar (sehingga 2 pos berkategori sama, mis. Wifi & Listrik, keduanya tetap muncul).
+// - Jika belum unggah Buku Besar (atau toggle dimatikan): tampilkan 10 pos standar Lapkeu.
 const hanyaPosBukuBesar = ref(true)
-const posGayaTampil = computed(() => {
-  if (!posList.value.length || !hanyaPosBukuBesar.value) return POS_GAYA_LAPKEU
-  const adaKat = new Set(posList.value.filter(p => p.jenis !== 'lewati').map(p => p.katGaya))
-  const saring = POS_GAYA_LAPKEU.filter(p => adaKat.has(p.id))
-  return saring.length ? saring : POS_GAYA_LAPKEU
+const kartuPosTampil = computed(() => {
+  if (posList.value.length && hanyaPosBukuBesar.value) {
+    return posList.value
+      .filter(p => p.jenis !== 'lewati')
+      .map(p => ({
+        key: `gl:${p.nama}`,
+        katId: p.katGaya,
+        nama: `${p.idx}. ${p.nama}`,
+        posGl: p,
+      }))
+  }
+  return POS_GAYA_LAPKEU.map(p => ({
+    key: `std:${p.id}`,
+    katId: p.id,
+    nama: p.nama,
+    posGl: posList.value.find(x => x.katGaya === p.id && x.jenis !== 'lewati') || null,
+  }))
 })
-
-function posBukuBesarUntuk(katId) {
-  return posList.value.find(p => p.katGaya === katId && p.jenis !== 'lewati') || null
-}
 const bentrokAktif = computed(() => cekBentrokKap(pemakaian.value, formatId.value, identitas.kapTujuan, identitas.namaPt))
 
 // Ringkasan pembanding Rekening Koran / Kas-Bank per pos (100%) untuk tabel rekonsiliasi Tahap 1.
@@ -1347,7 +1358,7 @@ defineExpose({
           <span class="kecil"><b>2. Pilih Gaya &amp; Unduh per Pos Beban Usaha ({{ kapAktifPanel }}):</b></span>
           <label v-if="posList.length" class="cek-inline">
             <input type="checkbox" v-model="hanyaPosBukuBesar">
-            Hanya pos di Buku Besar ({{ posGayaTampil.length }}/{{ POS_GAYA_LAPKEU.length }})
+            Hanya pos di Buku Besar ({{ kartuPosTampil.length }})
           </label>
         </div>
         <p v-if="daftarBentrokTerpadu.length" class="peringatan">
@@ -1356,54 +1367,54 @@ defineExpose({
         </p>
         <div class="grid-pos-gaya">
           <div
-            v-for="p in posGayaTampil"
-            :key="p.id"
+            v-for="k in kartuPosTampil"
+            :key="k.key"
             class="baris-pos-gaya"
-            :class="{ bentrok: cekBentrokGayaVal(gayaPerPos[p.id]).length > 0, buka: posBukuBesarUntuk(p.id) && bukaPos[posBukuBesarUntuk(p.id).nama] }"
+            :class="{ bentrok: cekBentrokGayaVal(gayaPerPos[k.katId]).length > 0, buka: k.posGl && bukaPos[k.posGl.nama] }"
           >
             <div class="pos-gaya-info">
-              <b :title="p.nama">{{ p.nama }}</b>
-              <span v-if="cekBentrokGayaVal(gayaPerPos[p.id]).length" class="tag-pt sama">
+              <b :title="k.nama">{{ k.nama }}</b>
+              <span v-if="cekBentrokGayaVal(gayaPerPos[k.katId]).length" class="tag-pt sama">
                 Terpakai di {{ kapAktifPanel.replace(/^KAP\s+/i, '') }}
               </span>
             </div>
-            <div v-if="posBukuBesarUntuk(p.id)" class="baris-aksi">
+            <div v-if="k.posGl" class="baris-aksi">
               <span class="chip-persen">
-                {{ posBukuBesarUntuk(p.id).terpilih.length }} tgl ·
-                {{ rupiah(posBukuBesarUntuk(p.id).totalTerpilih) }}
-                ({{ posBukuBesarUntuk(p.id).persenTerpilih.toFixed(1) }}%)
+                {{ k.posGl.terpilih.length }} tgl ·
+                {{ rupiah(k.posGl.totalTerpilih) }}
+                ({{ k.posGl.persenTerpilih.toFixed(1) }}%)
               </span>
               <button
                 type="button"
                 class="btn kecil-btn"
-                @click="bukaPos[posBukuBesarUntuk(p.id).nama] = !bukaPos[posBukuBesarUntuk(p.id).nama]"
+                @click="bukaPos[k.posGl.nama] = !bukaPos[k.posGl.nama]"
               >
-                {{ bukaPos[posBukuBesarUntuk(p.id).nama] ? '▾ Tutup Rincian' : '▸ Rincian' }}
+                {{ bukaPos[k.posGl.nama] ? '▾ Tutup Rincian' : '▸ Rincian' }}
               </button>
               <label class="btn kecil-btn" title="Lampirkan bukti asli (PDF/gambar) ke folder pos ini di ZIP">
-                + Lampiran{{ lampiranPos[posBukuBesarUntuk(p.id).nama]?.length ? ` (${lampiranPos[posBukuBesarUntuk(p.id).nama].length})` : '' }}
-                <input type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.webp" hidden @change="e => tambahLampiranPos(posBukuBesarUntuk(p.id).nama, e)">
+                + Lampiran{{ lampiranPos[k.posGl.nama]?.length ? ` (${lampiranPos[k.posGl.nama].length})` : '' }}
+                <input type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.webp" hidden @change="e => tambahLampiranPos(k.posGl.nama, e)">
               </label>
             </div>
             <div class="pos-gaya-kontrol">
-              <select v-model="gayaPerPos[p.id]" class="sel-gaya" :aria-label="'Gaya ' + p.nama">
-                <option v-for="o in daftarOpsiGayaPos(p.id)" :key="o.val" :value="o.val">
+              <select v-model="gayaPerPos[k.katId]" class="sel-gaya" :aria-label="'Gaya ' + k.nama">
+                <option v-for="o in daftarOpsiGayaPos(k.katId)" :key="o.val" :value="o.val">
                   {{ o.no }}. {{ o.nama }}{{ cekBentrokGayaVal(o.val).length ? ' (terpakai di KAP ini)' : '' }}
                 </option>
               </select>
-              <button type="button" class="btn kecil-btn" @click="bukaPratinjauPosGaya(p.id)">
+              <button type="button" class="btn kecil-btn" @click="k.posGl ? bukaPratinjauPos(k.posGl) : bukaPratinjauPosGaya(k.katId)">
                 Pratinjau
               </button>
-              <button type="button" class="btn kecil-btn" @click="unduhPdfPosGaya(p.id)">
+              <button type="button" class="btn kecil-btn" @click="k.posGl ? unduhPdfPos(k.posGl, modeCakupan === '100' ? '100' : '55') : unduhPdfPosGaya(k.katId)">
                 PDF
               </button>
             </div>
 
             <!-- Rincian transaksi & pecah item (muncul saat tombol Rincian diklik) -->
-            <div v-if="posBukuBesarUntuk(p.id) && bukaPos[posBukuBesarUntuk(p.id).nama]" class="pos-rincian-wrap">
+            <div v-if="k.posGl && bukaPos[k.posGl.nama]" class="pos-rincian-wrap">
               <div class="pos-subbar">
                 <span class="kecil">Centang tanggal yang dicetak (target &gt;{{ targetPersen }}%) atau pecah item rincian.</span>
-                <button v-if="manualPerPos[posBukuBesarUntuk(p.id).nama]" type="button" class="btn kecil-btn" @click="resetManualPos(posBukuBesarUntuk(p.id).nama)">Reset otomatis</button>
+                <button v-if="manualPerPos[k.posGl.nama]" type="button" class="btn kecil-btn" @click="resetManualPos(k.posGl.nama)">Reset otomatis</button>
               </div>
               <div class="tabel-wrap">
                 <table class="tbl">
@@ -1417,9 +1428,9 @@ defineExpose({
                     </tr>
                   </thead>
                   <tbody>
-                    <template v-for="it in posBukuBesarUntuk(p.id).semua" :key="it.id">
-                      <tr :class="{ tidak: !posBukuBesarUntuk(p.id).terpilihId.has(it.id) }">
-                        <td><input type="checkbox" :checked="posBukuBesarUntuk(p.id).terpilihId.has(it.id)" @change="e => toggleBaris(posBukuBesarUntuk(p.id).nama, it.id, e.target.checked)"></td>
+                    <template v-for="it in k.posGl.semua" :key="it.id">
+                      <tr :class="{ tidak: !k.posGl.terpilihId.has(it.id) }">
+                        <td><input type="checkbox" :checked="k.posGl.terpilihId.has(it.id)" @change="e => toggleBaris(k.posGl.nama, it.id, e.target.checked)"></td>
                         <td>{{ it.tgl }}</td>
                         <td><input class="inp-ket" :value="it.ket" @input="e => ketEdit[it.id] = e.target.value"></td>
                         <td class="num">{{ rupiah(it.nominal) }}</td>
@@ -1433,7 +1444,7 @@ defineExpose({
                         <td colspan="5" class="box-rincian">
                           <div class="kamus-bar">
                             <span class="kecil">Isi cepat:</span>
-                            <button v-for="(km, k) in KAMUS_ITEM" :key="k" type="button" class="btn kecil-btn" @click="tambahDariKamus(it.id, k, it.nominal)">{{ km.label }}</button>
+                            <button v-for="(km, kKey) in KAMUS_ITEM" :key="kKey" type="button" class="btn kecil-btn" @click="tambahDariKamus(it.id, kKey, it.nominal)">{{ km.label }}</button>
                             <button type="button" class="btn kecil-btn" @click="tambahBarisItem(it.id)">+ Baris</button>
                             <button v-if="rincianItem[it.id]?.length" type="button" class="btn kecil-btn" @click="delete rincianItem[it.id]">Hapus</button>
                           </div>
