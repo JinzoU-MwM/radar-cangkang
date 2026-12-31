@@ -39,16 +39,16 @@ const rkPembandingTrx = ref([]) // mutasi keluar (arah === 'D') dari unggahan re
 const rkPembandingBerkas = ref(0)
 const targetLrManual = reactive({}) // { [namaPos]: number }
 
-// Identitas & tampilan PT
+// Identitas & tampilan PT (semua wajib diisi agar tidak lupa diganti di awal)
 const identitas = reactive({
   namaPt: props.namaPt || '',
   alamatPt: '',
-  kota: 'Jakarta',
+  kota: '',
   pemohon: '',
-  jabPemohon: 'Staf Admin',
+  jabPemohon: '',
   direktur: '',
-  jabDirektur: 'Direktur Utama',
-  kapTujuan: DAFTAR_KAP[0],
+  jabDirektur: '',
+  kapTujuan: '',
 })
 watch(() => props.namaPt, v => { if (v && v !== identitas.namaPt) identitas.namaPt = v })
 watch(() => identitas.namaPt, v => { if (v !== props.namaPt) emit('nama-pt', v) })
@@ -136,8 +136,8 @@ const filterKapDaftar = ref('semua')
 watch(() => identitas.kapTujuan, v => {
   if (!v) return
   kapManual.value = v
-  if (kapAktifPanel.value && kapAktifPanel.value !== v) {
-    simpanGayaKapAktif()
+  if (kapAktifPanel.value !== v) {
+    if (kapAktifPanel.value) simpanGayaKapAktif()
     kapAktifPanel.value = v
     muatGayaKap(v)
   }
@@ -507,7 +507,15 @@ const lrGabung = computed(() => {
 })
 
 const rekonsiliasi = computed(() => susunRekonsiliasi(akunMentah.value, lrGabung.value))
-const peringatan = computed(() => validasiBeban({ posList: posList.value, rekonsiliasi: rekonsiliasi.value, identitas }))
+const peringatan = computed(() => {
+  const list = [...validasiBeban({ posList: posList.value, rekonsiliasi: rekonsiliasi.value, identitas })]
+  if (!String(identitas.namaPt || '').trim()) list.unshift('Nama PT wajib diisi.')
+  if (!String(identitas.kapTujuan || '').trim()) list.unshift('KAP Tujuan wajib dipilih.')
+  if (!String(identitas.kota || '').trim()) list.push('Kota (tanggal surat) wajib diisi.')
+  if (!String(identitas.jabPemohon || '').trim()) list.push('Jabatan Pemohon wajib diisi.')
+  if (!String(identitas.jabDirektur || '').trim()) list.push('Jabatan Penyetuju wajib diisi.')
+  return list
+})
 const bentrokAktif = computed(() => cekBentrokKap(pemakaian.value, formatId.value, identitas.kapTujuan, identitas.namaPt))
 
 // Ringkasan pembanding Rekening Koran / Kas-Bank per pos (100%) untuk tabel rekonsiliasi Tahap 1.
@@ -1025,17 +1033,18 @@ defineExpose({
       <p v-if="err" class="galat">{{ err }}</p>
 
       <div class="grid-form">
-        <label><span>Nama PT <span class="wajib">*</span></span><input v-model="identitas.namaPt" :class="{ kosong: !identitas.namaPt.trim() }" placeholder="mis. PT Bina Insani Tour"></label>
-        <label><span>KAP Tujuan</span>
-          <select v-model="identitas.kapTujuan">
+        <label><span>Nama PT <span class="wajib">*</span></span><input v-model="identitas.namaPt" :class="{ kosong: !identitas.namaPt.trim() }" placeholder="Wajib diisi, mis. PT Bina Insani Tour"></label>
+        <label><span>KAP Tujuan <span class="wajib">*</span></span>
+          <select v-model="identitas.kapTujuan" :class="{ kosong: !identitas.kapTujuan }">
+            <option value="">-- Wajib pilih KAP Tujuan --</option>
             <option v-for="k in DAFTAR_KAP" :key="k" :value="k">{{ k }}</option>
           </select>
         </label>
-        <label><span>Kota (tanggal surat)</span><input v-model="identitas.kota" placeholder="Jakarta"></label>
+        <label><span>Kota (tanggal surat) <span class="wajib">*</span></span><input v-model="identitas.kota" :class="{ kosong: !identitas.kota.trim() }" placeholder="Wajib diisi, mis. Jakarta"></label>
         <label><span>Nama Pemohon <span class="wajib">*</span></span><input v-model="identitas.pemohon" :class="{ kosong: !identitas.pemohon.trim() }" placeholder="Wajib diisi, mis. Amalia"></label>
-        <label><span>Jabatan Pemohon</span><input v-model="identitas.jabPemohon" placeholder="Staf Admin"></label>
+        <label><span>Jabatan Pemohon <span class="wajib">*</span></span><input v-model="identitas.jabPemohon" :class="{ kosong: !identitas.jabPemohon.trim() }" placeholder="Wajib diisi, mis. Staf Admin"></label>
         <label><span>Nama Direktur / Penyetuju <span class="wajib">*</span></span><input v-model="identitas.direktur" :class="{ kosong: !identitas.direktur.trim() }" placeholder="Wajib diisi, mis. Yos Meilano"></label>
-        <label><span>Jabatan Penyetuju</span><input v-model="identitas.jabDirektur" placeholder="Direktur Utama"></label>
+        <label><span>Jabatan Penyetuju <span class="wajib">*</span></span><input v-model="identitas.jabDirektur" :class="{ kosong: !identitas.jabDirektur.trim() }" placeholder="Wajib diisi, mis. Direktur Utama"></label>
       </div>
 
       <div class="kop-baris">
@@ -1551,7 +1560,7 @@ defineExpose({
 .grid-form{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
 .grid-form label{display:grid;gap:3px;font-size:12px;font-weight:600;color:var(--ink-2)}
 .grid-form input,.grid-form select,.pos-kanan select{border:1px solid var(--rule);background:var(--sheet);color:var(--ink);border-radius:3px;padding:6px 8px;font:400 13px var(--f-body)}
-.grid-form input.kosong{border-color:var(--warn);background:var(--warn-bg)}
+.grid-form input.kosong,.grid-form select.kosong{border-color:var(--warn);background:var(--warn-bg)}
 .wajib{color:var(--strong)}
 .kop-baris{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding-top:4px;border-top:1px solid var(--rule-2)}
 .cek-inline{display:inline-flex;align-items:center;gap:5px;font-size:13px;color:var(--ink)}
