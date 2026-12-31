@@ -1575,7 +1575,14 @@ defineExpose({
         (<b>{{ modeCakupan === '55' ? '>55%' : modeCakupan === '100' ? 'Semua 100%' : '>55% & 100%' }}</b>)
         dan lampiran bukti asli yang ditambahkan. Pos Sewa &amp; Penyusutan tetap kosong bila diset Lewati.
       </p>
-      <label class="cek-inline"><input type="checkbox" v-model="sertakanWord"> Sertakan file Word (.docx) di dalam ZIP</label>
+      <div class="baris-aksi">
+        <div class="pil-grup" role="group" aria-label="Cakupan unduhan">
+          <button type="button" :class="{ on: modeCakupan === '55' }" @click="modeCakupan = '55'">Sampling (&gt;55%)</button>
+          <button type="button" :class="{ on: modeCakupan === '100' }" @click="modeCakupan = '100'">Semua (100%)</button>
+          <button type="button" :class="{ on: modeCakupan === 'keduanya' }" @click="modeCakupan = 'keduanya'">Keduanya (&gt;55% &amp; 100%)</button>
+        </div>
+        <label class="cek-inline"><input type="checkbox" v-model="sertakanWord"> Sertakan file Word (.docx) di dalam ZIP</label>
+      </div>
       <div class="baris-aksi">
         <button type="button" class="btn utama" :disabled="sibuk" @click="unduhZip">
           Unduh Semua Beban Usaha (ZIP)
