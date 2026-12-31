@@ -6,6 +6,7 @@ import {
   buatNoInvoiceVendor,
   buatSampelInvoiceKategori,
   pecahNominalKeItem,
+  pecahNominalKeBanyakInvoice,
   hitungRingkasanInvoice,
   bangunInvoiceDariBeban,
   pemakaianInvAwal,
@@ -194,5 +195,13 @@ describe('invoiceBeban', () => {
       hashes.add(clean)
     }
     expect(hashes.size).toBe(FORMAT_INVOICE_BEBAN.length)
+  })
+
+  it('memecah transaksi ATK nominal besar menjadi beberapa invoice bertanggal sama dengan total pas', () => {
+    expect(pecahNominalKeBanyakInvoice(1_500_000)).toEqual([1_500_000])
+    const besar = pecahNominalKeBanyakInvoice(8_750_000)
+    expect(besar.length).toBe(3)
+    expect(besar.every(x => x > 0 && x <= 3_500_000)).toBe(true)
+    expect(besar.reduce((s, x) => s + x, 0)).toBe(8_750_000)
   })
 })

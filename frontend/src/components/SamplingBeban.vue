@@ -15,7 +15,7 @@ import { bacaGambarKop, ekstrakWarnaKop, buatPdfPos, buatPdfSisa, kemasZipBeban 
 import { buatDocxPos, buatDocxSisa } from '../lib/bebanUsahaDocx.js'
 import {
   FORMAT_INVOICE_BEBAN, KATEGORI_VENDOR, daftarOpsiGayaPos, deteksiKategoriVendor, pilihVendorBawaan,
-  buatNoInvoiceVendor, buatSampelInvoiceKategori, pecahNominalKeItem,
+  buatNoInvoiceVendor, buatSampelInvoiceKategori, pecahNominalKeItem, pecahNominalKeBanyakInvoice,
   muatPemakaianInvBeban, simpanPemakaianInvBeban, catatPemakaianInvBeban,
   hapusPemakaianInvBeban, cekBentrokInvKap,
   muatSidikJariKap, simpanSidikJariKap, catatSidikJariKap, acakKombinasiUnikKap, ekstrakKotaDariAlamat,
@@ -1022,24 +1022,33 @@ function buatPdfPosEfektif(p, items) {
   const g = kunciGayaUntukPos(p)
   if (g.tipe === 'inv') {
     const katVendor = g.kat === 'gaji' ? 'operasional' : g.kat
-    const vendor = pilihVendorBawaan(katVendor, (p.idx || 1) - 1)
-    const invList = items.map((it, i) => ({
-      posIdx: p.idx || 1,
-      posNama: p.nama,
-      kategori: katVendor,
-      tgl: it.tgl || '',
-      noInvoice: buatNoInvoiceVendor(vendor.kode, it.tgl, i + 1),
-      noOrder: it.noJurnal || '',
-      uraian: it.ket || p.nama,
-      vendor,
-      formatId: g.id,
-      diskon: 0,
-      modePpn: g.id === 'korporat-pkp' ? 'exclude' : 'tanpa',
-      tarifPpn: 11,
-      lunas: true,
-      catatan: '',
-      items: it.items?.length ? it.items : pecahNominalKeItem(it.nominal, katVendor, i),
-    }))
+    const invList = []
+    let urutInv = 1
+    items.forEach((it, i) => {
+      const pecahan = katVendor === 'atk' && !it.items?.length && it.nominal > 3_500_000
+        ? pecahNominalKeBanyakInvoice(it.nominal)
+        : [it.nominal]
+      pecahan.forEach((nomBagian, j) => {
+        const vendor = pilihVendorBawaan(katVendor, (p.idx || 1) - 1 + j)
+        invList.push({
+          posIdx: p.idx || 1,
+          posNama: p.nama,
+          kategori: katVendor,
+          tgl: it.tgl || '',
+          noInvoice: buatNoInvoiceVendor(vendor.kode, it.tgl, urutInv++),
+          noOrder: it.noJurnal || '',
+          uraian: it.ket || p.nama,
+          vendor,
+          formatId: g.id,
+          diskon: 0,
+          modePpn: g.id === 'korporat-pkp' ? 'exclude' : 'tanpa',
+          tarifPpn: 11,
+          lunas: true,
+          catatan: '',
+          items: pecahan.length === 1 && it.items?.length ? it.items : pecahNominalKeItem(nomBagian, katVendor, i + j),
+        })
+      })
+    })
     return buatPdfInvoiceBeban(invList, { formatId: g.id, variasi: variasiAktifPdf(), klien: { ...identitas } })
   }
   return buatPdfPos(p, { ...opsiPdf(g.id), items })
