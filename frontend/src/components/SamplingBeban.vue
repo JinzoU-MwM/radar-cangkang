@@ -14,7 +14,7 @@ import {
 import { bacaGambarKop, ekstrakWarnaKop, buatPdfPos, buatPdfSisa, kemasZipBeban } from '../lib/bebanUsahaPdf.js'
 import { buatDocxPos, buatDocxSisa } from '../lib/bebanUsahaDocx.js'
 import {
-  FORMAT_INVOICE_BEBAN, KATEGORI_VENDOR, deteksiKategoriVendor, pilihVendorBawaan,
+  FORMAT_INVOICE_BEBAN, KATEGORI_VENDOR, daftarOpsiGayaPos, deteksiKategoriVendor, pilihVendorBawaan,
   buatNoInvoiceVendor, buatSampelInvoiceKategori, pecahNominalKeItem,
   muatPemakaianInvBeban, simpanPemakaianInvBeban, catatPemakaianInvBeban,
   hapusPemakaianInvBeban, cekBentrokInvKap,
@@ -67,21 +67,19 @@ const POS_GAYA_LAPKEU = [
   ...KATEGORI_VENDOR.map(k => ({ id: k.id, nama: k.nama, bawaan: `inv:${k.formatBawaan}` })),
 ]
 
-// Bangun paket gaya bawaan yang BERBEDA dan bebas bentrok untuk tiap KAP.
+// Bangun paket gaya bawaan yang BERBEDA dan bebas bentrok untuk tiap KAP dari 10 opsi khusus tiap pos.
 function bangunPaketGayaKap(kap, kapIdx) {
-  const bebasInt = FORMAT_BEBAN.filter(f => cekBentrokKap(pemakaian.value, f.id, kap, identitas.namaPt).length === 0)
-  const kolamInt = bebasInt.length ? bebasInt : FORMAT_BEBAN
-  const bebasInv = FORMAT_INVOICE_BEBAN.filter(f => cekBentrokInvKap(pemakaianInv.value, f.id, kap, identitas.namaPt).length === 0)
-  const kolamInv = bebasInv.length ? bebasInv : FORMAT_INVOICE_BEBAN
   const hasil = {}
   POS_GAYA_LAPKEU.forEach((p, posIdx) => {
-    if (p.id === 'gaji') {
-      hasil[p.id] = `int:${kolamInt[kapIdx % kolamInt.length].id}`
-    } else {
-      // Geser offset per KAP dan per pos supaya tiap KAP dapat kombinasi gaya yang unik & tidak kembar
-      const offset = (kapIdx * 3 + posIdx) % kolamInv.length
-      hasil[p.id] = `inv:${kolamInv[offset].id}`
-    }
+    const opsi = daftarOpsiGayaPos(p.id)
+    const bebas = opsi.filter(o =>
+      o.tipe === 'inv'
+        ? cekBentrokInvKap(pemakaianInv.value, o.formatId, kap, identitas.namaPt).length === 0
+        : cekBentrokKap(pemakaian.value, o.formatId, kap, identitas.namaPt).length === 0
+    )
+    const kolam = bebas.length ? bebas : opsi
+    const pilih = kolam[(kapIdx * 3 + posIdx) % kolam.length]
+    hasil[p.id] = pilih.val
   })
   return hasil
 }
@@ -184,19 +182,13 @@ const daftarPemakai = computed(() => {
 })
 
 function pilihOtomatisBelumDipakai() {
-  const bebasInt = FORMAT_BEBAN.filter(f => cekBentrokKap(pemakaian.value, f.id, identitas.kapTujuan, identitas.namaPt).length === 0)
-  const kolamInt = bebasInt.length ? bebasInt : FORMAT_BEBAN
-  const bebasInv = FORMAT_INVOICE_BEBAN.filter(f => cekBentrokInvKap(pemakaianInv.value, f.id, identitas.kapTujuan, identitas.namaPt).length === 0)
-  const kolamInv = bebasInv.length ? bebasInv : FORMAT_INVOICE_BEBAN
-  formatId.value = kolamInt[0].id
-  let iInt = 0, iInv = 0
+  const k = kapAktifPanel.value || identitas.kapTujuan
+  const idx = Math.max(0, DAFTAR_KAP.indexOf(k))
+  const paket = bangunPaketGayaKap(k, idx)
   for (const p of POS_GAYA_LAPKEU) {
-    if (String(gayaPerPos[p.id] || '').startsWith('int:')) {
-      gayaPerPos[p.id] = `int:${kolamInt[iInt++ % kolamInt.length].id}`
-    } else {
-      gayaPerPos[p.id] = `inv:${kolamInv[iInv++ % kolamInv.length].id}`
-    }
+    gayaPerPos[p.id] = paket[p.id]
   }
+  simpanGayaKapAktif()
 }
 
 function tambahCatatManual() {
@@ -1047,16 +1039,9 @@ defineExpose({
             </div>
             <div class="pos-gaya-kontrol">
               <select v-model="gayaPerPos[p.id]" class="sel-gaya" :aria-label="'Gaya ' + p.nama">
-                <optgroup label="Dokumen Internal (11 Gaya)">
-                  <option v-for="f in FORMAT_BEBAN" :key="'int:' + f.id" :value="'int:' + f.id">
-                    Internal {{ f.no }}. {{ f.nama }}{{ cekBentrokKap(pemakaian, f.id, kapAktifPanel, identitas.namaPt).length ? ' (terpakai di KAP ini)' : '' }}
-                  </option>
-                </optgroup>
-                <optgroup label="Invoice Vendor (18 Gaya)">
-                  <option v-for="f in FORMAT_INVOICE_BEBAN" :key="'inv:' + f.id" :value="'inv:' + f.id">
-                    Invoice {{ f.no }}. {{ f.nama }}{{ cekBentrokInvKap(pemakaianInv, f.id, kapAktifPanel, identitas.namaPt).length ? ' (terpakai di KAP ini)' : '' }}
-                  </option>
-                </optgroup>
+                <option v-for="o in daftarOpsiGayaPos(p.id)" :key="o.val" :value="o.val">
+                  {{ o.no }}. {{ o.nama }}{{ cekBentrokGayaVal(o.val).length ? ' (terpakai di KAP ini)' : '' }}
+                </option>
               </select>
               <button type="button" class="btn kecil-btn" @click="bukaPratinjauPosGaya(p.id)">
                 Pratinjau
