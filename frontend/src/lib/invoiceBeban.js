@@ -1,0 +1,484 @@
+// Logika murni tab Invoice Beban Usaha (halaman Sampling):
+// Terhubung langsung dengan data Beban Usaha (identitas PT, KAP tujuan, pos & transaksi terpilih),
+// menyediakan 12 gaya invoice vendor eksternal lintas KAP, preset vendor & katalog item per kategori,
+// pemecah nominal otomatis agar pas dengan angka Buku Besar/Lapkeu, serta pelacakan anti-kembar per KAP.
+import { DAFTAR_KAP, bulanDariTgl, rupiah, terbilang, tanggalPanjang } from './bebanUsaha.js'
+
+export { DAFTAR_KAP, rupiah, terbilang, tanggalPanjang }
+
+const ROMAWI = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII']
+
+// 12 gaya invoice vendor eksternal lintas KAP (mengacu pada pola nyata sampel di Database PT).
+export const FORMAT_INVOICE_BEBAN = [
+  {
+    id: 'faktur-klasik',
+    no: 1,
+    nama: 'Faktur Penjualan Klasik',
+    kapAcuan: 'KAP Iskandar & Roni',
+    vendorContoh: 'PT Ermich Karya Abadi',
+    font: 'helvetica',
+    ukuran: 9.5,
+    warna: '#1f2937',
+    warna2: '#f3f4f6',
+    ringkas: 'Kop vendor tengah formal · kotak Kepada Yth. kanan, garis horizontal bersih',
+  },
+  {
+    id: 'atk-kotak',
+    no: 2,
+    nama: 'Invoice ATK Kotak Penuh',
+    kapAcuan: 'KAP Amril Rishanwar',
+    vendorContoh: 'PT Era Sukses',
+    font: 'helvetica',
+    ukuran: 9,
+    warna: '#1e3a5f',
+    warna2: '#eef3f8',
+    ringkas: 'Kop kiri bold · blok customer & no. order, tabel berkotak penuh + diskon',
+  },
+  {
+    id: 'printing-modern',
+    no: 3,
+    nama: 'Digital Printing Modern',
+    kapAcuan: 'KAP Anderson & Rekan',
+    vendorContoh: 'Jingga Digital Printing',
+    font: 'helvetica',
+    ukuran: 9.5,
+    warna: '#c2410c',
+    warna2: '#fff7ed',
+    ringkas: 'Strip aksen warna tegas · tabel zebra rapi, blok TOTAL TAGIHAN penuh warna',
+  },
+  {
+    id: 'catering-minimalis',
+    no: 4,
+    nama: 'Catering & Konsumsi Minimalis',
+    kapAcuan: 'KAP Haryo & S Kristiadji',
+    vendorContoh: 'Sarasa Catering',
+    font: 'helvetica',
+    ukuran: 9.5,
+    warna: '#3f6212',
+    warna2: '#f7fee7',
+    ringkas: 'Bilah aksen vertikal kiri · total tagihan besar di kanan atas, tabel bersih',
+  },
+  {
+    id: 'korporat-pkp',
+    no: 5,
+    nama: 'Invoice Korporat PKP (PPN)',
+    kapAcuan: 'KAP Sinar Rajagukguk',
+    vendorContoh: 'PT Nusantara Solusi Bisnis',
+    font: 'helvetica',
+    ukuran: 9,
+    warna: '#0f4c5c',
+    warna2: '#e8f4f6',
+    ringkas: 'Garis kop ganda · NPWP vendor & klien, rincian DPP + PPN, info transfer bank',
+  },
+  {
+    id: 'nota-toko',
+    no: 6,
+    nama: 'Nota Kontan Toko / Ritel',
+    kapAcuan: 'KAP Widianto & Sumbogo',
+    vendorContoh: 'TB Sumber Makmur Jaya',
+    font: 'courier',
+    ukuran: 8.5,
+    warna: '#374151',
+    warna2: '#f3f4f6',
+    ringkas: 'Monospace 8.5pt · gaya nota toko ATK/pantry padat dengan cap LUNAS',
+  },
+  {
+    id: 'jasa-maintenance',
+    no: 7,
+    nama: 'Invoice Jasa & Maintenance',
+    kapAcuan: 'KAP Joko Marsudi & Rekan',
+    vendorContoh: 'CV Teknika Mandiri Servis',
+    font: 'helvetica',
+    ukuran: 9,
+    warna: '#1d4ed8',
+    warna2: '#eff6ff',
+    ringkas: 'Header jasa berwarna · rincian pengerjaan/perawatan & catatan garansi',
+  },
+  {
+    id: 'tagihan-utilitas',
+    no: 8,
+    nama: 'Tagihan Utilitas / ISP / IPL',
+    kapAcuan: 'KAP Iskandar & Roni',
+    vendorContoh: 'PT Jaringan Prima Fiber',
+    font: 'helvetica',
+    ukuran: 9,
+    warna: '#0e7490',
+    warna2: '#ecfeff',
+    ringkas: 'Gaya billing bulanan · ID pelanggan, periode tagihan, dan jatuh tempo',
+  },
+  {
+    id: 'agency-promosi',
+    no: 9,
+    nama: 'Invoice Promosi & Agency',
+    kapAcuan: 'KAP Anderson & Rekan',
+    vendorContoh: 'Studio Kreasi Media',
+    font: 'helvetica',
+    ukuran: 9.5,
+    warna: '#5b21b6',
+    warna2: '#f5f3ff',
+    ringkas: 'Banner header gelap penuh · tata letak 2 kolom modern untuk iklan & desain',
+  },
+  {
+    id: 'kwitansi-vendor',
+    no: 10,
+    nama: 'Kwitansi Resmi Vendor',
+    kapAcuan: 'KAP Amril Rishanwar',
+    vendorContoh: 'Pengelola Graha Niaga',
+    font: 'times',
+    ukuran: 10.5,
+    warna: '#3b3228',
+    warna2: '#f5f2ed',
+    ringkas: 'Serif 10.5pt · format kwitansi sewa/legalitas dengan kotak nominal & terbilang',
+  },
+  {
+    id: 'monokrom-audit',
+    no: 11,
+    nama: 'Invoice Monokrom Akuntansi',
+    kapAcuan: 'KAP Haryo & S Kristiadji',
+    vendorContoh: 'CV Mitra Niaga Sentosa',
+    font: 'courier',
+    ukuran: 9,
+    warna: '#111827',
+    warna2: '#f9fafb',
+    ringkas: 'Hitam-putih murni · bingkai ganda akuntansi tanpa warna, siap arsip audit',
+  },
+  {
+    id: 'rekap-vendor',
+    no: 12,
+    nama: 'Invoice Rekap Bulanan Vendor',
+    kapAcuan: 'KAP Widianto & Sumbogo',
+    vendorContoh: 'PT Sentral Suplai Kantor',
+    font: 'helvetica',
+    ukuran: 8.5,
+    warna: '#0f5c35',
+    warna2: '#ecfdf5',
+    ringkas: 'Sans 8.5pt padat · merangkum multi-pembelian bulanan dalam satu faktur',
+  },
+]
+
+export const KATEGORI_VENDOR = [
+  { id: 'atk', nama: 'ATK & Perlengkapan Kantor', formatBawaan: 'faktur-klasik' },
+  { id: 'cetak', nama: 'Percetakan & Promosi', formatBawaan: 'printing-modern' },
+  { id: 'konsumsi', nama: 'Konsumsi & Catering', formatBawaan: 'catering-minimalis' },
+  { id: 'pantry', nama: 'Pantry & Rumah Tangga Kantor', formatBawaan: 'nota-toko' },
+  { id: 'maintenance', nama: 'Perawatan & Perbaikan', formatBawaan: 'jasa-maintenance' },
+  { id: 'utilitas', nama: 'Internet, Telepon & Utilitas', formatBawaan: 'tagihan-utilitas' },
+  { id: 'sewa', nama: 'Sewa Kantor & Pengelolaan Gedung', formatBawaan: 'kwitansi-vendor' },
+  { id: 'dinas', nama: 'Perjalanan Dinas & Transportasi', formatBawaan: 'korporat-pkp' },
+  { id: 'operasional', nama: 'Operasional & Lain-lain', formatBawaan: 'atk-kotak' },
+]
+
+// Preset vendor realistis per kategori (bisa langsung dipilih atau diubah bebas oleh admin).
+export const PRESET_VENDOR = {
+  atk: [
+    { nama: 'PT Ermich Karya Abadi', alamat: 'Ruko Cipayung Green View Blok A No. 6, Jakarta Timur', telp: '021-22084418', email: 'sales@ermichkarya.co.id', npwp: '02.418.291.4-009.000', kode: 'ERMICH', bank: 'Bank BCA 5240-1182-90 a.n. PT Ermich Karya Abadi' },
+    { nama: 'PT Era Sukses Mandiri', alamat: 'Jl. Pintu Ps. Tengah No. 22, Jatinegara, Jakarta Timur', telp: '021-8512904', email: 'order@erasukses.co.id', npwp: '03.112.884.1-002.000', kode: 'ESS', bank: 'Bank Mandiri 126-00-0918273-4 a.n. PT Era Sukses Mandiri' },
+    { nama: 'CV Graha Pustaka Stationery', alamat: 'Jl. Dewi Sartika No. 118, Cawang, Jakarta Timur', telp: '021-8094412', email: 'cs@grahapustaka.id', npwp: '71.294.102.8-005.000', kode: 'GPS', bank: 'Bank BNI 0812-4490-21 a.n. CV Graha Pustaka Stationery' },
+  ],
+  cetak: [
+    { nama: 'Jingga Digital Printing', alamat: 'Jl. Raya Kalibata No. 29, Kramat Jati, Jakarta Timur', telp: '021-80871234', email: 'order@jinggaprint.id', npwp: '82.104.552.1-009.000', kode: 'JDP', bank: 'Bank BCA 2740-8812-19 a.n. Jingga Digital Printing' },
+    { nama: 'Studio Kreasi Media', alamat: 'Jl. Tebet Barat Dalam Raya No. 41, Jakarta Selatan', telp: '021-83709112', email: 'billing@kreasimedia.id', npwp: '91.442.301.2-015.000', kode: 'SKM', bank: 'Bank Mandiri 124-00-0774120-1 a.n. Studio Kreasi Media' },
+  ],
+  konsumsi: [
+    { nama: 'Sarasa Catering & Kitchen', alamat: 'Jl. Otto Iskandardinata No. 82/17, Bidara Cina, Jakarta Timur', telp: '021-8194520', email: 'order@sarasakitchen.id', npwp: '74.512.009.3-002.000', kode: 'SRS', bank: 'Bank BSI 7142-9901-22 a.n. Sarasa Catering' },
+    { nama: 'Dapur Nusantara Boga', alamat: 'Jl. Raya Pasar Minggu Km. 18 No. 14, Jakarta Selatan', telp: '021-7984411', email: 'admin@nusantaraboga.id', npwp: '76.331.490.2-017.000', kode: 'DNB', bank: 'Bank BCA 6020-3318-45 a.n. Dapur Nusantara Boga' },
+  ],
+  pantry: [
+    { nama: 'TB Sumber Makmur Jaya', alamat: 'Jl. Raya Bogor Km. 24 No. 88, Ciracas, Jakarta Timur', telp: '021-8402198', email: 'kasir@sumbermakmur.id', npwp: '64.201.771.9-009.000', kode: 'SMJ', bank: 'Bank BRI 0341-01-002918-50-2 a.n. Sumber Makmur Jaya' },
+    { nama: 'PT Sentral Suplai Kantor', alamat: 'Jl. Ahmad Yani Kav. 49, Cempaka Putih, Jakarta Pusat', telp: '021-42880192', email: 'finance@sentralsuplai.co.id', npwp: '02.881.419.5-027.000', kode: 'SSK', bank: 'Bank BCA 4910-2204-88 a.n. PT Sentral Suplai Kantor' },
+  ],
+  maintenance: [
+    { nama: 'CV Teknika Mandiri Servis', alamat: 'Jl. Raya Bekasi Timur No. 64, Pulogadung, Jakarta Timur', telp: '021-47862210', email: 'service@teknikamandiri.id', npwp: '72.901.344.6-003.000', kode: 'TMS', bank: 'Bank Mandiri 125-00-1182940-8 a.n. CV Teknika Mandiri Servis' },
+    { nama: 'PT Karya Elektro Solusi', alamat: 'Jl. Letjen Suprapto No. 19, Kemayoran, Jakarta Pusat', telp: '021-4209184', email: 'billing@karyaelektro.co.id', npwp: '03.401.229.8-026.000', kode: 'KES', bank: 'Bank BCA 3910-5512-09 a.n. PT Karya Elektro Solusi' },
+  ],
+  utilitas: [
+    { nama: 'PT Jaringan Prima Fiber', alamat: 'Menara Kuningan Lt. 12, Jl. HR Rasuna Said, Jakarta Selatan', telp: '021-30019900', email: 'billing@primafiber.net.id', npwp: '01.992.441.7-011.000', kode: 'JPF', bank: 'VA BCA 70012-081299401 a.n. PT Jaringan Prima Fiber' },
+    { nama: 'Pengelola Gedung & Utilitas', alamat: 'Gedung Perkantoran Lt. Dasar, Jakarta', telp: '021-57901122', email: 'tenant@buildingmgmt.id', npwp: '02.119.882.3-012.000', kode: 'BMG', bank: 'Bank Mandiri 102-00-0881290-3 a.n. Pengelola Gedung' },
+  ],
+  sewa: [
+    { nama: 'Pengelola Graha Niaga', alamat: 'Jl. MT Haryono Kav. 10, Jakarta Timur', telp: '021-83784400', email: 'leasing@grahaniaga.co.id', npwp: '01.552.104.2-002.000', kode: 'PGN', bank: 'Bank BCA 0753-0192-84 a.n. Pengelola Graha Niaga' },
+  ],
+  dinas: [
+    { nama: 'PT Nusantara Solusi Bisnis', alamat: 'Jl. Jend. Sudirman Kav. 52, Jakarta Selatan', telp: '021-5150882', email: 'finance@nusantarasolusi.co.id', npwp: '02.771.903.4-012.000', kode: 'NSB', bank: 'Bank Mandiri 103-00-0991822-5 a.n. PT Nusantara Solusi Bisnis' },
+  ],
+  operasional: [
+    { nama: 'CV Mitra Niaga Sentosa', alamat: 'Jl. Pemuda No. 72, Rawamangun, Jakarta Timur', telp: '021-4892214', email: 'admin@mitraniaga.id', npwp: '75.882.119.4-003.000', kode: 'MNS', bank: 'Bank BCA 0943-1128-76 a.n. CV Mitra Niaga Sentosa' },
+    { nama: 'PT Sentral Suplai Kantor', alamat: 'Jl. Ahmad Yani Kav. 49, Cempaka Putih, Jakarta Pusat', telp: '021-42880192', email: 'finance@sentralsuplai.co.id', npwp: '02.881.419.5-027.000', kode: 'SSK', bank: 'Bank BCA 4910-2204-88 a.n. PT Sentral Suplai Kantor' },
+  ],
+}
+
+export const KATALOG_ITEM_VENDOR = {
+  atk: [
+    { nama: 'Kertas HVS A4 70 gsm', satuan: 'Rim', harga: 55_000 },
+    { nama: 'Kertas HVS F4 70 gsm', satuan: 'Rim', harga: 58_000 },
+    { nama: 'Amplop Coklat Folio', satuan: 'Pak', harga: 50_000 },
+    { nama: 'Amplop Coklat Kwarto', satuan: 'Pak', harga: 30_000 },
+    { nama: 'Map Diamond / Snelhecter', satuan: 'Dus', harga: 125_000 },
+    { nama: 'Ordner Arsip Folio', satuan: 'Pcs', harga: 40_000 },
+    { nama: 'Tinta Printer Botol', satuan: 'Botol', harga: 100_000 },
+    { nama: 'Pulpen Gel Hitam', satuan: 'Box', harga: 45_000 },
+    { nama: 'Spidol Whiteboard', satuan: 'Pcs', harga: 10_000 },
+    { nama: 'Post-It / Sticky Notes', satuan: 'Pad', harga: 15_000 },
+  ],
+  cetak: [
+    { nama: 'Cetak Brosur Full Color A5', satuan: 'Lembar', harga: 1_500 },
+    { nama: 'Cetak Spanduk Flexi 3 x 1 m', satuan: 'Pcs', harga: 135_000 },
+    { nama: 'Cetak X-Banner 60 x 160 cm', satuan: 'Pcs', harga: 175_000 },
+    { nama: 'Cetak Kartu Nama', satuan: 'Box', harga: 65_000 },
+    { nama: 'Cetak Kop Surat Perusahaan', satuan: 'Lembar', harga: 650 },
+    { nama: 'Cetak Map Dokumen Custom', satuan: 'Pcs', harga: 4_500 },
+    { nama: 'Jasa Desain & Layout Promosi', satuan: 'Paket', harga: 350_000 },
+  ],
+  konsumsi: [
+    { nama: 'Nasi Kotak Ayam Telur Asin', satuan: 'Box', harga: 42_500 },
+    { nama: 'Nasi Kotak Ayam Kari', satuan: 'Box', harga: 42_500 },
+    { nama: 'Nasi Kuning Empal', satuan: 'Box', harga: 42_500 },
+    { nama: 'Nasi Langgi Empal', satuan: 'Box', harga: 42_500 },
+    { nama: 'Snack Box Rapat', satuan: 'Box', harga: 22_500 },
+    { nama: 'Kopi, Teh & Air Mineral Rapat', satuan: 'Paket', harga: 150_000 },
+  ],
+  pantry: [
+    { nama: 'Air Mineral Galon & Botol', satuan: 'Paket', harga: 75_000 },
+    { nama: 'Kopi Bubuk & Gula Pasir', satuan: 'Paket', harga: 65_000 },
+    { nama: 'Tisu Wajah & Tisu Gulung', satuan: 'Pak', harga: 35_000 },
+    { nama: 'Cairan Pembersih Lantai & Kaca', satuan: 'Paket', harga: 55_000 },
+    { nama: 'Sabun Cuci Tangan & Piring', satuan: 'Botol', harga: 28_000 },
+    { nama: 'Kantong Sampah Hitam Besar', satuan: 'Pak', harga: 25_000 },
+  ],
+  maintenance: [
+    { nama: 'Jasa Cuci & Service AC Split', satuan: 'Unit', harga: 150_000 },
+    { nama: 'Isi Freon & Pengecekan Kompresor', satuan: 'Unit', harga: 250_000 },
+    { nama: 'Perawatan & Service Printer Kantor', satuan: 'Unit', harga: 200_000 },
+    { nama: 'Perbaikan Jaringan LAN & WiFi', satuan: 'Paket', harga: 350_000 },
+    { nama: 'Penggantian Lampu & Instalasi Listrik', satuan: 'Titik', harga: 85_000 },
+  ],
+  utilitas: [
+    { nama: 'Layanan Internet Fiber Optik Kantor', satuan: 'Bulan', harga: 550_000 },
+    { nama: 'Tagihan Telepon & Paket Data Kantor', satuan: 'Bulan', harga: 350_000 },
+    { nama: 'Tagihan Listrik PLN / Token Kantor', satuan: 'Bulan', harga: 650_000 },
+    { nama: 'Tagihan Air Bersih PDAM', satuan: 'Bulan', harga: 150_000 },
+    { nama: 'Iuran Pengelolaan Lingkungan (IPL)', satuan: 'Bulan', harga: 400_000 },
+  ],
+  sewa: [
+    { nama: 'Sewa Ruang Kantor Operasional', satuan: 'Bulan', harga: 3_000_000 },
+    { nama: 'Sinking Fund & Service Charge Gedung', satuan: 'Bulan', harga: 750_000 },
+  ],
+  dinas: [
+    { nama: 'Akomodasi Hotel Perjalanan Dinas', satuan: 'Malam', harga: 650_000 },
+    { nama: 'Transportasi / Tiket Kunjungan Vendor', satuan: 'Paket', harga: 1_200_000 },
+    { nama: 'BBM, Tol & Parkir Operasional', satuan: 'Paket', harga: 300_000 },
+  ],
+  operasional: [
+    { nama: 'Perlengkapan Operasional Kantor', satuan: 'Paket', harga: 350_000 },
+    { nama: 'Pengiriman Dokumen & Ekspedisi', satuan: 'Paket', harga: 175_000 },
+    { nama: 'Biaya Koordinasi & Jamuan Mitra', satuan: 'Paket', harga: 450_000 },
+    { nama: 'Keperluan Administrasi & Materai', satuan: 'Paket', harga: 150_000 },
+  ],
+}
+
+// Deteksi kategori vendor dari nama pos Beban Usaha atau uraian transaksi.
+export function deteksiKategoriVendor(namaPos = '', ket = '') {
+  const s = `${namaPos} ${ket}`.toLowerCase()
+  if (/\b(atk|alat tulis|stationery|kertas|tinta|amplop|map)\b/.test(s)) return 'atk'
+  if (/\b(cetak|percetakan|brosur|spanduk|banner|iklan|promosi|pemasaran|marketing)\b/.test(s)) return 'cetak'
+  if (/\b(konsumsi|makan|catering|jamuan|rapat|snack)\b/.test(s)) return 'konsumsi'
+  if (/\b(pantry|rumah tangga|kebersihan|tisu|galon|kopi)\b/.test(s)) return 'pantry'
+  if (/\b(perawatan|pemeliharaan|perbaikan|service|servis|maintenance|renovasi)\b/.test(s)) return 'maintenance'
+  if (/\b(listrik|air|pln|pdam|internet|wifi|telepon|telpon|pulsa|utilit|ipl)\b/.test(s)) return 'utilitas'
+  if (/\b(sewa|gedung|sinking fund|kantor)\b/.test(s) && /\b(sewa|sinking)\b/.test(s)) return 'sewa'
+  if (/\b(dinas|perjalanan|transport|bensin|tol|parkir|bbm)\b/.test(s)) return 'dinas'
+  return 'operasional'
+}
+
+export function pilihVendorBawaan(kategori, indeks = 0) {
+  const daftar = PRESET_VENDOR[kategori] || PRESET_VENDOR.operasional
+  return { ...daftar[indeks % daftar.length] }
+}
+
+// Buat nomor invoice otomatis mengikuti format vendor: "0027/ERMICH/I/2025".
+export function buatNoInvoiceVendor(kode = 'INV', tgl = '', urut = 1) {
+  const b = bulanDariTgl(tgl)
+  const bln = b ? ROMAWI[b.bulan - 1] : ROMAWI[new Date().getMonth()]
+  const thn = b ? b.tahun : new Date().getFullYear()
+  const kd = String(kode || 'INV').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8) || 'INV'
+  return `${String(urut).padStart(4, '0')}/${kd}/${bln}/${thn}`
+}
+
+// Pecah target nominal transaksi menjadi daftar item realistis yang jumlahnya PAS 100% dengan target.
+export function pecahNominalKeItem(targetNominal, kategori = 'operasional', urut = 0) {
+  const target = Math.max(0, Math.round(Number(targetNominal) || 0))
+  const katalog = KATALOG_ITEM_VENDOR[kategori] || KATALOG_ITEM_VENDOR.operasional
+  if (target <= 0) return []
+  if (target < 50_000) {
+    return [{ nama: katalog[0]?.nama || 'Keperluan Operasional', qty: 1, satuan: katalog[0]?.satuan || 'Paket', harga: target, total: target }]
+  }
+
+  // Untuk utilitas / sewa, cukup 1-2 baris yang rapi agar realistis seperti tagihan bulanan.
+  if (kategori === 'sewa' || kategori === 'utilitas') {
+    const it = katalog[urut % katalog.length] || katalog[0]
+    return [{ nama: it.nama, qty: 1, satuan: it.satuan, harga: target, total: target }]
+  }
+
+  const hasil = []
+  let sisa = target
+  const jumlahBaris = target >= 2_500_000 ? 5 : target >= 800_000 ? 4 : 3
+  const rotasi = urut % katalog.length
+
+  for (let i = 0; i < Math.min(jumlahBaris - 1, katalog.length); i++) {
+    const ref = katalog[(rotasi + i) % katalog.length]
+    if (!ref || ref.harga <= 0) continue
+    const jatah = Math.floor((sisa / (jumlahBaris - i)) * 0.9)
+    const qty = Math.max(1, Math.min(50, Math.floor(jatah / ref.harga)))
+    const tot = qty * ref.harga
+    if (tot > 0 && tot < sisa) {
+      hasil.push({ nama: ref.nama, qty, satuan: ref.satuan, harga: ref.harga, total: tot })
+      sisa -= tot
+    }
+  }
+
+  if (sisa > 0) {
+    const penutup = katalog[(rotasi + hasil.length) % katalog.length] || { nama: 'Perlengkapan Tambahan', satuan: 'Paket', harga: sisa }
+    // Cari qty bulat kecil jika habis dibagi harga katalog, kalau tidak jadikan 1 paket pas sisa
+    const cocok = penutup.harga > 0 && sisa % penutup.harga === 0 && sisa / penutup.harga <= 100
+    if (cocok) {
+      const q = sisa / penutup.harga
+      hasil.push({ nama: penutup.nama, qty: q, satuan: penutup.satuan, harga: penutup.harga, total: sisa })
+    } else {
+      hasil.push({ nama: penutup.nama, qty: 1, satuan: 'Paket', harga: sisa, total: sisa })
+    }
+  }
+
+  return hasil
+}
+
+// Hitung subtotal, diskon, DPP, PPN, dan grand total invoice.
+// modePpn: 'tanpa' | 'exclude' | 'include'
+export function hitungRingkasanInvoice(items = [], { diskon = 0, modePpn = 'tanpa', tarifPpn = 11 } = {}) {
+  const subtotal = (items || []).reduce((s, it) => s + Math.round((Number(it.qty) || 0) * (Number(it.harga) || 0)), 0)
+  const pot = Math.max(0, Math.min(subtotal, Math.round(Number(diskon) || 0)))
+  const setelahDiskon = Math.max(0, subtotal - pot)
+  const tarif = Math.max(0, Number(tarifPpn) || 0) / 100
+  let dpp = setelahDiskon
+  let ppn = 0
+  let total = setelahDiskon
+  if (modePpn === 'exclude' && tarif > 0) {
+    ppn = Math.round(dpp * tarif)
+    total = dpp + ppn
+  } else if (modePpn === 'include' && tarif > 0) {
+    dpp = Math.round(setelahDiskon / (1 + tarif))
+    ppn = setelahDiskon - dpp
+    total = setelahDiskon
+  }
+  return { subtotal, diskon: pot, dpp, ppn, total }
+}
+
+// Bangun daftar invoice awal dari posList tab Beban Usaha (mengambil pos non-gaji & non-lewati,
+// atau semua pos aktif sesuai filter pengguna).
+export function bangunInvoiceDariBeban(posList = [], { modeCakupan = '55', sertakanGaji = false } = {}) {
+  const hasil = []
+  let urutGlobal = 1
+  for (const p of posList || []) {
+    if (!p || p.jenis === 'lewati') continue
+    if (!sertakanGaji && p.jenis === 'slip-gaji') continue
+    const transaksi = modeCakupan === '100' ? (p.semua || []) : (p.terpilih || [])
+    const kategori = deteksiKategoriVendor(p.nama)
+    const vendor = pilihVendorBawaan(kategori, hasil.length)
+    for (const it of transaksi) {
+      const items = it.items?.length
+        ? it.items.map(x => ({ ...x, total: Math.round((Number(x.qty) || 1) * (Number(x.harga) || 0)) }))
+        : pecahNominalKeItem(it.nominal, kategori, urutGlobal - 1)
+      hasil.push({
+        id: `inv-${p.idx || 0}-${it.id || urutGlobal}`,
+        posIdx: p.idx || 0,
+        posNama: p.nama,
+        kategori,
+        tgl: it.tgl || '',
+        noInvoice: buatNoInvoiceVendor(vendor.kode, it.tgl, urutGlobal),
+        noOrder: it.noJurnal || '',
+        uraian: it.ket || p.nama,
+        targetNominal: Math.round(Number(it.nominal) || 0),
+        vendor: { ...vendor },
+        diskon: 0,
+        modePpn: 'tanpa',
+        tarifPpn: 11,
+        lunas: true,
+        catatan: '',
+        items,
+      })
+      urutGlobal++
+    }
+  }
+  return hasil
+}
+
+// Pelacakan pemakaian gaya invoice beban usaha per KAP & PT (anti-kembar di satu KAP).
+const KUNCI_SIMPAN_INV = 'radar-sampling-invoice-beban-format-v1'
+
+export function pemakaianInvAwal() {
+  return {
+    'faktur-klasik': [{ pt: 'PT Sinar Cahaya Madinah', kap: 'KAP Iskandar & Roni' }],
+    'atk-kotak': [{ pt: 'PT Bina Insani Tour', kap: 'KAP Amril Rishanwar' }],
+    'printing-modern': [{ pt: 'PT Bin Umar Haromain', kap: 'KAP Anderson & Rekan' }],
+    'catering-minimalis': [{ pt: 'PT Bina Insani Tour', kap: 'KAP Haryo & S Kristiadji' }],
+    'korporat-pkp': [{ pt: 'PT Lazuardi Harmoni Tur', kap: 'KAP Sinar Rajagukguk' }],
+    'nota-toko': [{ pt: 'PT Nusuk Capital Indonesia', kap: 'KAP Widianto & Sumbogo' }],
+    'jasa-maintenance': [{ pt: 'PT Menan Ekspresindo', kap: 'KAP Joko Marsudi & Rekan' }],
+    'tagihan-utilitas': [{ pt: 'PT Mudaris Mandiri Wisata', kap: 'KAP Iskandar & Roni' }],
+    'agency-promosi': [{ pt: 'PT Jannatunna Global Wisata', kap: 'KAP Anderson & Rekan' }],
+    'kwitansi-vendor': [{ pt: 'PT Fadilah Artha Wisata', kap: 'KAP Amril Rishanwar' }],
+    'monokrom-audit': [{ pt: 'PT Charis Berkah Abadi', kap: 'KAP Haryo & S Kristiadji' }],
+    'rekap-vendor': [{ pt: 'PT Ahmada Berkah Utama', kap: 'KAP Widianto & Sumbogo' }],
+  }
+}
+
+export function muatPemakaianInvBeban(storage = typeof localStorage !== 'undefined' ? localStorage : null) {
+  const dasar = pemakaianInvAwal()
+  if (!storage) return dasar
+  try {
+    const raw = storage.getItem(KUNCI_SIMPAN_INV)
+    if (!raw) return dasar
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object') return dasar
+    for (const f of FORMAT_INVOICE_BEBAN) {
+      if (!Array.isArray(parsed[f.id])) parsed[f.id] = dasar[f.id] || []
+    }
+    return parsed
+  } catch {
+    return dasar
+  }
+}
+
+export function simpanPemakaianInvBeban(data, storage = typeof localStorage !== 'undefined' ? localStorage : null) {
+  if (!storage) return
+  try { storage.setItem(KUNCI_SIMPAN_INV, JSON.stringify(data)) } catch {}
+}
+
+export function catatPemakaianInvBeban(pemakaian, formatId, namaPt, kap) {
+  const pt = String(namaPt || '').trim()
+  const k = String(kap || '').trim()
+  if (!pt || !formatId) return pemakaian
+  const salin = { ...pemakaian }
+  const daftar = [...(salin[formatId] || [])]
+  const sama = daftar.some(x => x.pt.toLowerCase() === pt.toLowerCase() && x.kap.toLowerCase() === k.toLowerCase())
+  if (!sama) daftar.push({ pt, kap: k })
+  salin[formatId] = daftar
+  return salin
+}
+
+export function hapusPemakaianInvBeban(pemakaian, formatId, pt, kap) {
+  const salin = { ...pemakaian }
+  salin[formatId] = (salin[formatId] || []).filter(x => !(x.pt === pt && x.kap === kap))
+  return salin
+}
+
+export function cekBentrokInvKap(pemakaian, formatId, kap, namaPtSekarang = '') {
+  const k = String(kap || '').trim().toLowerCase()
+  const cur = String(namaPtSekarang || '').trim().toLowerCase()
+  if (!k) return []
+  return (pemakaian?.[formatId] || []).filter(x => x.kap.toLowerCase() === k && (!cur || x.pt.toLowerCase() !== cur))
+}
+
+export function pilihFormatInvBelumDipakai(pemakaian, kap, namaPtSekarang = '') {
+  const calon = FORMAT_INVOICE_BEBAN.find(f => cekBentrokInvKap(pemakaian, f.id, kap, namaPtSekarang).length === 0)
+  return (calon || FORMAT_INVOICE_BEBAN[0]).id
+}

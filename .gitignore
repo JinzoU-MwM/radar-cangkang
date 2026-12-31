@@ -102,3 +102,8 @@ website/tsa-*.json
 **/.audit-monitor.tmp
 **/.invoice-tema.json
 **/.invoice-tema.tmp
+**/.kakdr-riwayat.json
+**/.profil-indeks.json
+
+# catatan lokal & sampel kerja (bukan bagian kode repo)
+catatan/

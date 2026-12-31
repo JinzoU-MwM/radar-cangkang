@@ -1,0 +1,132 @@
+import { describe, it, expect } from 'vitest'
+import {
+  FORMAT_INVOICE_BEBAN,
+  deteksiKategoriVendor,
+  buatNoInvoiceVendor,
+  pecahNominalKeItem,
+  hitungRingkasanInvoice,
+  bangunInvoiceDariBeban,
+  pemakaianInvAwal,
+  catatPemakaianInvBeban,
+  hapusPemakaianInvBeban,
+  cekBentrokInvKap,
+  pilihFormatInvBelumDipakai,
+} from '../invoiceBeban.js'
+import { buatPdfInvoiceBeban, kemasZipInvoiceBeban } from '../invoiceBebanPdf.js'
+
+describe('invoiceBeban', () => {
+  it('memiliki 12 gaya invoice vendor lintas KAP dengan id unik', () => {
+    expect(FORMAT_INVOICE_BEBAN).toHaveLength(12)
+    const ids = new Set(FORMAT_INVOICE_BEBAN.map(f => f.id))
+    expect(ids.size).toBe(12)
+  })
+
+  it('mendeteksi kategori vendor dari nama pos beban usaha', () => {
+    expect(deteksiKategoriVendor('Beban Alat Tulis Kantor')).toBe('atk')
+    expect(deteksiKategoriVendor('Beban Iklan dan Promosi')).toBe('cetak')
+    expect(deteksiKategoriVendor('Beban Konsumsi Rapat')).toBe('konsumsi')
+    expect(deteksiKategoriVendor('Beban Rumah Tangga Kantor')).toBe('pantry')
+    expect(deteksiKategoriVendor('Beban Perawatan Perlengkapan Kantor')).toBe('maintenance')
+    expect(deteksiKategoriVendor('Beban Wifi dan Telepon')).toBe('utilitas')
+    expect(deteksiKategoriVendor('Beban Sewa Kantor')).toBe('sewa')
+    expect(deteksiKategoriVendor('Beban Perjalanan Dinas')).toBe('dinas')
+    expect(deteksiKategoriVendor('Beban Lainnya')).toBe('operasional')
+  })
+
+  it('membuat nomor invoice dengan format bulan Romawi', () => {
+    expect(buatNoInvoiceVendor('ERMICH', '13/01/2025', 27)).toBe('0027/ERMICH/I/2025')
+    expect(buatNoInvoiceVendor('JDP', '24/07/2025', 3)).toBe('0003/JDP/VII/2025')
+  })
+
+  it('memecah target nominal ke item realistis dengan total persis sama (selisih 0)', () => {
+    const kasus = [
+      [1_300_000, 'atk'],
+      [3_060_000, 'konsumsi'],
+      [2_375_000, 'cetak'],
+      [550_000, 'utilitas'],
+      [45_000, 'pantry'],
+      [4_850_000, 'maintenance'],
+    ]
+    for (const [target, kat] of kasus) {
+      const items = pecahNominalKeItem(target, kat, 0)
+      expect(items.length).toBeGreaterThan(0)
+      const total = items.reduce((s, it) => s + it.qty * it.harga, 0)
+      expect(total).toBe(target)
+    }
+  })
+
+  it('menghitung ringkasan Non-PKP, PPN Exclude, PPN Include, dan Diskon', () => {
+    const items = [{ qty: 2, harga: 500_000 }]
+    expect(hitungRingkasanInvoice(items, { diskon: 0, modePpn: 'tanpa' })).toEqual({
+      subtotal: 1_000_000, diskon: 0, dpp: 1_000_000, ppn: 0, total: 1_000_000,
+    })
+    expect(hitungRingkasanInvoice(items, { diskon: 100_000, modePpn: 'exclude', tarifPpn: 11 })).toEqual({
+      subtotal: 1_000_000, diskon: 100_000, dpp: 900_000, ppn: 99_000, total: 999_000,
+    })
+    const inc = hitungRingkasanInvoice([{ qty: 1, harga: 1_110_000 }], { modePpn: 'include', tarifPpn: 11 })
+    expect(inc.dpp).toBe(1_000_000)
+    expect(inc.ppn).toBe(110_000)
+    expect(inc.total).toBe(1_110_000)
+  })
+
+  it('membangun invoice dari posList tab Beban Usaha (lewati pos sewa/penyusutan & gaji bawaan)', () => {
+    const posList = [
+      { idx: 1, nama: 'Beban Gaji', jenis: 'slip-gaji', terpilih: [{ id: 'g1', tgl: '30/01/2025', nominal: 5_000_000 }], semua: [{ id: 'g1', tgl: '30/01/2025', nominal: 5_000_000 }] },
+      { idx: 2, nama: 'Beban Penyusutan', jenis: 'lewati', terpilih: [{ id: 'p1', tgl: '31/12/2025', nominal: 2_000_000 }], semua: [{ id: 'p1', tgl: '31/12/2025', nominal: 2_000_000 }] },
+      { idx: 3, nama: 'Beban ATK', jenis: 'reimbursement', terpilih: [{ id: 'a1', tgl: '13/01/2025', noJurnal: '1004', ket: 'Beli ATK', nominal: 1_300_000 }], semua: [{ id: 'a1', tgl: '13/01/2025', noJurnal: '1004', ket: 'Beli ATK', nominal: 1_300_000 }] },
+    ]
+    const hasil = bangunInvoiceDariBeban(posList)
+    expect(hasil).toHaveLength(1)
+    expect(hasil[0].kategori).toBe('atk')
+    expect(hitungRingkasanInvoice(hasil[0].items, hasil[0]).total).toBe(1_300_000)
+
+    const denganGaji = bangunInvoiceDariBeban(posList, { sertakanGaji: true })
+    expect(denganGaji).toHaveLength(2)
+  })
+
+  it('melacak pemakaian gaya invoice per KAP dan mencegah bentrok di KAP yang sama', () => {
+    let pem = pemakaianInvAwal()
+    expect(cekBentrokInvKap(pem, 'faktur-klasik', 'KAP Iskandar & Roni', 'PT Baru')).toHaveLength(1)
+    expect(cekBentrokInvKap(pem, 'faktur-klasik', 'KAP Iskandar & Roni', 'PT Sinar Cahaya Madinah')).toHaveLength(0)
+
+    const rekomendasi = pilihFormatInvBelumDipakai(pem, 'KAP Iskandar & Roni', 'PT Baru')
+    expect(cekBentrokInvKap(pem, rekomendasi, 'KAP Iskandar & Roni', 'PT Baru')).toHaveLength(0)
+
+    pem = catatPemakaianInvBeban(pem, rekomendasi, 'PT Baru', 'KAP Iskandar & Roni')
+    expect(cekBentrokInvKap(pem, rekomendasi, 'KAP Iskandar & Roni', 'PT Lain')).toHaveLength(1)
+
+    pem = hapusPemakaianInvBeban(pem, rekomendasi, 'PT Baru', 'KAP Iskandar & Roni')
+    expect(cekBentrokInvKap(pem, rekomendasi, 'KAP Iskandar & Roni', 'PT Lain')).toHaveLength(0)
+  })
+
+  it('menghasilkan PDF valid untuk semua 12 gaya invoice dan mengemas ZIP', () => {
+    const inv = {
+      posIdx: 1,
+      posNama: 'Beban ATK',
+      kategori: 'atk',
+      tgl: '13/01/2025',
+      noInvoice: '0027/ERMICH/I/2025',
+      uraian: 'Pembelian ATK',
+      vendor: { nama: 'PT Ermich Karya Abadi', alamat: 'Jakarta Timur', telp: '021-22084418', bank: 'BCA 123456' },
+      diskon: 0,
+      modePpn: 'exclude',
+      tarifPpn: 11,
+      lunas: true,
+      items: pecahNominalKeItem(1_300_000, 'atk', 0),
+    }
+    const klien = { namaPt: 'PT Sinar Cahaya Madinah', alamatPt: 'Jakarta Timur', kota: 'Jakarta' }
+    for (const f of FORMAT_INVOICE_BEBAN) {
+      const pdf = buatPdfInvoiceBeban([inv], { formatId: f.id, klien })
+      expect(pdf).toBeInstanceOf(Uint8Array)
+      expect(pdf.length).toBeGreaterThan(500)
+      expect(String.fromCharCode(...pdf.slice(0, 5))).toBe('%PDF-')
+    }
+    const zip = kemasZipInvoiceBeban({
+      namaPt: klien.namaPt,
+      berkasPdf: [{ path: '1. ATK/Invoice ATK.pdf', data: buatPdfInvoiceBeban([inv], { formatId: 'faktur-klasik', klien }) }],
+    })
+    expect(zip).toBeInstanceOf(Uint8Array)
+    expect(zip[0]).toBe(0x50) // 'P'
+    expect(zip[1]).toBe(0x4b) // 'K'
+  })
+})

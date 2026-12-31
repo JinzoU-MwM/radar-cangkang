@@ -19,7 +19,7 @@ const props = defineProps({
   namaPt: { type: String, default: '' },
   hasil: { type: Object, default: null },
 })
-const emit = defineEmits(['nama-pt', 'ringkas'])
+const emit = defineEmits(['nama-pt', 'ringkas', 'data-beban', 'ke-invoice-beban'])
 
 // Sumber data
 const sibuk = ref(false), pesan = ref(''), err = ref('')
@@ -343,6 +343,16 @@ const ringkasanTab = computed(() => {
   return `${posList.value.length} pos · ${aktif.length} siap cetak`
 })
 watch(ringkasanTab, v => emit('ringkas', v), { immediate: true })
+watch(
+  [posList, () => ({ ...identitas }), modeCakupan, tahunData],
+  () => emit('data-beban', {
+    posList: posList.value,
+    identitas: { ...identitas },
+    modeCakupan: modeCakupan.value,
+    tahunData: tahunData.value,
+  }),
+  { immediate: true, deep: true },
+)
 
 // Baca teks PDF halaman per halaman memakai pdfjs-dist
 async function bacaTeksPdf(file) {
@@ -1097,6 +1107,9 @@ defineExpose({
       <div class="baris-aksi">
         <button type="button" class="btn utama" :disabled="sibuk" @click="unduhZip">
           Unduh Semua Beban Usaha (ZIP)
+        </button>
+        <button type="button" class="btn" @click="emit('ke-invoice-beban')">
+          Buat Invoice Vendor Beban Usaha →
         </button>
         <button type="button" class="btn" :disabled="sibuk" @click="unduhWordSaja">
           Unduh Word Saja (.zip)

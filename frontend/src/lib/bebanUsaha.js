@@ -14,6 +14,7 @@ export const DAFTAR_KAP = [
   'KAP Joko Marsudi & Rekan',
   'KAP Haryo & S Kristiadji',
   'KAP Sinar Rajagukguk',
+  'KAP Anderson & Rekan',
   'KAP Lainnya',
 ]
 
