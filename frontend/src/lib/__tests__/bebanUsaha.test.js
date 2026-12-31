@@ -80,7 +80,7 @@ describe('bebanUsaha', () => {
     expect(deteksiJenisPos('Beban Oprasional')).toBe('reimbursement')
   })
 
-  it('menggabung baris bertanggal sama dan menyaring >55% mengutamakan nominal terbesar serta mode 100%', () => {
+  it('menggabung baris bertanggal sama dan menyaring >55% mengutamakan nominal terbesar (seri urut awal tahun) serta mode 100%', () => {
     const gl = parseBukuBesarAccurate(CONTOH_GL)
     const gaji = gabungPerTanggal(gl.akun[0].rows, { gabung: true, namaPos: 'Beban Gaji dan Tunjangan' })
     expect(gaji).toHaveLength(3) // 08/01 (30jt), 28/01 (15jt gabungan), 15/02 (55jt)

@@ -240,7 +240,7 @@ function gambarTtd(doc, y, { jenis, formatId, kota, tglPanjang, pemohon, jabPemo
     // 3 kolom berkotak: Dibuat oleh | Diperiksa oleh | Disetujui oleh
     const colW = (pw - 2 * m) / 3
     const cols = [
-      ['Dibuat oleh,', tampilPem, subPem],
+      ['Dibuat oleh,', jenis === 'slip-gaji' ? '' : tampilPem, jenis === 'slip-gaji' ? 'HR / Payroll' : subPem],
       ['Diperiksa oleh,', '', 'Keuangan / Accounting'],
       ['Disetujui oleh,', tampilDir, subDir],
     ]
@@ -259,7 +259,7 @@ function gambarTtd(doc, y, { jenis, formatId, kota, tglPanjang, pemohon, jabPemo
     return
   }
 
-  const satuTtd = jenis === 'slip-gaji' && formatId !== 'catur'
+  const satuTtd = jenis === 'slip-gaji'
   if (satuTtd || formatId === 'sinar-cahaya' || formatId === 'wardah' || formatId === 'serif-dua-garis') {
     const cx = formatId === 'sinar-cahaya' || formatId === 'wardah' || formatId === 'serif-dua-garis' ? pw / 2 : 148
     doc.text(tglLabel, cx, yStart, { align: 'center' })
@@ -396,45 +396,61 @@ function gambarHalamanTransaksi(doc, item, {
     doc.setFillColor(...tintRgb); doc.setDrawColor(180, 195, 190); doc.setLineWidth(0.3)
     doc.rect(m, y, cw, 16, 'FD')
     doc.setFont(font, 'bold')
-    doc.text(jenis === 'slip-gaji' ? 'Bagian / Karyawan' : 'Nama Pemohon', m + 3, y + 6)
-    doc.text('Jabatan', m + 3, y + 12)
-    doc.text('No. Dokumen', m + cw / 2 + 4, y + 6)
-    doc.text('Tanggal', m + cw / 2 + 4, y + 12)
-    doc.setFont(font, 'normal')
-    doc.text(`: ${pemohon || (jenis === 'slip-gaji' ? 'Seluruh Karyawan' : '-')}`, m + 35, y + 6)
-    doc.text(`: ${jabPemohon || 'Staf Admin'}`, m + 35, y + 12)
-    doc.text(`: ${nomor}`, m + cw / 2 + 30, y + 6)
-    doc.text(`: ${tglPanjang}`, m + cw / 2 + 30, y + 12)
+    if (jenis === 'slip-gaji') {
+      doc.text('Keterangan', m + 3, y + 6)
+      doc.text('Periode', m + 3, y + 12)
+      doc.text('No. Dokumen', m + cw / 2 + 4, y + 6)
+      doc.text('Tanggal', m + cw / 2 + 4, y + 12)
+      doc.setFont(font, 'normal')
+      doc.text(': Rekap Gaji Seluruh Karyawan', m + 28, y + 6)
+      doc.text(`: ${periode}`, m + 28, y + 12)
+      doc.text(`: ${nomor}`, m + cw / 2 + 30, y + 6)
+      doc.text(`: ${tglPanjang}`, m + cw / 2 + 30, y + 12)
+    } else {
+      doc.text('Nama Pemohon', m + 3, y + 6)
+      doc.text('Jabatan', m + 3, y + 12)
+      doc.text('No. Dokumen', m + cw / 2 + 4, y + 6)
+      doc.text('Tanggal', m + cw / 2 + 4, y + 12)
+      doc.setFont(font, 'normal')
+      doc.text(`: ${pemohon || '-'}`, m + 35, y + 6)
+      doc.text(`: ${jabPemohon || 'Staf Admin'}`, m + 35, y + 12)
+      doc.text(`: ${nomor}`, m + cw / 2 + 30, y + 6)
+      doc.text(`: ${tglPanjang}`, m + cw / 2 + 30, y + 12)
+    }
     y += 22
   } else if (formatId === 'bintang-madani' || formatId === 'indigo-audit') {
     doc.setFont(font, 'bold'); doc.setTextColor(...utamaRgb)
     doc.text(jenis === 'slip-gaji' ? 'I. KETERANGAN PAYROLL' : 'I. DASAR PENGELUARAN', m, y); y += 5
     doc.setFont(font, 'normal'); doc.setTextColor(40, 40, 40)
     const teksDasar = jenis === 'slip-gaji'
-      ? `Pembayaran gaji dan tunjangan karyawan perusahaan untuk periode ${periode}.`
+      ? `Pembayaran gaji dan tunjangan seluruh karyawan perusahaan untuk periode ${periode}.`
       : `Pengeluaran ${namaPos} untuk mendukung kegiatan operasional perusahaan periode ${periode}.`
     doc.text(teksDasar, m, y, { maxWidth: cw })
     y += 9
     doc.setFont(font, 'bold'); doc.setTextColor(...utamaRgb)
-    doc.text(jenis === 'slip-gaji' ? 'II. DATA PENERIMA / ADMIN' : 'II. IDENTITAS PENGAJUAN', m, y); y += 5.5
+    doc.text(jenis === 'slip-gaji' ? 'II. REKAP PAYROLL' : 'II. IDENTITAS PENGAJUAN', m, y); y += 5.5
     doc.setFont(font, 'normal'); doc.setTextColor(30, 30, 30)
-    doc.text(`Nama / Jabatan   : ${pemohon || '-'} (${jabPemohon || 'Staf Admin'})`, m, y); y += 5.5
+    if (jenis === 'slip-gaji') {
+      doc.text('Cakupan          : Rekap Gaji Seluruh Karyawan', m, y); y += 5.5
+    } else {
+      doc.text(`Nama / Jabatan   : ${pemohon || '-'} (${jabPemohon || 'Staf Admin'})`, m, y); y += 5.5
+    }
     doc.text(`Tanggal / No.    : ${tglPanjang}  ·  ${nomor}`, m, y); y += 9
     doc.setFont(font, 'bold'); doc.setTextColor(...utamaRgb)
     doc.text(jenis === 'slip-gaji' ? 'III. RINCIAN GAJI' : 'III. RINCIAN BIAYA', m, y); y += 4.5
   } else if (formatId === 'wardah' || formatId === 'serif-dua-garis') {
     if (jenis === 'slip-gaji') {
-      doc.text(`Periode Gaji          : ${periode}`, m, y); y += 6
-      doc.text(`Karyawan / Bagian : ${pemohon || 'Seluruh Karyawan'} (${jabPemohon || 'Operasional'})`, m, y); y += 6
-      doc.text(`Tanggal Bayar       : ${tglPanjang}`, m, y); y += 9
+      doc.text(`Periode Gaji    : ${periode}`, m, y); y += 6
+      doc.text('Cakupan          : Rekap Gaji Seluruh Karyawan', m, y); y += 6
+      doc.text(`Tanggal Bayar : ${tglPanjang}`, m, y); y += 9
     } else {
       doc.text(`Tanggal Pengajuan   : ${tglPanjang}`, m, y); y += 6
       doc.text(`Nama / Jabatan       : ${pemohon || '-'} (${jabPemohon || 'Staf Admin'})`, m, y); y += 6
       doc.text(`Pos Beban                 : ${namaPos}`, m, y); y += 9
     }
-  } else if (jenis !== 'slip-gaji' || formatId === 'catur' || formatId === 'noorhana' || formatId === 'teal-hr' || formatId === 'voucher' || formatId === 'mono-akuntansi' || formatId === 'maroon-korporat' || formatId === 'amber-hangat') {
+  } else if (jenis !== 'slip-gaji') {
     const barisMeta = [
-      [jenis === 'slip-gaji' ? 'Penerima / Admin' : 'Nama Pemohon', pemohon || '-', 'Nomor', nomor],
+      ['Nama Pemohon', pemohon || '-', 'Nomor', nomor],
       ['Jabatan', jabPemohon || 'Staf Admin', 'Tanggal', tglPanjang],
     ]
     for (const [k1, v1, k2, v2] of barisMeta) {
@@ -446,7 +462,9 @@ function gambarHalamanTransaksi(doc, item, {
   } else {
     doc.setFont(font, 'bold'); doc.setTextColor(...utamaRgb)
     doc.text('Rekap Gaji Seluruh Karyawan', m, y)
-    y += 6
+    doc.setFont(font, 'normal'); doc.setTextColor(60, 60, 60)
+    doc.text(`${nomor}  ·  ${tglPanjang}`, pw - m, y, { align: 'right' })
+    y += 7
   }
 
   // --- TABEL RINCIAN (BERBEDA GAYA PER FORMAT) ---
