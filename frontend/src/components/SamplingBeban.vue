@@ -1024,16 +1024,22 @@ function buatPdfPosEfektif(p, items) {
     const katVendor = g.kat === 'gaji' ? 'operasional' : g.kat
     const invList = []
     let urutInv = 1
+    const ROTASI_LAINNYA = ['operasional', 'konsumsi', 'maintenance', 'pantry', 'cetak']
     items.forEach((it, i) => {
-      const pecahan = (katVendor === 'atk' || katVendor === 'operasional') && !it.items?.length && it.nominal > 3_500_000
-        ? pecahNominalKeBanyakInvoice(it.nominal)
-        : [it.nominal]
+      const pecahan = katVendor === 'atk' && !it.items?.length && it.nominal > 2_500_000
+        ? pecahNominalKeBanyakInvoice(it.nominal, 2_500_000, 1_800_000)
+        : katVendor === 'operasional' && !it.items?.length && it.nominal > 3_500_000
+          ? pecahNominalKeBanyakInvoice(it.nominal, 3_500_000, 3_000_000)
+          : [it.nominal]
       pecahan.forEach((nomBagian, j) => {
-        const vendor = pilihVendorBawaan(katVendor, (p.idx || 1) - 1 + j)
+        const subKat = katVendor === 'operasional' && pecahan.length > 1
+          ? ROTASI_LAINNYA[(i + j) % ROTASI_LAINNYA.length]
+          : katVendor
+        const vendor = pilihVendorBawaan(subKat, (p.idx || 1) - 1 + j)
         invList.push({
           posIdx: p.idx || 1,
           posNama: p.nama,
-          kategori: katVendor,
+          kategori: subKat,
           tgl: it.tgl || '',
           noInvoice: buatNoInvoiceVendor(vendor.kode, it.tgl, urutInv++),
           noOrder: it.noJurnal || '',
@@ -1045,7 +1051,7 @@ function buatPdfPosEfektif(p, items) {
           tarifPpn: 11,
           lunas: true,
           catatan: '',
-          items: pecahan.length === 1 && it.items?.length ? it.items : pecahNominalKeItem(nomBagian, katVendor, i + j),
+          items: pecahan.length === 1 && it.items?.length ? it.items : pecahNominalKeItem(nomBagian, subKat, i + j),
         })
       })
     })

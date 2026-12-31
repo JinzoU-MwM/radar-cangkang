@@ -198,10 +198,10 @@ describe('invoiceBeban', () => {
   })
 
   it('memecah transaksi ATK nominal besar menjadi beberapa invoice bertanggal sama dengan total pas', () => {
-    expect(pecahNominalKeBanyakInvoice(1_500_000)).toEqual([1_500_000])
-    const besar = pecahNominalKeBanyakInvoice(8_750_000)
-    expect(besar.length).toBe(3)
-    expect(besar.every(x => x > 0 && x <= 3_500_000)).toBe(true)
+    expect(pecahNominalKeBanyakInvoice(1_500_000, 2_500_000, 1_800_000)).toEqual([1_500_000])
+    const besar = pecahNominalKeBanyakInvoice(8_750_000, 2_500_000, 1_800_000)
+    expect(besar.length).toBeGreaterThanOrEqual(4)
+    expect(besar.every(x => x > 0 && x <= 2_500_000)).toBe(true)
     expect(besar.reduce((s, x) => s + x, 0)).toBe(8_750_000)
   })
 })
