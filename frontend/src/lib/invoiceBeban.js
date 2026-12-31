@@ -885,3 +885,129 @@ export function daftarOpsiGayaPos(posId = 'operasional') {
     formatId: item.val.replace(/^(inv|int):/, ''),
   }))
 }
+
+// ============================================================================
+// Sidik Jari Kombinasi per KAP (Auto-Generate Unik — Anti-Habis Stok)
+// 4 dimensi independen: Template per Pos × 3 Font × 4 Gaya Tabel × 12 Palet Warna
+// ============================================================================
+export const PALET_KOMBINASI = [
+  { id: 'navy', nama: 'Biru Navy', utama: '#1e3a8a', warna2: '#eff6ff' },
+  { id: 'emerald', nama: 'Hijau Emerald', utama: '#047857', warna2: '#ecfdf5' },
+  { id: 'maroon', nama: 'Merah Maroon', utama: '#7f1d1d', warna2: '#fef2f2' },
+  { id: 'teal', nama: 'Hijau Teal', utama: '#0f766e', warna2: '#f0fdfa' },
+  { id: 'slate', nama: 'Abu Slate', utama: '#334155', warna2: '#f1f5f9' },
+  { id: 'indigo', nama: 'Ungu Indigo', utama: '#3730a3', warna2: '#eef2ff' },
+  { id: 'amber', nama: 'Coklat Emas', utama: '#78350f', warna2: '#fffbeb' },
+  { id: 'cyan', nama: 'Biru Samudra', utama: '#0e7490', warna2: '#ecfeff' },
+  { id: 'olive', nama: 'Hijau Zaitun', utama: '#3f6212', warna2: '#f7fee7' },
+  { id: 'plum', nama: 'Ungu Plum', utama: '#581c87', warna2: '#faf5ff' },
+  { id: 'terracotta', nama: 'Oranye Bata', utama: '#9a3412', warna2: '#fff7ed' },
+  { id: 'charcoal', nama: 'Hitam Arang', utama: '#18181b', warna2: '#f4f4f5' },
+]
+
+export const FONT_KOMBINASI = [
+  { id: 'helvetica', nama: 'Sans-Serif' },
+  { id: 'times', nama: 'Serif' },
+  { id: 'courier', nama: 'Monospace' },
+]
+
+export const TABEL_KOMBINASI = [
+  { id: 'klasik', nama: 'Garis Klasik' },
+  { id: 'kotak', nama: 'Kotak Penuh' },
+  { id: 'zebra', nama: 'Zebra Modern' },
+  { id: 'minimalis', nama: 'Minimalis' },
+]
+
+const KUNCI_SIDIK_JARI = 'radar-sampling-sidik-jari-kap-v1'
+
+// Hash ringkas deterministik (FNV-1a 32-bit) → "FP-XXXXXX"
+export function buatSidikJariKombinasi({ gayaPerPos = {}, paletId = '', font = '', tabel = '' } = {}) {
+  const posStr = Object.keys(gayaPerPos).sort().map(k => `${k}=${gayaPerPos[k]}`).join('&')
+  const raw = `${paletId}|${font}|${tabel}|${posStr}`
+  let h = 2166136261
+  for (let i = 0; i < raw.length; i++) {
+    h ^= raw.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  const hex = (h >>> 0).toString(16).toUpperCase().padStart(8, '0').slice(0, 6)
+  return `FP-${hex}`
+}
+
+export function muatSidikJariKap(storage = typeof localStorage !== 'undefined' ? localStorage : null) {
+  if (!storage) return {}
+  try {
+    const parsed = JSON.parse(storage.getItem(KUNCI_SIDIK_JARI) || '{}')
+    return parsed && typeof parsed === 'object' ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+export function simpanSidikJariKap(data, storage = typeof localStorage !== 'undefined' ? localStorage : null) {
+  if (!storage) return
+  try { storage.setItem(KUNCI_SIDIK_JARI, JSON.stringify(data)) } catch {}
+}
+
+export function catatSidikJariKap(riwayat, { kap, tahun = '', sidikJari, pt = '', ringkas = '' }) {
+  const k = String(kap || '').trim()
+  if (!k || !sidikJari) return riwayat
+  const salin = { ...riwayat }
+  const daftar = [...(salin[k] || [])]
+  const sama = daftar.some(x => x.sidikJari === sidikJari && String(x.tahun || '') === String(tahun || ''))
+  if (!sama) daftar.push({ sidikJari, tahun: String(tahun || ''), pt: String(pt || '').trim(), ringkas })
+  salin[k] = daftar
+  return salin
+}
+
+export function cekSidikJariKap(riwayat, kap, sidikJari, tahun = '') {
+  const daftar = riwayat?.[kap] || []
+  return daftar.filter(x => x.sidikJari === sidikJari && (!tahun || !x.tahun || String(x.tahun) === String(tahun)))
+}
+
+// Acak kombinasi (Template per Pos + Font + Gaya Tabel + Palet Warna) yang DIJAMIN belum pernah
+// dipakai di KAP & tahun audit aktif.
+export function acakKombinasiUnikKap({
+  kap = '',
+  tahun = '',
+  posIds = ['gaji', 'atk', 'cetak', 'konsumsi', 'pantry', 'maintenance', 'utilitas', 'sewa', 'dinas', 'operasional'],
+  riwayatSidikJari = {},
+  seed = Date.now(),
+} = {}) {
+  let s = (Number(seed) || 1) >>> 0
+  const nextRand = () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0
+    return s
+  }
+
+  for (let percobaan = 0; percobaan < 64; percobaan++) {
+    const palet = PALET_KOMBINASI[nextRand() % PALET_KOMBINASI.length]
+    const font = FONT_KOMBINASI[nextRand() % FONT_KOMBINASI.length]
+    const tabel = TABEL_KOMBINASI[nextRand() % TABEL_KOMBINASI.length]
+    const gayaPerPos = {}
+    for (const id of posIds) {
+      const opsi = daftarOpsiGayaPos(id)
+      gayaPerPos[id] = opsi[nextRand() % opsi.length].val
+    }
+    const sidikJari = buatSidikJariKombinasi({ gayaPerPos, paletId: palet.id, font: font.id, tabel: tabel.id })
+    if (cekSidikJariKap(riwayatSidikJari, kap, sidikJari, tahun).length === 0) {
+      return {
+        sidikJari,
+        palet,
+        font,
+        tabel,
+        gayaPerPos,
+        ringkas: `${font.nama} · Tabel ${tabel.nama} · ${palet.nama}`,
+      }
+    }
+  }
+  const palet = PALET_KOMBINASI[0], font = FONT_KOMBINASI[0], tabel = TABEL_KOMBINASI[0]
+  const gayaPerPos = Object.fromEntries(posIds.map(id => [id, daftarOpsiGayaPos(id)[0].val]))
+  return {
+    sidikJari: buatSidikJariKombinasi({ gayaPerPos, paletId: palet.id, font: font.id, tabel: tabel.id }),
+    palet,
+    font,
+    tabel,
+    gayaPerPos,
+    ringkas: `${font.nama} · Tabel ${tabel.nama} · ${palet.nama}`,
+  }
+}

@@ -501,8 +501,9 @@ function gambarHalamanFnbKafe(doc, inv, { fmt, utamaRgb, tintRgb, klien }) {
   doc.text('( Nama Jelas / Cap Perusahaan )', pw - m - 22, yBox + 33, { align: 'center' })
 }
 
-function gambarHalamanInvoice(doc, inv, { formatId, klien }) {
-  const fmt = FORMAT_INVOICE_BEBAN.find(f => f.id === formatId) || FORMAT_INVOICE_BEBAN[0]
+function gambarHalamanInvoice(doc, inv, { formatId, klien, variasi = null }) {
+  const fmtDasar = FORMAT_INVOICE_BEBAN.find(f => f.id === formatId) || FORMAT_INVOICE_BEBAN[0]
+  const fmt = variasi ? { ...fmtDasar, font: variasi.font || fmtDasar.font, warna: variasi.warna || fmtDasar.warna } : fmtDasar
   const utamaRgb = hexKeRgb(fmt.warna, [31, 41, 55])
   const tintRgb = campurPutih(utamaRgb, 0.9)
 
@@ -722,11 +723,12 @@ function gambarHalamanInvoice(doc, inv, { formatId, klien }) {
 
   // Tabel item
   const gayaTabel =
-    formatId === 'atk-kotak' ? 'kotak'
-      : formatId === 'printing-modern' || formatId === 'agency-promosi' || formatId === 'jasa-maintenance' || formatId === 'tagihan-utilitas' ? 'zebra'
-        : formatId === 'catering-minimalis' ? 'minimalis'
-          : formatId === 'monokrom-audit' || formatId === 'nota-toko' ? 'monokrom'
-            : 'klasik'
+    variasi?.gayaTabel
+      || (formatId === 'atk-kotak' ? 'kotak'
+        : formatId === 'printing-modern' || formatId === 'agency-promosi' || formatId === 'jasa-maintenance' || formatId === 'tagihan-utilitas' ? 'zebra'
+          : formatId === 'catering-minimalis' ? 'minimalis'
+            : formatId === 'monokrom-audit' || formatId === 'nota-toko' ? 'monokrom'
+              : 'klasik')
 
   y = gambarTabelItem(doc, inv.items, y, {
     m, pw, font: fmt.font, ukuran: fmt.ukuran, utamaRgb, tintRgb, gayaTabel, ringkas,
@@ -776,12 +778,12 @@ function gambarHalamanInvoice(doc, inv, { formatId, klien }) {
 }
 
 // Buat PDF multi-halaman (1 halaman per invoice) dalam Uint8Array.
-export function buatPdfInvoiceBeban(invoiceList = [], { formatId = 'faktur-klasik', klien = {} } = {}) {
+export function buatPdfInvoiceBeban(invoiceList = [], { formatId = 'faktur-klasik', klien = {}, variasi = null } = {}) {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
   const daftar = Array.isArray(invoiceList) ? invoiceList : [invoiceList]
   daftar.forEach((inv, idx) => {
     if (idx > 0) doc.addPage()
-    gambarHalamanInvoice(doc, inv, { formatId: inv.formatId || formatId, klien })
+    gambarHalamanInvoice(doc, inv, { formatId: inv.formatId || formatId, klien, variasi })
   })
   return new Uint8Array(doc.output('arraybuffer'))
 }

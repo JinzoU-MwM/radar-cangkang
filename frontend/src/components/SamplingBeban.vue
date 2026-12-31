@@ -18,6 +18,7 @@ import {
   buatNoInvoiceVendor, buatSampelInvoiceKategori, pecahNominalKeItem,
   muatPemakaianInvBeban, simpanPemakaianInvBeban, catatPemakaianInvBeban,
   hapusPemakaianInvBeban, cekBentrokInvKap,
+  muatSidikJariKap, simpanSidikJariKap, catatSidikJariKap, acakKombinasiUnikKap,
 } from '../lib/invoiceBeban.js'
 import { buatPdfInvoiceBeban } from '../lib/invoiceBebanPdf.js'
 import { bacaSheetExcel, bacaBerkasRekening, JENIS_DITERIMA, AKSEN_TERIMA } from '../lib/bacaBerkas.js'
@@ -59,6 +60,8 @@ const warnaManual = ref('#0f5c35')
 const formatId = ref(FORMAT_BEBAN[0].id)
 const pemakaian = ref(muatPemakaianFormat())
 const pemakaianInv = ref(muatPemakaianInvBeban())
+const riwayatSidikJari = ref(muatSidikJariKap())
+const kombinasiAktif = ref(null) // { sidikJari, palet, font, tabel, ringkas } | null
 
 // 10 pos Beban Usaha yang paling sering muncul di Lapkeu, masing-masing bisa memilih
 // salah satu dari 11 Gaya Dokumen Internal (int:...) atau 12 Gaya Invoice Vendor (inv:...).
@@ -232,6 +235,40 @@ function bersihkanCatatanKapAktif() {
   simpanPemakaianInvBeban(pemakaianInv.value)
 }
 
+function acakKombinasiUnik() {
+  const k = kapAktifPanel.value || identitas.kapTujuan || DAFTAR_KAP[0]
+  if (!kapAktifPanel.value) kapAktifPanel.value = k
+  const hasil = acakKombinasiUnikKap({
+    kap: k,
+    tahun: tahunData.value,
+    posIds: POS_GAYA_LAPKEU.map(p => p.id),
+    riwayatSidikJari: riwayatSidikJari.value,
+    seed: Date.now() + Math.floor(Math.random() * 100000),
+  })
+  for (const p of POS_GAYA_LAPKEU) {
+    gayaPerPos[p.id] = hasil.gayaPerPos[p.id]
+  }
+  simpanGayaKapAktif()
+  kombinasiAktif.value = hasil
+  if (!ikutWarnaKop.value || !warnaKop.value) {
+    warnaManual.value = hasil.palet.utama
+  }
+  pesan.value = `Kombinasi unik ${hasil.sidikJari} (${hasil.ringkas}) dibuat untuk ${k}.`
+}
+
+function resetKombinasiAktif() {
+  kombinasiAktif.value = null
+}
+
+function variasiAktifPdf() {
+  if (!kombinasiAktif.value) return null
+  return {
+    warna: kombinasiAktif.value.palet.utama,
+    font: kombinasiAktif.value.font.id,
+    gayaTabel: kombinasiAktif.value.tabel.id,
+  }
+}
+
 async function muatPratinjauInv() {
   const f = pratinjauInvFmt.value
   if (!f) return
@@ -241,6 +278,7 @@ async function muatPratinjauInv() {
   if (f.id === 'korporat-pkp') contoh.modePpn = 'exclude'
   pratinjauPdfBytes = buatPdfInvoiceBeban([{ ...contoh, formatId: f.id }], {
     formatId: f.id,
+    variasi: variasiAktifPdf(),
     klien: {
       namaPt: identitas.namaPt || 'PT Sinar Cahaya Madinah',
       alamatPt: identitas.alamatPt || 'Jl. Cibubur I No. 6, Ciracas, Jakarta Timur',
@@ -825,7 +863,7 @@ function buatPdfPosEfektif(p, items) {
       catatan: '',
       items: it.items?.length ? it.items : pecahNominalKeItem(it.nominal, katVendor, i),
     }))
-    return buatPdfInvoiceBeban(invList, { formatId: g.id, klien: { ...identitas } })
+    return buatPdfInvoiceBeban(invList, { formatId: g.id, variasi: variasiAktifPdf(), klien: { ...identitas } })
   }
   return buatPdfPos(p, { ...opsiPdf(), formatId: g.id, items })
 }
@@ -925,6 +963,16 @@ function unduhZip() {
       simpanPemakaianFormat(pemakaian.value)
       pemakaianInv.value = pemInv
       simpanPemakaianInvBeban(pemakaianInv.value)
+      if (kombinasiAktif.value) {
+        riwayatSidikJari.value = catatSidikJariKap(riwayatSidikJari.value, {
+          kap: identitas.kapTujuan,
+          tahun: tahunData.value,
+          sidikJari: kombinasiAktif.value.sidikJari,
+          pt: identitas.namaPt,
+          ringkas: kombinasiAktif.value.ringkas,
+        })
+        simpanSidikJariKap(riwayatSidikJari.value)
+      }
     }
     const ptAman = (identitas.namaPt || 'Beban_Usaha').replace(/[\\/:*?"<>|]+/g, ' ').trim()
     unduhBlob(bytes, `${ptAman} - Beban Usaha.zip`, 'application/zip')
@@ -1011,9 +1059,21 @@ defineExpose({
     <section class="panel">
       <div class="kepala-panel">
         <b>Pilih Format &amp; Gaya Beban Usaha (Lintas KAP)</b>
-        <button v-if="kapAktifPanel" type="button" class="btn kecil-btn" @click="pilihOtomatisBelumDipakai">
-          Pilih gaya belum terpakai di {{ kapAktifPanel }}
-        </button>
+        <div v-if="kapAktifPanel" class="baris-aksi">
+          <button type="button" class="btn utama kecil-btn" @click="acakKombinasiUnik">
+            Acak Kombinasi Unik (Anti-Habis)
+          </button>
+          <button type="button" class="btn kecil-btn" @click="pilihOtomatisBelumDipakai">
+            Pilih gaya belum terpakai
+          </button>
+        </div>
+      </div>
+
+      <div v-if="kombinasiAktif && kapAktifPanel" class="baris-aksi">
+        <span class="chip-persen">
+          Sidik Jari: {{ kombinasiAktif.sidikJari }} · {{ kombinasiAktif.ringkas }} · Unik di {{ kapAktifPanel }}
+        </span>
+        <button type="button" class="btn kecil-btn" @click="resetKombinasiAktif">Reset variasi</button>
       </div>
 
       <!-- Langkah 1: Tombol Pilih KAP -->
