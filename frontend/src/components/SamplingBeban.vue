@@ -105,17 +105,28 @@ async function renderHalamanPratinjau(hal = 1) {
   }
 }
 
+const PRATINJAU_JENIS_LIST = [
+  { id: 'reimbursement', label: 'Reimbursement', pos: 'Beban Operasional', ket: 'Biaya Operasional Kantor' },
+  { id: 'pengajuan-reimburse', label: 'Pengajuan Reimburse', pos: 'Beban Air & Listrik', ket: 'Tagihan Listrik & PDAM Kantor' },
+  { id: 'slip-gaji', label: 'Slip Gaji', pos: 'Beban Gaji dan Tunjangan', ket: 'Gaji Pokok Karyawan' },
+  { id: 'spd', label: 'Perjalanan Dinas', pos: 'Beban Perjalanan Dinas', ket: 'Transport & Akomodasi Kunjungan Vendor' },
+  { id: 'rekap-periode', label: 'Rekap Bulanan', pos: 'Beban Rumah Tangga Kantor', ket: 'Keperluan Pantry & Kebersihan' },
+  { id: 'fee-agen', label: 'Fee Agen', pos: 'Beban Fee Agen', ket: 'Komisi / Ujroh Agen Pemasaran' },
+  { id: 'bkk', label: 'BKK', pos: 'Beban ATK & Percetakan', ket: 'Pembelian ATK & Cetak Brosur' },
+]
+
 async function muatGambarPratinjau() {
   const f = pratinjauFmt.value
   if (!f) return
   pratinjauImg.value = ''
+  const metaJenis = PRATINJAU_JENIS_LIST.find(x => x.id === pratinjauJenis.value) || PRATINJAU_JENIS_LIST[0]
   const posAktif = posList.value.find(p => p.jenis === pratinjauJenis.value && p.terpilih.length) || posList.value.find(p => p.jenis !== 'lewati' && p.terpilih.length)
   const itemsContoh = posAktif?.terpilih?.slice(0, 3) || [
-    { id: 'ex1', tgl: '08/01/2025', noJurnal: '1004', ket: pratinjauJenis.value === 'slip-gaji' ? 'Gaji Pokok' : 'Biaya Operasional Kantor', nominal: 19_759_000, metode: 'transfer' },
+    { id: 'ex1', tgl: '08/01/2025', noJurnal: '1004', ket: metaJenis.ket, nominal: 19_759_000, metode: 'transfer' },
     { id: 'ex2', tgl: '31/01/2025', noJurnal: '1021', ket: 'Perlengkapan & Konsumsi', nominal: 11_540_000, metode: 'transfer' },
   ]
   const posContoh = {
-    nama: posAktif?.nama || (pratinjauJenis.value === 'slip-gaji' ? 'Beban Gaji dan Tunjangan' : 'Beban Operasional'),
+    nama: posAktif?.nama || metaJenis.pos,
     jenis: pratinjauJenis.value,
     terpilih: itemsContoh,
   }
@@ -1137,9 +1148,14 @@ defineExpose({
           <button type="button" class="btn kecil-btn" @click="tutupPratinjau" aria-label="Tutup">×</button>
         </div>
         <div class="modal-sub">
-          <div v-if="pratinjauFmt" class="pil-grup">
-            <button type="button" :class="{ on: pratinjauJenis === 'reimbursement' }" @click="pratinjauJenis = 'reimbursement'; muatGambarPratinjau()">Reimbursement</button>
-            <button type="button" :class="{ on: pratinjauJenis === 'slip-gaji' }" @click="pratinjauJenis = 'slip-gaji'; muatGambarPratinjau()">Slip Gaji</button>
+          <div v-if="pratinjauFmt" class="pil-grup" style="flex-wrap:wrap">
+            <button
+              v-for="pj in PRATINJAU_JENIS_LIST"
+              :key="pj.id"
+              type="button"
+              :class="{ on: pratinjauJenis === pj.id }"
+              @click="pratinjauJenis = pj.id; muatGambarPratinjau()"
+            >{{ pj.label }}</button>
           </div>
           <div v-else-if="pratinjauTotalHal > 1" class="baris-aksi">
             <button type="button" class="btn kecil-btn" :disabled="pratinjauHal <= 1 || pratinjauSibuk" @click="renderHalamanPratinjau(pratinjauHal - 1)">‹</button>

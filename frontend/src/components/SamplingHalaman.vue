@@ -13,7 +13,7 @@ const SamplingBeban = defineAsyncComponent(() => import('./SamplingBeban.vue'))
 const SamplingInvoiceBeban = defineAsyncComponent(() => import('./SamplingInvoiceBeban.vue'))
 
 const TAB = [{ k: 'rk', nama: 'Rekening Koran' }, { k: 'gabung', nama: 'Pendapatan & HPP' }, { k: 'invoice', nama: 'Invoice' }]
-const tab = ref('rk'), subGabung = ref('pendapatan')
+const tab = ref('rk'), subGabung = ref('pendapatan'), subBeban = ref('dokumen')
 // Hasil sampling tab Rekening Koran, dipakai tab Invoice dan Pendapatan.
 const hasil = ref(null)
 // Invoice kiriman tab Pendapatan (tombol Kirim), dimuat ke sumber "Dari pendapatan" tab Invoice.
@@ -91,12 +91,8 @@ const selesai = k => (k === 'rk' ? nHasil.value > 0 : k === 'gabung' ? invoiceGa
         </button>
       </template>
       <span class="panah" aria-hidden="true">·</span>
-      <button type="button" role="tab" :aria-selected="String(tab === 'beban')" :class="{ on: tab === 'beban', selesai: ringkasBeban && ringkasBeban !== 'belum ada berkas' }" @click="tab = 'beban'">
-        <span class="no">{{ ringkasBeban && ringkasBeban !== 'belum ada berkas' ? '✓' : 'B' }}</span>Beban Usaha<small>{{ ringkasBeban || 'belum ada berkas' }}</small>
-      </button>
-      <span class="panah" aria-hidden="true">→</span>
-      <button type="button" role="tab" :aria-selected="String(tab === 'inv-beban')" :class="{ on: tab === 'inv-beban', selesai: ringkasInvBeban && ringkasInvBeban.includes('invoice ·') }" @click="tab = 'inv-beban'">
-        <span class="no">{{ ringkasInvBeban && ringkasInvBeban.includes('invoice ·') ? '✓' : 'I' }}</span>Invoice Beban Usaha<small>{{ ringkasInvBeban || 'belum ada invoice' }}</small>
+      <button type="button" role="tab" :aria-selected="String(tab === 'beban')" :class="{ on: tab === 'beban', selesai: (ringkasBeban && ringkasBeban !== 'belum ada berkas') || (ringkasInvBeban && ringkasInvBeban.includes('invoice ·')) }" @click="tab = 'beban'">
+        <span class="no">{{ (ringkasBeban && ringkasBeban !== 'belum ada berkas') || (ringkasInvBeban && ringkasInvBeban.includes('invoice ·')) ? '✓' : 'B' }}</span>Beban Usaha<small>{{ ringkasBeban && ringkasBeban !== 'belum ada berkas' ? ringkasBeban : (ringkasInvBeban && ringkasInvBeban.includes('invoice ·') ? ringkasInvBeban : 'belum ada berkas') }}</small>
       </button>
       <span class="panah" aria-hidden="true">·</span>
       <button type="button" role="tab" class="unduh" :aria-selected="String(tab === 'unduh')" :class="{ on: tab === 'unduh' }" @click="bukaUnduh">
@@ -115,8 +111,18 @@ const selesai = k => (k === 'rk' ? nHasil.value > 0 : k === 'gabung' ? invoiceGa
       <SamplingGabung ref="rGabungHpp" v-show="subGabung === 'gabung'" nama="Pendapatan & HPP" :nama-pt="namaPt" :hasil="hasil" :rekap-sumber="rekapPendapatan" @ke-invoice="keInvoice" @invoice="invGabungHpp = $event" @mutasi="mutasiGabung = $event" @rekening-asli="keRekening" />
     </div>
     <SamplingInvoice ref="rInvoice" v-show="tab === 'invoice'" :nama-pt="namaPt" :hasil="hasil" :kiriman="kiriman" :dari-gabung="invoiceGabung" :mutasi="mutasi" @jumlah="nInvoice = $event" @lanjut="bukaUnduh" />
-    <SamplingBeban ref="rBeban" v-show="tab === 'beban'" :nama-pt="namaPt" :hasil="hasil" @nama-pt="namaPt = $event" @ringkas="ringkasBeban = $event" @data-beban="dataBeban = $event" @ke-invoice-beban="tab = 'inv-beban'" />
-    <SamplingInvoiceBeban ref="rInvBeban" v-show="tab === 'inv-beban'" :nama-pt="namaPt" :data-beban="dataBeban" @nama-pt="namaPt = $event" @ringkas="ringkasInvBeban = $event" @ke-beban="tab = 'beban'" />
+    <div v-show="tab === 'beban'" class="gabung-wrap">
+      <div class="subtabs" role="tablist" aria-label="Mode Beban Usaha">
+        <button type="button" role="tab" :aria-selected="String(subBeban === 'dokumen')" :class="{ on: subBeban === 'dokumen' }" @click="subBeban = 'dokumen'">
+          Dokumen Beban Usaha<span v-if="ringkasBeban && ringkasBeban !== 'belum ada berkas'" class="badge">{{ ringkasBeban }}</span>
+        </button>
+        <button type="button" role="tab" :aria-selected="String(subBeban === 'invoice')" :class="{ on: subBeban === 'invoice' }" @click="subBeban = 'invoice'">
+          Invoice Beban Usaha<span v-if="ringkasInvBeban && ringkasInvBeban !== 'belum ada invoice'" class="badge">{{ ringkasInvBeban }}</span>
+        </button>
+      </div>
+      <SamplingBeban ref="rBeban" v-show="subBeban === 'dokumen'" :nama-pt="namaPt" :hasil="hasil" @nama-pt="namaPt = $event" @ringkas="ringkasBeban = $event" @data-beban="dataBeban = $event" @ke-invoice-beban="subBeban = 'invoice'" />
+      <SamplingInvoiceBeban ref="rInvBeban" v-show="subBeban === 'invoice'" :nama-pt="namaPt" :data-beban="dataBeban" @nama-pt="namaPt = $event" @ringkas="ringkasInvBeban = $event" @ke-beban="subBeban = 'dokumen'" />
+    </div>
     <section v-show="tab === 'unduh'" class="kartu-unduh">
       <b>Unduh semua dokumen</b>
       <p class="small">Satu berkas ZIP berisi hasil tiap tahap. Dibuat di browser ini, tidak dikirim ke server.</p>
