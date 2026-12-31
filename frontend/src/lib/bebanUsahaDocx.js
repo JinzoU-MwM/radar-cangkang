@@ -111,14 +111,14 @@ function blokTtdXml({ jenis, formatId, kota, tglPanjang, pemohon, jabPemohon, di
       },
       {
         cells: [
-          { text: `\n\n${tampilPem}${subPem ? `\n${subPem}` : ''}`, align: 'center', b: true, sz: 18, font },
+          { text: jenis === 'slip-gaji' ? '\n\nHR / Payroll' : `\n\n${tampilPem}${subPem ? `\n${subPem}` : ''}`, align: 'center', b: true, sz: 18, font },
           { text: '\n\nKeuangan / Accounting', align: 'center', b: true, sz: 18, font },
           { text: `\n\n${tampilDir}${subDir ? `\n${subDir}` : ''}`, align: 'center', b: true, sz: 18, font },
         ],
       },
     ], { lebar: [3200, 3200, 3200], borderColor: '999999' })
   }
-  const satuTtd = jenis === 'slip-gaji' && formatId !== 'catur'
+  const satuTtd = jenis === 'slip-gaji'
   if (satuTtd || formatId === 'sinar-cahaya' || formatId === 'wardah' || formatId === 'serif-dua-garis') {
     const al = formatId === 'sinar-cahaya' || formatId === 'wardah' || formatId === 'serif-dua-garis' ? 'center' : 'right'
     return [
@@ -177,14 +177,13 @@ function halamanTransaksiXml(item, {
     out.push(p(r(gayaSurat ? `Nomor: ${nomor}  |  Tanggal: ${tglPanjang}` : `PERIODE : ${periode}`, { b: true, sz: 19, color: '444444', font }), { align: al, before: 0, after: 140 }))
   }
 
-  // Meta pengajuan
-  if (jenis !== 'slip-gaji' || formatId === 'catur' || formatId === 'noorhana' || formatId === 'teal-hr' || formatId === 'voucher' || formatId === 'mono-akuntansi' || formatId === 'wardah' || formatId === 'serif-dua-garis') {
-    const lblNama = jenis === 'slip-gaji' ? 'Penerima / Admin' : 'Nama Pemohon'
+  // Meta pengajuan (khusus non-slip-gaji; untuk Slip Gaji cukup Rekap Gaji Seluruh Karyawan tanpa nama/jabatan perorangan)
+  if (jenis !== 'slip-gaji') {
     const isTintMeta = formatId === 'fadilah' || formatId === 'slate-minimalis' || formatId === 'navy-eksekutif'
     out.push(tabelXml([
       {
         cells: [
-          { text: `${lblNama} : ${pemohon || (jenis === 'slip-gaji' ? 'Seluruh Karyawan' : '-')}`, sz: 19, shd: isTintMeta ? tintHex : '', font },
+          { text: `Nama Pemohon : ${pemohon || '-'}`, sz: 19, shd: isTintMeta ? tintHex : '', font },
           { text: `Nomor : ${nomor}`, sz: 19, shd: isTintMeta ? tintHex : '', font },
         ],
       },
