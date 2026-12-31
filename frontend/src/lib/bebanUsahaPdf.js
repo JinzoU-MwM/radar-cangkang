@@ -660,8 +660,8 @@ function gambarHalamanTransaksi(doc, item, {
     y += 4 + terbLines.length * 4.5
   }
 
-  // Metode pembayaran (khusus reimbursement): coret hanya bila terverifikasi dari rekening koran / Kas-Bank Buku Besar.
-  if (jenis === 'reimbursement') {
+  // Metode pembayaran (reimbursement & pengajuan-reimburse): coret hanya bila terverifikasi dari rekening koran / Kas-Bank Buku Besar.
+  if (jenis === 'reimbursement' || (jenis === 'pengajuan-reimburse' && item.metode)) {
     doc.setFont(font, 'normal'); doc.setFontSize(9); doc.setTextColor(40, 40, 40)
     const teksMetode = 'Metode pembayaran : Tunai / Transfer Bank (coret yang tidak perlu)'
     doc.text(teksMetode, m, y + 2)

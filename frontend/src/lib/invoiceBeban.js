@@ -496,6 +496,26 @@ export function buatNoInvoiceVendor(kode = 'INV', tgl = '', urut = 1) {
   return `${String(urut).padStart(4, '0')}/${kd}/${bln}/${thn}`
 }
 
+// Pecah nominal ATK / Beban Lainnya yang terlalu besar di satu tanggal menjadi beberapa invoice terpisah
+// dengan nominal wajar (ATK ~1,5-2,2 jt/invoice; Lainnya ~2,5-3,5 jt/invoice) dan total persis sama (selisih 0).
+export function pecahNominalKeBanyakInvoice(nominal, batas = 3_500_000, targetPerInv = 3_000_000) {
+  const target = Math.max(0, Math.round(Number(nominal) || 0))
+  if (target <= batas || batas <= 0) return [target]
+  const n = Math.min(6, Math.max(2, Math.ceil(target / Math.max(500_000, targetPerInv))))
+  const bobot = [0.22, 0.20, 0.18, 0.16, 0.14, 0.10].slice(0, n)
+  const sumB = bobot.reduce((s, x) => s + x, 0)
+  const hasil = []
+  let sisa = target
+  for (let i = 0; i < n - 1; i++) {
+    const bagian = Math.max(50_000, Math.round((target * (bobot[i] / sumB)) / 50_000) * 50_000)
+    const pakai = Math.min(bagian, sisa - 50_000 * (n - 1 - i))
+    hasil.push(pakai)
+    sisa -= pakai
+  }
+  hasil.push(sisa)
+  return hasil
+}
+
 // Pecah target nominal transaksi menjadi daftar item realistis yang jumlahnya PAS 100% dengan target.
 export function pecahNominalKeItem(targetNominal, kategori = 'operasional', urut = 0) {
   const target = Math.max(0, Math.round(Number(targetNominal) || 0))
