@@ -12,6 +12,9 @@ import {
   hapusPemakaianInvBeban,
   cekBentrokInvKap,
   pilihFormatInvBelumDipakai,
+  acakKombinasiUnikKap,
+  catatSidikJariKap,
+  cekSidikJariKap,
 } from '../invoiceBeban.js'
 import { buatPdfInvoiceBeban, kemasZipInvoiceBeban } from '../invoiceBebanPdf.js'
 
@@ -143,5 +146,18 @@ describe('invoiceBeban', () => {
     expect(zip).toBeInstanceOf(Uint8Array)
     expect(zip[0]).toBe(0x50) // 'P'
     expect(zip[1]).toBe(0x4b) // 'K'
+  })
+
+  it('menghasilkan kombinasi unik dengan sidik jari berbeda per KAP dan anti-duplikat', () => {
+    let riwayat = {}
+    const k1 = acakKombinasiUnikKap({ kap: 'KAP Iskandar & Roni', tahun: '2025', riwayatSidikJari: riwayat, seed: 101 })
+    expect(k1.sidikJari).toMatch(/^FP-[0-9A-F]{6}$/)
+    riwayat = catatSidikJariKap(riwayat, { kap: 'KAP Iskandar & Roni', tahun: '2025', sidikJari: k1.sidikJari, pt: 'PT A', ringkas: k1.ringkas })
+    expect(cekSidikJariKap(riwayat, 'KAP Iskandar & Roni', k1.sidikJari, '2025')).toHaveLength(1)
+
+    // Seed sama pun tidak boleh menghasilkan sidik jari yang sudah tercatat
+    const k2 = acakKombinasiUnikKap({ kap: 'KAP Iskandar & Roni', tahun: '2025', riwayatSidikJari: riwayat, seed: 101 })
+    expect(k2.sidikJari).not.toBe(k1.sidikJari)
+    expect(cekSidikJariKap(riwayat, 'KAP Iskandar & Roni', k2.sidikJari, '2025')).toHaveLength(0)
   })
 })
