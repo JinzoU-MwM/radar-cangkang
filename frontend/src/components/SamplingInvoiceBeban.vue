@@ -45,6 +45,10 @@ watch(() => props.namaPt, v => { if (v && v !== klien.namaPt) klien.namaPt = v }
 watch(() => klien.namaPt, v => { if (v !== props.namaPt) emit('nama-pt', v) })
 
 const formatId = ref(FORMAT_INVOICE_BEBAN[0].id)
+// Gaya invoice terpilih per kategori pos Beban Usaha (muncul sebagai dropdown per pos yang sering ada di Lapkeu).
+const gayaPerKategori = reactive(
+  Object.fromEntries(KATEGORI_VENDOR.map(k => [k.id, k.formatBawaan]))
+)
 const pemakaian = ref(muatPemakaianInvBeban())
 const sertakanGaji = ref(false)
 const invoices = ref([])
@@ -59,7 +63,18 @@ const filterKapDaftar = ref('semua')
 watch(() => klien.kapTujuan, v => { if (v) kapManual.value = v })
 
 const formatAktif = computed(() => FORMAT_INVOICE_BEBAN.find(f => f.id === formatId.value) || FORMAT_INVOICE_BEBAN[0])
-const bentrokAktif = computed(() => cekBentrokInvKap(pemakaian.value, formatId.value, klien.kapTujuan, klien.namaPt))
+const daftarBentrokPos = computed(() => {
+  const hasil = []
+  for (const k of KATEGORI_VENDOR) {
+    const fId = gayaPerKategori[k.id] || formatId.value
+    const b = cekBentrokInvKap(pemakaian.value, fId, klien.kapTujuan, klien.namaPt)
+    if (b.length) {
+      const f = FORMAT_INVOICE_BEBAN.find(x => x.id === fId)
+      hasil.push({ pos: k.nama, gaya: f?.nama || fId, pts: b.map(x => x.pt).join(', ') })
+    }
+  }
+  return hasil
+})
 
 const daftarPemakai = computed(() => {
   const rows = []
@@ -73,7 +88,16 @@ const daftarPemakai = computed(() => {
 })
 
 function pilihOtomatisBelumDipakai() {
-  formatId.value = pilihFormatInvBelumDipakai(pemakaian.value, klien.kapTujuan, klien.namaPt)
+  const bebas = FORMAT_INVOICE_BEBAN.filter(f => cekBentrokInvKap(pemakaian.value, f.id, klien.kapTujuan, klien.namaPt).length === 0)
+  const kolam = bebas.length ? bebas : FORMAT_INVOICE_BEBAN
+  formatId.value = kolam[0].id
+  KATEGORI_VENDOR.forEach((k, idx) => {
+    gayaPerKategori[k.id] = kolam[idx % kolam.length].id
+  })
+}
+
+function formatEfektifInvoice(inv) {
+  return inv.formatId || gayaPerKategori[inv.kategori] || formatId.value
 }
 
 function tambahCatatManual() {
@@ -263,9 +287,10 @@ async function muatPratinjauFormat() {
   await renderHalamanPratinjau(1)
 }
 
-function bukaPratinjauFormat(f) {
+function bukaPratinjauFormat(f, kategori = null) {
   pratinjauInv.value = null
-  pratinjauFmt.value = f
+  if (kategori) pratinjauKategori.value = kategori
+  pratinjauFmt.value = typeof f === 'string' ? (FORMAT_INVOICE_BEBAN.find(x => x.id === f) || FORMAT_INVOICE_BEBAN[0]) : f
   muatPratinjauFormat()
 }
 
@@ -273,7 +298,7 @@ async function bukaPratinjauInvoice(inv) {
   pratinjauFmt.value = null
   pratinjauInv.value = inv
   pratinjauImg.value = ''
-  pratinjauPdfBytes = buatPdfInvoiceBeban([inv], { formatId: inv.formatId || formatId.value, klien })
+  pratinjauPdfBytes = buatPdfInvoiceBeban([inv], { formatId: formatEfektifInvoice(inv), klien })
   await renderHalamanPratinjau(1)
 }
 
@@ -285,7 +310,10 @@ function tutupPratinjau() {
 }
 
 function pakaiFormatPratinjau() {
-  if (pratinjauFmt.value) formatId.value = pratinjauFmt.value.id
+  if (pratinjauFmt.value) {
+    gayaPerKategori[pratinjauKategori.value] = pratinjauFmt.value.id
+    formatId.value = pratinjauFmt.value.id
+  }
   tutupPratinjau()
 }
 
@@ -316,7 +344,7 @@ function unduhBlob(bytes, nama, mime) {
 }
 
 function unduhPdfSatu(inv) {
-  const bytes = buatPdfInvoiceBeban([inv], { formatId: inv.formatId || formatId.value, klien })
+  const bytes = buatPdfInvoiceBeban([inv], { formatId: formatEfektifInvoice(inv), klien })
   const aman = `${inv.posNama} - ${inv.noInvoice}`.replace(/[\\/:*?"<>|]+/g, '-').trim()
   unduhBlob(bytes, `${aman}.pdf`, 'application/pdf')
 }
@@ -327,7 +355,7 @@ function buatZipBytes() {
   for (const inv of invoices.value) {
     const key = inv.posNama || 'Operasional'
     if (!perPos.has(key)) perPos.set(key, [])
-    perPos.get(key).push(inv)
+    perPos.get(key).push({ ...inv, formatId: formatEfektifInvoice(inv) })
   }
   const berkasPdf = []
   let idxPos = 1
@@ -349,12 +377,17 @@ function unduhZip() {
     const bytes = buatZipBytes()
     if (!bytes) throw new Error('Belum ada invoice beban usaha untuk diunduh.')
     if (klien.namaPt.trim()) {
-      pemakaian.value = catatPemakaianInvBeban(pemakaian.value, formatId.value, klien.namaPt, klien.kapTujuan)
+      const gayaTerpakai = new Set(invoices.value.map(inv => formatEfektifInvoice(inv)))
+      let pemBaru = pemakaian.value
+      for (const gId of gayaTerpakai) {
+        pemBaru = catatPemakaianInvBeban(pemBaru, gId, klien.namaPt, klien.kapTujuan)
+      }
+      pemakaian.value = pemBaru
       simpanPemakaianInvBeban(pemakaian.value)
     }
     const ptAman = (klien.namaPt || 'Invoice_Beban_Usaha').replace(/[\\/:*?"<>|]+/g, ' ').trim()
     unduhBlob(bytes, `${ptAman} - Invoice Beban Usaha.zip`, 'application/zip')
-    pesan.value = `ZIP Invoice Beban Usaha diunduh dan gaya "${formatAktif.value.nama}" dicatat untuk ${klien.namaPt || 'PT ini'} (${klien.kapTujuan}).`
+    pesan.value = `ZIP Invoice Beban Usaha diunduh dan gaya yang dipakai dicatat untuk ${klien.namaPt || 'PT ini'} (${klien.kapTujuan}).`
   } catch (e) {
     err.value = e.message || String(e)
   }
@@ -403,40 +436,52 @@ defineExpose({
       </div>
     </section>
 
-    <!-- Bagian 2: Pemilih 12 Gaya Invoice Vendor Lintas KAP -->
+    <!-- Bagian 2: Pilih Gaya Invoice per Pos Beban Usaha (Dropdown per Pos Lintas KAP) -->
     <section class="panel">
       <div class="kepala-panel">
-        <b>2. Pilih Gaya Invoice Vendor (12 Gaya Lintas KAP)</b>
+        <b>2. Pilih Gaya Invoice per Pos Beban Usaha (12 Gaya Lintas KAP)</b>
         <button type="button" class="btn kecil-btn" @click="pilihOtomatisBelumDipakai">
           Pilih gaya belum terpakai di {{ klien.kapTujuan }}
         </button>
       </div>
 
-      <p v-if="bentrokAktif.length" class="peringatan">
-        Gaya <b>{{ formatAktif.nama }}</b> sudah dipakai di <b>{{ klien.kapTujuan }}</b> oleh:
-        {{ bentrokAktif.map(x => x.pt).join(', ') }}. Pilih gaya lain agar tidak kembar di satu KAP.
+      <p v-if="daftarBentrokPos.length" class="peringatan">
+        Ada {{ daftarBentrokPos.length }} pos dengan gaya yang sudah dipakai di <b>{{ klien.kapTujuan }}</b>:
+        {{ daftarBentrokPos.map(x => `${x.pos} (${x.gaya} — ${x.pts})`).join('; ') }}. Ganti lewat dropdown atau klik tombol otomatis di kanan atas.
       </p>
 
-      <div class="grid-format">
+      <div class="grid-pos-gaya">
         <div
-          v-for="f in FORMAT_INVOICE_BEBAN"
-          :key="f.id"
-          class="kartu-fmt"
-          :class="{ on: formatId === f.id, bentrok: cekBentrokInvKap(pemakaian, f.id, klien.kapTujuan, klien.namaPt).length > 0 }"
-          @click="formatId = f.id"
+          v-for="k in KATEGORI_VENDOR"
+          :key="k.id"
+          class="baris-pos-gaya"
+          :class="{ bentrok: cekBentrokInvKap(pemakaian, gayaPerKategori[k.id], klien.kapTujuan, klien.namaPt).length > 0 }"
         >
-          <div class="fmt-atas">
-            <span class="no-fmt">{{ f.no }}</span>
-            <b>{{ f.nama }}</b>
-            <span class="kap-tag">{{ f.kapAcuan }}</span>
-          </div>
-          <p class="kecil">{{ f.ringkas }}</p>
-          <div class="pemakai" @click.stop>
-            <span v-for="p in (pemakaian[f.id] || [])" :key="p.pt + p.kap" class="tag-pt" :class="{ sama: p.kap === klien.kapTujuan }">
-              {{ p.pt }} <small>({{ p.kap.replace(/^KAP\s+/i, '') }})</small>
-              <button type="button" class="x-pt" title="Hapus catatan" @click="hapusCatatFormat(f.id, p.pt, p.kap)">×</button>
+          <div class="pos-gaya-info">
+            <b>{{ k.nama }}</b>
+            <span
+              v-if="cekBentrokInvKap(pemakaian, gayaPerKategori[k.id], klien.kapTujuan, klien.namaPt).length"
+              class="tag-pt sama"
+            >
+              Sudah dipakai di {{ klien.kapTujuan.replace(/^KAP\s+/i, '') }}
             </span>
-            <button type="button" class="btn kecil-btn btn-preview" @click="bukaPratinjauFormat(f)">Pratinjau</button>
+          </div>
+          <div class="pos-gaya-kontrol">
+            <select
+              v-model="gayaPerKategori[k.id]"
+              class="sel-gaya"
+              :aria-label="'Gaya invoice ' + k.nama"
+            >
+              <option v-for="f in FORMAT_INVOICE_BEBAN" :key="f.id" :value="f.id">
+                {{ f.no }}. {{ f.nama }}{{ cekBentrokInvKap(pemakaian, f.id, klien.kapTujuan, klien.namaPt).length ? ' (terpakai di KAP ini)' : '' }}
+              </option>
+            </select>
+            <button type="button" class="btn kecil-btn" @click="bukaPratinjauFormat(gayaPerKategori[k.id], k.id)">
+              Pratinjau
+            </button>
+            <button type="button" class="btn kecil-btn" title="Tambah contoh invoice untuk pos ini" @click="tambahInvoiceManual(k.id)">
+              + Buat
+            </button>
           </div>
         </div>
       </div>
@@ -553,7 +598,7 @@ defineExpose({
               </label>
               <label><span>Gaya Khusus (opsional)</span>
                 <select v-model="inv.formatId">
-                  <option value="">Ikut Gaya Utama ({{ formatAktif.nama }})</option>
+                  <option value="">Ikut Gaya Pos ({{ (FORMAT_INVOICE_BEBAN.find(x => x.id === gayaPerKategori[inv.kategori]) || formatAktif).nama }})</option>
                   <option v-for="f in FORMAT_INVOICE_BEBAN" :key="f.id" :value="f.id">{{ f.no }}. {{ f.nama }}</option>
                 </select>
               </label>
@@ -677,13 +722,13 @@ defineExpose({
 .grid-form label{display:grid;gap:3px;font-size:12px;font-weight:600;color:var(--ink-2)}
 .grid-form input,.grid-form select,.sel-kecil{border:1px solid var(--rule);background:var(--sheet);color:var(--ink);border-radius:3px;padding:6px 8px;font:400 13px var(--f-body)}
 .cek-inline{display:inline-flex;align-items:center;gap:5px;font-size:13px;color:var(--ink)}
-.grid-format{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:8px}
-.kartu-fmt{display:grid;gap:5px;padding:9px 10px;border:1px solid var(--rule);background:var(--sheet);border-radius:3px;cursor:pointer}
-.kartu-fmt:hover{border-color:var(--ink)}
-.kartu-fmt.on{border:2px solid var(--accent);background:var(--accent-soft)}
-.kartu-fmt.bentrok{border-color:var(--warn)}
-.fmt-atas{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.no-fmt{display:inline-grid;place-items:center;width:19px;height:19px;border-radius:2px;background:var(--sheet-2);border:1px solid var(--rule);font:700 11px var(--f-body)}
+.grid-pos-gaya{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:8px}
+.baris-pos-gaya{display:grid;gap:6px;padding:9px 10px;border:1px solid var(--rule);background:var(--sheet);border-radius:4px}
+.baris-pos-gaya.bentrok{border-color:var(--warn);background:var(--warn-bg)}
+.pos-gaya-info{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;font-size:13px}
+.pos-gaya-kontrol{display:flex;align-items:center;gap:6px}
+.sel-gaya{flex:1;min-width:0;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);border-radius:6px;padding:6px 10px;font:600 13px var(--f-body);cursor:pointer}
+.sel-gaya:hover{border-color:var(--ink)}
 .kap-tag{margin-left:auto;font-size:11px;padding:1px 6px;border-radius:2px;background:var(--sheet-2);color:var(--ink-2);border:1px solid var(--rule)}
 .pemakai{display:flex;gap:4px;flex-wrap:wrap}
 .tag-pt{display:inline-flex;align-items:center;gap:3px;font-size:11px;padding:1px 6px;border-radius:2px;background:var(--calm-bg);color:var(--ink)}
