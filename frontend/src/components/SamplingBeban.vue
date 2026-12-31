@@ -1025,7 +1025,7 @@ function buatPdfPosEfektif(p, items) {
     const invList = []
     let urutInv = 1
     items.forEach((it, i) => {
-      const pecahan = katVendor === 'atk' && !it.items?.length && it.nominal > 3_500_000
+      const pecahan = (katVendor === 'atk' || katVendor === 'operasional') && !it.items?.length && it.nominal > 3_500_000
         ? pecahNominalKeBanyakInvoice(it.nominal)
         : [it.nominal]
       pecahan.forEach((nomBagian, j) => {

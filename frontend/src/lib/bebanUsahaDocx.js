@@ -244,7 +244,7 @@ function halamanTransaksiXml(item, {
   }], { lebar: [6000, 3600], borderColor: utamaHex }))
   out.push(p(r('Terbilang : ', { b: true, sz: 19, color: utamaHex, font }) + r(terb, { i: true, sz: 19, font }), { before: 100, after: 100, shd: tintHex }))
 
-  if (jenis === 'reimbursement') {
+  if (jenis === 'reimbursement' || (jenis === 'pengajuan-reimburse' && item.metode)) {
     out.push(p(
       r('Metode pembayaran : ', { sz: 19, font })
       + r('Tunai', { strike: item.metode === 'transfer', sz: 19, font })
