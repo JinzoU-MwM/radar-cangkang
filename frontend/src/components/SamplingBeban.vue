@@ -215,6 +215,23 @@ function hapusCatatTerpadu(r) {
   }
 }
 
+function bersihkanCatatanKapAktif() {
+  const k = (kapAktifPanel.value || identitas.kapTujuan || '').toLowerCase()
+  if (!k) return
+  const salinInt = {}
+  for (const [fId, list] of Object.entries(pemakaian.value)) {
+    salinInt[fId] = (list || []).filter(x => x.kap.toLowerCase() !== k)
+  }
+  pemakaian.value = salinInt
+  simpanPemakaianFormat(pemakaian.value)
+  const salinInv = {}
+  for (const [fId, list] of Object.entries(pemakaianInv.value)) {
+    salinInv[fId] = (list || []).filter(x => x.kap.toLowerCase() !== k)
+  }
+  pemakaianInv.value = salinInv
+  simpanPemakaianInvBeban(pemakaianInv.value)
+}
+
 async function muatPratinjauInv() {
   const f = pratinjauInvFmt.value
   if (!f) return
@@ -1065,13 +1082,16 @@ defineExpose({
                 <option v-for="k in DAFTAR_KAP" :key="k" :value="k">{{ k }}</option>
               </select>
             </label>
+            <button type="button" class="btn kecil-btn" @click="bersihkanCatatanKapAktif">
+              Bersihkan catatan {{ kapAktifPanel || identitas.kapTujuan }}
+            </button>
           </div>
           <form class="form-tambah-pt" @submit.prevent="tambahCatatManual">
             <select v-model="formatManualPil" aria-label="Format atau Gaya">
-              <optgroup label="Dokumen Internal (11 Gaya)">
+              <optgroup label="Dokumen Internal (20 Gaya)">
                 <option v-for="f in FORMAT_BEBAN" :key="'m-int:' + f.id" :value="'int:' + f.id">Internal {{ f.no }}. {{ f.nama }}</option>
               </optgroup>
-              <optgroup label="Invoice Vendor (18 Gaya)">
+              <optgroup label="Invoice Vendor (24 Gaya)">
                 <option v-for="f in FORMAT_INVOICE_BEBAN" :key="'m-inv:' + f.id" :value="'inv:' + f.id">Invoice {{ f.no }}. {{ f.nama }}</option>
               </optgroup>
             </select>
