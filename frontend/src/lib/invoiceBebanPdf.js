@@ -264,6 +264,243 @@ function gambarHalamanKwitansi(doc, inv, { fmt, utamaRgb, tintRgb, klien }) {
   doc.text(v.nama || 'Vendor', pw - m - 18, yBawah + 28, { align: 'center' })
 }
 
+function gambarHalamanTagihanGedung(doc, inv, { fmt, utamaRgb, tintRgb, klien }) {
+  const pw = 210, m = 16
+  const v = inv.vendor || {}
+  const ringkas = hitungRingkasanInvoice(inv.items, inv)
+  const tglTeks = tanggalPanjang(inv.tgl) || inv.tgl || '-'
+
+  doc.setFont(fmt.font, 'bold')
+  doc.setFontSize(13)
+  doc.setTextColor(...utamaRgb)
+  doc.text(String(v.nama || 'PENGELOLA GEDUNG').toUpperCase(), m, 18)
+  doc.setFont(fmt.font, 'normal')
+  doc.setFontSize(8.5)
+  doc.setTextColor(60, 60, 60)
+  doc.text(String(v.alamat || ''), m, 23)
+  doc.text([v.telp ? `Telp. ${v.telp}` : '', v.email || ''].filter(Boolean).join(' · '), m, 27.5)
+  doc.text(String(inv.noInvoice || ''), pw - m, 18, { align: 'right' })
+
+  doc.setFont(fmt.font, 'bold')
+  doc.setFontSize(12)
+  doc.setTextColor(25, 25, 25)
+  doc.text('LEMBAR TAGIHAN', pw / 2, 37, { align: 'center' })
+
+  // Kotak penerima (kiri) & info tagihan (kanan) ala SOHO Pancoran
+  doc.setDrawColor(60, 60, 60)
+  doc.setLineWidth(0.35)
+  doc.rect(m, 41, 102, 26, 'S')
+  doc.rect(m + 102, 41, pw - 2 * m - 102, 26, 'S')
+  doc.setFont(fmt.font, 'bold')
+  doc.setFontSize(8.5)
+  doc.text('Kepada Yth.', m + 3, 46)
+  doc.text(klien.namaPt || '-', m + 3, 51)
+  doc.setFont(fmt.font, 'normal')
+  doc.text(doc.splitTextToSize(klien.alamatPt || '-', 96).slice(0, 3), m + 3, 55.5)
+
+  const rx = m + 105
+  doc.text(`No. Invoice : ${inv.noInvoice || '-'}`, rx, 47)
+  doc.text(`Tanggal     : ${tglTeks}`, rx, 52.5)
+  doc.text(`Pos Beban   : ${inv.posNama || '-'}`, rx, 58)
+  doc.text(`Status      : ${inv.lunas ? 'LUNAS' : 'TERTAGIH'}`, rx, 63.5)
+
+  // Kotak Ringkasan Tagihan 4 kolom
+  let y = 73
+  doc.setFillColor(...tintRgb)
+  doc.rect(m, y, pw - 2 * m, 7, 'FD')
+  doc.setFont(fmt.font, 'bold')
+  doc.setFontSize(9.5)
+  doc.text('Ringkasan Tagihan', pw / 2, y + 4.8, { align: 'center' })
+  y += 7
+  const colW = (pw - 2 * m) / 4
+  const ringkasKol = [
+    ['Tagihan Periode Ini', rp(ringkas.dpp)],
+    ['Biaya Administrasi', 'Rp 0'],
+    ['PPN / Pajak', rp(ringkas.ppn)],
+    ['Total Tagihan', rp(ringkas.total)],
+  ]
+  ringkasKol.forEach(([lbl, val], i) => {
+    const x = m + i * colW
+    doc.rect(x, y, colW, 13, 'S')
+    doc.setFont(fmt.font, 'normal')
+    doc.setFontSize(8)
+    doc.text(lbl, x + colW / 2, y + 4.5, { align: 'center' })
+    doc.setFont(fmt.font, 'bold')
+    doc.setFontSize(9)
+    doc.text(val, x + colW / 2, y + 10.2, { align: 'center' })
+  })
+
+  y = gambarTabelItem(doc, inv.items, y + 18, {
+    m, pw, font: fmt.font, ukuran: fmt.ukuran, utamaRgb, tintRgb, gayaTabel: 'kotak', ringkas,
+    modePpn: inv.modePpn, tarifPpn: inv.tarifPpn, formatId: fmt.id,
+  })
+
+  doc.setFont(fmt.font, 'italic')
+  doc.setFontSize(8.5)
+  doc.text(`Terbilang: ${kapitalAwal(terbilang(ringkas.total))} rupiah`, m, y + 2)
+  if (v.bank) {
+    doc.setFont(fmt.font, 'normal')
+    doc.text(`Pembayaran melalui transfer ke: ${v.bank}`, m, y + 8)
+  }
+  const yTtd = Math.min(252, Math.max(y + 18, 210))
+  doc.setFont(fmt.font, 'bold')
+  doc.text(String(v.nama || 'Pengelola Gedung'), m, yTtd)
+  doc.setFont(fmt.font, 'normal')
+  doc.text('Finance & Accounting', m, yTtd + 20)
+  if (inv.lunas) gambarCapLunas(doc, pw - m - 32, yTtd + 4, utamaRgb)
+}
+
+function gambarHalamanBillingIsp(doc, inv, { fmt, utamaRgb, tintRgb, klien }) {
+  const pw = 210, m = 16
+  const v = inv.vendor || {}
+  const ringkas = hitungRingkasanInvoice(inv.items, inv)
+  const tglTeks = tanggalPanjang(inv.tgl) || inv.tgl || '-'
+
+  doc.setFont(fmt.font, 'bold')
+  doc.setFontSize(14)
+  doc.setTextColor(...utamaRgb)
+  doc.text(String(v.nama || 'PT ISP TELEKOMUNIKASI'), m, 18)
+  doc.setFontSize(10.5)
+  doc.text('Informasi Tagihan', pw - m, 18, { align: 'right' })
+  doc.setFont(fmt.font, 'normal')
+  doc.setFontSize(8)
+  doc.setTextColor(80, 80, 80)
+  doc.text(String(v.alamat || ''), m, 23)
+  doc.text([v.telp ? `Telp. ${v.telp}` : '', v.npwp ? `NPWP: ${v.npwp}` : ''].filter(Boolean).join(' · '), m, 27.5)
+
+  doc.setDrawColor(...utamaRgb)
+  doc.setLineWidth(0.8)
+  doc.line(m, 33, pw - m, 33)
+
+  // Info pelanggan kiri & kotak Jatuh Tempo / Total kanan (ala Indonet)
+  doc.setFont(fmt.font, 'bold')
+  doc.setFontSize(10)
+  doc.setTextColor(25, 25, 25)
+  doc.text(klien.namaPt || '-', m, 42)
+  doc.setFont(fmt.font, 'normal')
+  doc.setFontSize(8.5)
+  doc.text(doc.splitTextToSize(klien.alamatPt || '-', 90).slice(0, 3), m, 47)
+
+  const bx = pw - m - 78
+  doc.setFillColor(...utamaRgb)
+  doc.rect(bx, 37, 38, 6.5, 'F')
+  doc.rect(bx + 38, 37, 40, 6.5, 'F')
+  doc.setTextColor(255, 255, 255)
+  doc.setFont(fmt.font, 'bold')
+  doc.setFontSize(8)
+  doc.text('Tanggal Tagihan', bx + 19, 41.4, { align: 'center' })
+  doc.text('Jumlah Tagihan', bx + 58, 41.4, { align: 'center' })
+  doc.setFillColor(...tintRgb)
+  doc.rect(bx, 43.5, 78, 7.5, 'F')
+  doc.setTextColor(25, 25, 25)
+  doc.setFontSize(8.5)
+  doc.text(tglTeks, bx + 19, 48.5, { align: 'center' })
+  doc.text(rp(ringkas.total), bx + 58, 48.5, { align: 'center' })
+  doc.setFont(fmt.font, 'normal')
+  doc.setFontSize(8)
+  doc.text(`No. Tagihan : ${inv.noInvoice || '-'}`, bx, 56)
+  doc.text(`Layanan     : ${inv.posNama || 'Internet & Telekomunikasi'}`, bx, 60.5)
+
+  let y = gambarTabelItem(doc, inv.items, 68, {
+    m, pw, font: fmt.font, ukuran: fmt.ukuran, utamaRgb, tintRgb, gayaTabel: 'klasik', ringkas,
+    modePpn: inv.modePpn, tarifPpn: inv.tarifPpn, formatId: fmt.id,
+  })
+
+  // Kotak metode pembayaran Virtual Account
+  y += 6
+  doc.setDrawColor(120, 120, 120)
+  doc.setLineWidth(0.35)
+  doc.rect(m, y, pw - 2 * m, 24, 'S')
+  doc.setFont(fmt.font, 'bold')
+  doc.setFontSize(8.5)
+  doc.text('Informasi Pembayaran:', m + 4, y + 6)
+  doc.setFont(fmt.font, 'normal')
+  doc.text(String(v.bank || 'Transfer Virtual Account sesuai nomor pelanggan.'), m + 4, y + 12)
+  doc.text('Mohon cantumkan nomor tagihan pada berita transfer.', m + 4, y + 18)
+  if (inv.lunas) gambarCapLunas(doc, pw - m - 34, y + 7, utamaRgb)
+
+  doc.setFont(fmt.font, 'italic')
+  doc.setFontSize(8)
+  doc.setTextColor(90, 90, 90)
+  doc.text('Proses penagihan ini dilakukan secara komputerisasi, tidak diperlukan tanda tangan yang berwenang.', pw - m, 282, { align: 'right' })
+}
+
+function gambarHalamanFnbKafe(doc, inv, { fmt, utamaRgb, tintRgb, klien }) {
+  const pw = 210, m = 18
+  const v = inv.vendor || {}
+  const ringkas = hitungRingkasanInvoice(inv.items, inv)
+  const tglTeks = tanggalPanjang(inv.tgl) || inv.tgl || '-'
+
+  doc.setDrawColor(40, 40, 40)
+  doc.setLineWidth(0.5)
+  doc.rect(m - 4, 14, pw - 2 * (m - 4), 146, 'S')
+
+  doc.setFont(fmt.font, 'bold')
+  doc.setFontSize(13)
+  doc.setTextColor(...utamaRgb)
+  doc.text(String(v.nama || 'KAFE & KULINER').toUpperCase(), m, 24)
+  doc.setFontSize(16)
+  doc.text('INVOICE', pw / 2 + 12, 24, { align: 'center' })
+  doc.setFontSize(11)
+  doc.text(`No. ${inv.noInvoice || '-'}`, pw - m, 24, { align: 'right' })
+
+  doc.setFont(fmt.font, 'normal')
+  doc.setFontSize(8.5)
+  doc.setTextColor(70, 70, 70)
+  doc.text(String(v.alamat || ''), m, 29.5)
+  doc.text(v.telp ? `Telp. ${v.telp}` : '', m, 33.8)
+
+  let y = 45
+  const rincianText = (inv.items || []).map(it => `${it.nama} (${it.qty} ${it.satuan} x ${num(it.harga)})`).join('; ')
+  const baris = [
+    ['SUDAH TERIMA DARI', klien.namaPt || '-'],
+    ['DIBERIKAN KEPADA', v.nama || '-'],
+    ['BERUPA', rincianText || inv.uraian || inv.posNama || 'Konsumsi Rapat / Jamuan'],
+    ['TOTAL PEMBAYARAN', `${rp(ringkas.total)} (${kapitalAwal(terbilang(ringkas.total))} rupiah)`],
+  ]
+  doc.setFontSize(9.5)
+  doc.setTextColor(25, 25, 25)
+  for (const [lbl, val] of baris) {
+    doc.setFont(fmt.font, 'bold')
+    doc.text(lbl, m, y)
+    doc.text(':', m + 42, y)
+    doc.setFont(fmt.font, 'normal')
+    const lines = doc.splitTextToSize(String(val), pw - 2 * m - 48)
+    doc.text(lines, m + 46, y)
+    const bawah = y + Math.max(6, lines.length * 4.8)
+    doc.setDrawColor(160, 160, 160)
+    doc.setLineWidth(0.25)
+    doc.line(m + 46, bawah, pw - m, bawah)
+    y = bawah + 6
+  }
+
+  // Kotak serah terima kiri bawah + TTD kanan bawah (ala Mokka Coffee)
+  const yBox = Math.max(y + 4, 114)
+  doc.setDrawColor(60, 60, 60)
+  doc.setLineWidth(0.35)
+  doc.rect(m, yBox, 64, 34, 'S')
+  doc.setFillColor(...tintRgb)
+  doc.rect(m, yBox, 64, 7, 'FD')
+  doc.setFont(fmt.font, 'bold')
+  doc.setFontSize(8.5)
+  doc.text('Diambil / diterima oleh', m + 32, yBox + 4.8, { align: 'center' })
+  doc.setFont(fmt.font, 'normal')
+  doc.text(`Nama    : ${klien.namaPt || '-'}`, m + 3, yBox + 13)
+  doc.text(`Tanggal : ${tglTeks}`, m + 3, yBox + 19.5)
+  doc.text('Ttd     : _______________', m + 3, yBox + 27)
+
+  if (inv.lunas) gambarCapLunas(doc, m + 72, yBox + 12, utamaRgb)
+
+  doc.setFont(fmt.font, 'normal')
+  doc.setFontSize(9.5)
+  doc.text(`${klien.kota || 'Jakarta'}, ${tglTeks}`, pw - m, yBox + 5, { align: 'right' })
+  doc.setFont(fmt.font, 'bold')
+  doc.text(String(v.nama || 'Vendor'), pw - m - 22, yBox + 29, { align: 'center' })
+  doc.setFont(fmt.font, 'normal')
+  doc.setFontSize(8)
+  doc.text('( Nama Jelas / Cap Perusahaan )', pw - m - 22, yBox + 33, { align: 'center' })
+}
+
 function gambarHalamanInvoice(doc, inv, { formatId, klien }) {
   const fmt = FORMAT_INVOICE_BEBAN.find(f => f.id === formatId) || FORMAT_INVOICE_BEBAN[0]
   const utamaRgb = hexKeRgb(fmt.warna, [31, 41, 55])
@@ -271,6 +508,18 @@ function gambarHalamanInvoice(doc, inv, { formatId, klien }) {
 
   if (formatId === 'kwitansi-vendor') {
     gambarHalamanKwitansi(doc, inv, { fmt, utamaRgb, tintRgb, klien })
+    return
+  }
+  if (formatId === 'lembar-tagihan-gedung') {
+    gambarHalamanTagihanGedung(doc, inv, { fmt, utamaRgb, tintRgb, klien })
+    return
+  }
+  if (formatId === 'billing-isp-telco') {
+    gambarHalamanBillingIsp(doc, inv, { fmt, utamaRgb, tintRgb, klien })
+    return
+  }
+  if (formatId === 'fnb-kafe') {
+    gambarHalamanFnbKafe(doc, inv, { fmt, utamaRgb, tintRgb, klien })
     return
   }
 
@@ -292,9 +541,15 @@ function gambarHalamanInvoice(doc, inv, { formatId, klien }) {
     doc.setFontSize(8)
     doc.text('Terima kasih atas kepercayaan Anda.', pw / 2, ph - 3, { align: 'center' })
     doc.setTextColor(25, 25, 25)
-  } else if (formatId === 'agency-promosi' || formatId === 'jasa-maintenance' || formatId === 'tagihan-utilitas') {
+  } else if (formatId === 'agency-promosi' || formatId === 'jasa-maintenance' || formatId === 'tagihan-utilitas' || formatId === 'ekspedisi-logistik') {
     doc.setFillColor(...utamaRgb)
     doc.rect(0, 0, pw, 32, 'F')
+  } else if (formatId === 'hotel-dinas' || formatId === 'jasa-profesional') {
+    doc.setDrawColor(...utamaRgb)
+    doc.setLineWidth(1.2)
+    doc.line(m, 11, pw - m, 11)
+    doc.setLineWidth(0.3)
+    doc.line(m, 12.6, pw - m, 12.6)
   } else if (formatId === 'monokrom-audit' || formatId === 'nota-toko') {
     doc.setDrawColor(25, 25, 25)
     doc.setLineWidth(formatId === 'monokrom-audit' ? 0.8 : 0.5)
@@ -330,7 +585,7 @@ function gambarHalamanInvoice(doc, inv, { formatId, klien }) {
     doc.text('FAKTUR PENJUALAN', pw / 2, y, { align: 'center' })
     doc.line(pw / 2 - 22, y + 1.2, pw / 2 + 22, y + 1.2)
     y += 7
-  } else if (formatId === 'agency-promosi' || formatId === 'jasa-maintenance' || formatId === 'tagihan-utilitas') {
+  } else if (formatId === 'agency-promosi' || formatId === 'jasa-maintenance' || formatId === 'tagihan-utilitas' || formatId === 'ekspedisi-logistik') {
     doc.setTextColor(255, 255, 255)
     doc.setFont(fmt.font, 'bold')
     doc.setFontSize(14)
@@ -340,7 +595,7 @@ function gambarHalamanInvoice(doc, inv, { formatId, klien }) {
     doc.text(String(v.alamat || ''), m, 20)
     doc.text([v.telp || '', v.email || ''].filter(Boolean).join(' · '), m, 25)
 
-    const judul = formatId === 'tagihan-utilitas' ? 'BILLING STATEMENT' : formatId === 'jasa-maintenance' ? 'SERVICE INVOICE' : 'INVOICE'
+    const judul = formatId === 'tagihan-utilitas' ? 'BILLING STATEMENT' : formatId === 'jasa-maintenance' ? 'SERVICE INVOICE' : formatId === 'ekspedisi-logistik' ? 'FREIGHT INVOICE' : 'INVOICE'
     doc.setFont(fmt.font, 'bold')
     doc.setFontSize(16)
     doc.text(judul, pw - m, 17, { align: 'right' })
@@ -393,7 +648,7 @@ function gambarHalamanInvoice(doc, inv, { formatId, klien }) {
     doc.setFontSize(13)
     doc.setTextColor(...utamaRgb)
     doc.text(String(v.nama || 'VENDOR').toUpperCase(), m, y)
-    const judul = formatId === 'nota-toko' ? 'NOTA KONTAN' : formatId === 'rekap-vendor' ? 'INVOICE REKAP' : 'INVOICE'
+    const judul = formatId === 'nota-toko' ? 'NOTA KONTAN' : formatId === 'rekap-vendor' ? 'INVOICE REKAP' : formatId === 'hotel-dinas' ? 'GUEST FOLIO' : formatId === 'jasa-profesional' ? 'TAGIHAN JASA' : 'INVOICE'
     doc.setFontSize(15)
     doc.text(judul, pw - m, y, { align: 'right' })
     y += 5
