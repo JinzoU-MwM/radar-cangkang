@@ -648,9 +648,16 @@ export function xlsxDaftarBeban({ namaPt = '', tahun = '', sumber = 'Buku Besar 
   ]]
   for (const p of posList) {
     const tglTerpilih = new Set((p.terpilih || []).map(x => x.tgl))
+    const barisTerpilih = new Set()
+    for (const x of (p.terpilih || [])) {
+      for (const b of (x.rincianBaris || [])) barisTerpilih.add(`${b.tgl}|${b.noJurnal || ''}|${b.nominal}`)
+    }
     for (const r of [...(p.rows || [])].sort((a, b) => (keIso(a.tgl) || '').localeCompare(keIso(b.tgl) || ''))) {
       const ser = serialExcel(r.tgl)
-      const masuk = p.jenis === 'lewati' ? 'Lewati' : (tglTerpilih.has(r.tgl) ? 'Ya' : 'Tidak')
+      const cocok = barisTerpilih.size > 0
+        ? barisTerpilih.has(`${r.tgl}|${r.noJurnal || ''}|${r.nominal}`)
+        : tglTerpilih.has(r.tgl)
+      const masuk = p.jenis === 'lewati' ? 'Lewati' : (cocok ? 'Ya' : 'Tidak')
       s3.push([ser != null ? { v: ser, s: 2 } : r.tgl, r.noJurnal || '', p.kode || '', p.nama, r.ket || '', { v: r.nominal, s: 3 }, masuk])
     }
   }

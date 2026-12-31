@@ -206,6 +206,7 @@ function pilihOtomatisBelumDipakai() {
   for (const p of POS_GAYA_LAPKEU) {
     gayaPerPos[p.id] = paket[p.id]
   }
+  for (const key of Object.keys(gayaPerPosKhusus)) delete gayaPerPosKhusus[key]
   simpanGayaKapAktif()
 }
 
@@ -263,6 +264,7 @@ function acakKombinasiUnik() {
   for (const p of POS_GAYA_LAPKEU) {
     gayaPerPos[p.id] = hasil.gayaPerPos[p.id]
   }
+  for (const key of Object.keys(gayaPerPosKhusus)) delete gayaPerPosKhusus[key]
   simpanGayaKapAktif()
   kombinasiAktif.value = hasil
   warnaManualDiubah.value = false
@@ -399,8 +401,15 @@ function unduhWordPosGaya(posId, posGl = null) {
 
 function geserPratinjauInv(delta) {
   if (!pratinjauInvFmt.value || pratinjauSibuk.value) return
-  const idx = FORMAT_INVOICE_BEBAN.findIndex(f => f.id === pratinjauInvFmt.value.id)
-  pratinjauInvFmt.value = FORMAT_INVOICE_BEBAN[(idx + delta + FORMAT_INVOICE_BEBAN.length) % FORMAT_INVOICE_BEBAN.length]
+  const opsi = daftarOpsiGayaPos(pratinjauPosKey.value).filter(o => o.tipe === 'inv')
+  if (opsi.length) {
+    const idx = Math.max(0, opsi.findIndex(o => o.formatId === pratinjauInvFmt.value.id))
+    const nextId = opsi[(idx + delta + opsi.length) % opsi.length].formatId
+    pratinjauInvFmt.value = FORMAT_INVOICE_BEBAN.find(f => f.id === nextId) || FORMAT_INVOICE_BEBAN[0]
+  } else {
+    const idx = FORMAT_INVOICE_BEBAN.findIndex(f => f.id === pratinjauInvFmt.value.id)
+    pratinjauInvFmt.value = FORMAT_INVOICE_BEBAN[(idx + delta + FORMAT_INVOICE_BEBAN.length) % FORMAT_INVOICE_BEBAN.length]
+  }
   muatPratinjauInv()
 }
 
@@ -517,9 +526,16 @@ async function geserGayaPratinjauPos(delta) {
 
 function geserFormatPratinjau(delta) {
   if (!pratinjauFmt.value || pratinjauSibuk.value) return
-  const idx = FORMAT_BEBAN.findIndex(f => f.id === pratinjauFmt.value.id)
-  const next = (idx + delta + FORMAT_BEBAN.length) % FORMAT_BEBAN.length
-  pratinjauFmt.value = FORMAT_BEBAN[next]
+  const opsi = daftarOpsiGayaPos(pratinjauPosKey.value).filter(o => o.tipe === 'int')
+  if (opsi.length) {
+    const idx = Math.max(0, opsi.findIndex(o => o.formatId === pratinjauFmt.value.id))
+    const nextId = opsi[(idx + delta + opsi.length) % opsi.length].formatId
+    pratinjauFmt.value = FORMAT_BEBAN.find(f => f.id === nextId) || FORMAT_BEBAN[0]
+  } else {
+    const idx = FORMAT_BEBAN.findIndex(f => f.id === pratinjauFmt.value.id)
+    const next = (idx + delta + FORMAT_BEBAN.length) % FORMAT_BEBAN.length
+    pratinjauFmt.value = FORMAT_BEBAN[next]
+  }
   muatGambarPratinjau()
 }
 function tanganiTombolPratinjau(e) {
@@ -1090,9 +1106,24 @@ function buatZipBytes() {
   return kemasZipBeban({ namaPt: identitas.namaPt, excelBytes, berkasPdf: berkas, lampiran })
 }
 
+function cekIdentitasWajib() {
+  const kurang = []
+  if (!String(identitas.namaPt || '').trim()) kurang.push('Nama PT')
+  if (!String(identitas.alamatPt || '').trim()) kurang.push('Alamat PT')
+  if (!String(identitas.kapTujuan || '').trim()) kurang.push('KAP Tujuan')
+  if (!String(identitas.pemohon || '').trim()) kurang.push('Nama Pemohon')
+  if (!String(identitas.jabPemohon || '').trim()) kurang.push('Jabatan Pemohon')
+  if (!String(identitas.direktur || '').trim()) kurang.push('Nama Direktur / Penyetuju')
+  if (!String(identitas.jabDirektur || '').trim()) kurang.push('Jabatan Penyetuju')
+  if (kurang.length) {
+    throw new Error(`Lengkapi dulu Identitas PT yang wajib diisi (*): ${kurang.join(', ')}.`)
+  }
+}
+
 function unduhPdfSaja() {
   err.value = ''
   try {
+    cekIdentitasWajib()
     const { berkas } = kumpulkanDokumenPos({ pakaiPdf: true, pakaiWord: false })
     if (!berkas.length) throw new Error('Belum ada pos aktif untuk dicetak ke PDF.')
     const bytes = kemasZipBeban({ namaPt: identitas.namaPt, excelBytes: null, berkasPdf: berkas, lampiran: [] })
@@ -1106,6 +1137,7 @@ function unduhPdfSaja() {
 function unduhWordSaja() {
   err.value = ''
   try {
+    cekIdentitasWajib()
     const { berkas } = kumpulkanDokumenPos({ pakaiPdf: false, pakaiWord: true })
     if (!berkas.length) throw new Error('Belum ada pos aktif untuk dicetak ke Word.')
     const bytes = kemasZipBeban({ namaPt: identitas.namaPt, excelBytes: null, berkasPdf: berkas, lampiran: [] })
@@ -1119,6 +1151,7 @@ function unduhWordSaja() {
 function unduhZip() {
   err.value = ''
   try {
+    cekIdentitasWajib()
     const bytes = buatZipBytes()
     if (!bytes) throw new Error('Belum ada data Beban Usaha.')
     if (identitas.namaPt.trim()) {

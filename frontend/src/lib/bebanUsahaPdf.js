@@ -222,7 +222,11 @@ function nomorDokumen(jenis, urut, tgl, kodePt = 'PT') {
 
 function gambarTtd(doc, y, { jenis, formatId, kota, tglPanjang, pemohon, jabPemohon, direktur, jabDirektur, font }) {
   const pw = 210, m = 16
-  const yStart = Math.min(228, Math.max(y + 10, 185))
+  let yStart = Math.max(y + 10, 185)
+  if (yStart > 238) {
+    doc.addPage()
+    yStart = 28
+  }
   const tglLabel = `${kota || 'Jakarta'}, ${tglPanjang}`
   const nmPem = String(pemohon || '').trim(), jbPem = String(jabPemohon || 'Staf Admin').trim()
   const nmDir = String(direktur || '').trim(), jbDir = String(jabDirektur || 'Direktur Utama').trim()
